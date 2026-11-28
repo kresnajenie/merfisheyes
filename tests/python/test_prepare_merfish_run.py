@@ -97,10 +97,41 @@ def test_sections_read_top_down_each_flipped(tmp_path):
     assert m["y"].min() >= min(v.min() for v in ys.values()) - 5
 
 
+def test_outlines_from_the_masks(tmp_path):
+    import geopandas as gpd
+    import shapely
+
+    truth = make_run(tmp_path / "run", sets=("1", "2"), grid=3, masks=True)
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=quiet) == 0
+    store = tmp_path / "out" / "run.zarr"
+    t = table(store)
+    attrs = zarr.open_group(store / "tables" / "table", mode="r").attrs
+    assert (attrs["region"], attrs["region_key"], attrs["instance_key"]) == ("cell_boundaries", "region", "cell_id")
+    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "shapes.parquet")
+    assert len(shapes) == truth["cells"] == t.n_obs
+    assert set(shapes.index) == set(t.obs["cell_id"])
+    import pyarrow.parquet as pq
+
+    meta = pq.ParquetFile(store / "shapes" / "cell_boundaries" / "shapes.parquet").metadata
+    assert b"geo" in meta.metadata and meta.num_row_groups == -(-len(shapes) // 8192)
+    # each outline sits on its cell, in the store's (flipped, shifted) frame
+    centre = np.array([g.centroid.coords[0] for g in shapes.loc[t.obs_names].geometry])
+    assert np.median(np.hypot(*(centre - t.obsm["spatial"]).T)) < 1.0
+    # every molecule says whether it is in or near a cell
+    import points_zarr as pz
+
+    m = pz.read_dataframe(store / "points" / "molecules", level=0, columns=["unassigned"])
+    assert 0 < m["unassigned"].mean() < 0.5  # the test run's cells are 3.5 µm apart: nearly all are near one
+    # and nothing without masks
+    make_run(tmp_path / "plain", sets=("1",))
+    assert prepare.prepare(tmp_path / "plain", tmp_path / "out2", name="p", log=quiet) == 0
+    assert not (tmp_path / "out2" / "p.zarr" / "shapes").exists()
+
+
 def test_some_sets_and_labels_by_name(tmp_path):
     make_run(tmp_path / "run", grid=3)
     one = make_run(tmp_path / "ref", sets=("2",), grid=3)  # the same set 2, to count it
-    names = [f"Conv_zscan2_0{i}--{k}" for i in range(3) for k in range(5)]
+    names = [f"Conv_zscan2_0{i}--{k}" for i in range(3) for k in range(1, 6)]
     h5ad = labels_file(tmp_path / "labels.h5ad", names)
     code = prepare.prepare(tmp_path / "run", tmp_path / "out", name="two", sets=["2"],
                            labels_from=h5ad, log=quiet)

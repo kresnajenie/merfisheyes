@@ -588,21 +588,70 @@ def write_store_from_table(source: Path, kind: str, store: Path, log) -> None:
     mark_table(store)
 
 
-def mark_table(store: Path) -> None:
-    """What the spatialdata library writes on a table, so it reads this one back."""
+def mark_table(store: Path, region: str | None = None) -> None:
+    """What the spatialdata library writes on a table, so it reads this one
+    back; with `region`, the table annotates that shapes element (its obs
+    `region` and `cell_id` columns, cell_id equal to the polygons' index)."""
     import zarr
 
     drop_consolidated(store / "tables" / "table" / "zarr.json")
     table = zarr.open_group(store / "tables" / "table", mode="r+", use_consolidated=False)
     table.attrs.update(
-        {"spatialdata-encoding-type": "ngff:regions_table", "region": None, "region_key": None,
-         "instance_key": None, "version": SPATIALDATA_ATTRS["version"]}
+        {"spatialdata-encoding-type": "ngff:regions_table", "region": region,
+         "region_key": "region" if region else None, "instance_key": "cell_id" if region else None,
+         "version": SPATIALDATA_ATTRS["version"]}
     )
 
 
-def write_store_from_adata(adata, store: Path, log) -> None:
+SHAPES_TILE_UM = 100.0  # shapes are written in tile order, in row groups of about this many
+SHAPES_ROW_GROUP = 8_192
+
+
+def write_shapes(store: Path, name: str, gdf, log) -> None:
+    """A GeoDataFrame (index: the cells' instance ids) as `shapes/<name>`,
+    one GeoParquet file, as the spatialdata library writes it — into a store
+    that library may not read whole (our points element). Rows go in tile
+    order (100 µm tiles, by their centres) in row groups of 8,192, so a
+    region can be read by range (shapes-profile.md)."""
+    import numpy as np
+    import tempfile
+
+    import spatialdata
+    import zarr
+    from spatialdata.models import ShapesModel
+    from spatialdata.transformations import Identity
+
+    centre = gdf.geometry.centroid
+    tile = np.floor(centre.y.to_numpy() / SHAPES_TILE_UM) * 1e6 + np.floor(centre.x.to_numpy() / SHAPES_TILE_UM)
+    gdf = gdf.iloc[np.argsort(tile, kind="stable")]
+    with tempfile.TemporaryDirectory(dir=store.parent) as tmp:
+        spatialdata.SpatialData(
+            shapes={name: ShapesModel.parse(gdf, transformations={"global": Identity()})}
+        ).write(Path(tmp) / "s.zarr")
+        zarr.open_group(store, mode="a").require_group("shapes")
+        target = store / "shapes" / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.move(str(Path(tmp) / "s.zarr" / "shapes" / name), str(target))
+    _row_groups(target / "shapes.parquet", SHAPES_ROW_GROUP)
+    log(f"  shapes/{name}: {len(gdf):,} polygons")
+
+
+def _row_groups(path: Path, rows: int) -> None:
+    """Rewrite a parquet file in row groups of `rows`, its metadata (geo,
+    pandas) kept."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+    tmp = path.with_suffix(".tmp")
+    pq.write_table(table, tmp, row_group_size=rows, compression="zstd")
+    tmp.replace(path)
+
+
+def write_store_from_adata(adata, store: Path, log, region: str | None = None) -> None:
     """An AnnData built in memory becomes `store/tables/table` (control
-    probes left out), as `write_store_from_table` writes a file's."""
+    probes left out), as `write_store_from_table` writes a file's; `region`
+    names the shapes element it annotates (`mark_table`)."""
     import zarr
 
     if store.exists():
@@ -610,7 +659,7 @@ def write_store_from_adata(adata, store: Path, log) -> None:
     root = zarr.open_group(store, mode="w", zarr_format=3)
     root.attrs["spatialdata_attrs"] = SPATIALDATA_ATTRS
     write_table(root.create_group("tables"), filter_genes(adata, log), log)
-    mark_table(store)
+    mark_table(store, region)
 
 
 def merge_labels(table, csv: Path, log) -> None:

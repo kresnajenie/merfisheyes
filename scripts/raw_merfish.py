@@ -39,6 +39,8 @@ SPOT_MEMBERS = ("XF", "genes", "pix_size", "fov_size", "pos_fovs_pix", "fovs")
 MAT_MEMBERS = ("Mcells", "Mgenes", "Mcounts", "Xum")
 GFP_MEMBER = "ctsGFP"
 POS_FILE = "POS/pos_{}.txt"  # the stage positions the run imaged, one line a field (optional)
+SEGM_GLOB = "Segmentation2d/{}--*--segm.npz"  # a field's 3-D label mask (optional): labels are Mcells' numbers
+OUTLINE_SIMPLIFY_UM = 0.3  # outline vertices closer to the traced line than this are dropped
 XF_Z, XF_X, XF_Y, XF_SCORE, XF_FIELD = range(5)
 BLANK_PREFIX = "blank"
 SET_NAME = re.compile(r"set[_-]?(\d+)", re.I)
@@ -266,6 +268,88 @@ def undecoded_fields(run: Run, sets: list[SpotSet] | None = None) -> list[str]:
     return out
 
 
+def mask_file(run: Run, field: str) -> Path | None:
+    """A field's segmentation mask, when the run has one."""
+    found = sorted(run.root.glob(SEGM_GLOB.format(field)))
+    return found[0] if found else None
+
+
+def read_mask(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """The label mask (z, x, y — mask axis 1 is XF's x, axis 2 its y) and
+    its scale to the field's full-resolution pixels (`shape` / mask shape,
+    [1, 3, 3] in the lab's runs)."""
+    with np.load(path, allow_pickle=False) as z:
+        segm = z["segm"]
+        full = np.asarray(z["shape"], dtype=np.float64) if "shape" in z.files else np.asarray(segm.shape, float)
+    return segm, full / np.asarray(segm.shape, dtype=np.float64)
+
+
+def cell_outlines(segm: np.ndarray, resc: np.ndarray, labels, corner_px: np.ndarray, xy_um: float,
+                  simplify_um: float = OUTLINE_SIMPLIFY_UM) -> dict[int, np.ndarray]:
+    """Each label's outline in its set's µm (y down, as Xum): the union of
+    its voxels over every plane, traced (the largest ring), simplified. A
+    voxel (i, j) sits at ((i, j) × resc + corner) × xy_um, as the lab's cell
+    centroids do (Step5)."""
+    import shapely
+    from scipy import ndimage
+    from skimage.measure import find_contours
+
+    want = set(int(v) for v in labels)
+    out: dict[int, np.ndarray] = {}
+    boxes = ndimage.find_objects(segm)
+    for lab in want:
+        if lab < 1 or lab > len(boxes) or boxes[lab - 1] is None:
+            continue
+        _, sx, sy = boxes[lab - 1]
+        flat = (segm[:, sx, sy] == lab).any(axis=0)
+        rings = find_contours(np.pad(flat, 1).astype(np.uint8), 0.5)
+        if not rings:
+            continue
+        ring = max(rings, key=len) - 1 + [sx.start, sy.start]  # mask (x, y) indices, back from the pad
+        um = (ring * resc[1:] + corner_px) * xy_um
+        if len(um) < 4:
+            continue
+        poly = shapely.Polygon(um).simplify(simplify_um, preserve_topology=True)
+        if poly.is_empty or poly.geom_type != "Polygon":
+            continue
+        out[lab] = np.asarray(poly.exterior.coords)
+    return out
+
+
+ASSIGN_UM = 2.5  # a molecule within this of a cell's voxels belongs to it (the lab's Step5: dth)
+
+
+class CellProximity:
+    """Which molecules of a field lie in or within ASSIGN_UM of a cell (any
+    label of its mask) — the lab's rule for counting a molecule in a cell
+    (Step5: the nearest voxel within 2.5 µm). A point outside every cell is
+    nearest to a voxel on a cell's surface, so only those go in the tree."""
+
+    def __init__(self, segm: np.ndarray, resc: np.ndarray, corner_px: np.ndarray, pix: np.ndarray):
+        from scipy.spatial import cKDTree
+
+        self.cells = segm > 0
+        pad = np.pad(self.cells, 1, constant_values=False)
+        inner = (pad[2:, 1:-1, 1:-1] & pad[:-2, 1:-1, 1:-1] & pad[1:-1, 2:, 1:-1]
+                 & pad[1:-1, :-2, 1:-1] & pad[1:-1, 1:-1, 2:] & pad[1:-1, 1:-1, :-2])
+        self.step = np.asarray(pix, float) * np.asarray(resc, float)  # µm per mask voxel (z, x, y)
+        self.corner = np.array([0.0, corner_px[0], corner_px[1]]) * np.asarray(pix, float)
+        surface = np.argwhere(self.cells & ~inner)
+        self.tree = cKDTree(surface * self.step + self.corner) if len(surface) else None
+
+    def assigned(self, zxy_um: np.ndarray) -> np.ndarray:
+        """True for each point (z, x, y in the set's µm) in or near a cell."""
+        idx = np.round((zxy_um - self.corner) / self.step).astype(np.int64)
+        ok = np.all((idx >= 0) & (idx < np.array(self.cells.shape)), axis=1)
+        out = np.zeros(len(zxy_um), bool)
+        out[ok] = self.cells[tuple(idx[ok].T)]
+        rest = np.flatnonzero(~out)
+        if len(rest) and self.tree is not None:
+            d, _ = self.tree.query(zxy_um[rest], distance_upper_bound=ASSIGN_UM, workers=2)
+            out[rest[np.isfinite(d)]] = True
+        return out
+
+
 def panel_of(run: Run) -> list[str]:
     """The run's gene panel, blanks included: the first mat's Mgenes."""
     if not run.mats:
@@ -475,6 +559,14 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
                      " fields, repeated last): each cell goes to the nearer copy's centre, an exact"
                      " tie to the first.")
     flags.extend(undecoded_fields(run))
+    if (run.root / SEGM_GLOB.split("/")[0]).is_dir():
+        no_mask = [f for st in run.sets for f in st.fovs if mask_file(run, f) is None]
+        if no_mask:
+            flags.append(f"{len(no_mask)} fields have no segmentation mask: their cells get no outline and their"
+                         f" molecules count as not in a cell ({', '.join(no_mask[:5])}{' …' if len(no_mask) > 5 else ''})")
+        else:
+            notes.append("Every field has a segmentation mask: the conversion draws cell outlines and marks each"
+                         f" molecule in or within {ASSIGN_UM} µm of a cell.")
     orphans = sorted(set(run.mats) - known)
     if orphans:
         flags.append(f"{len(orphans)} cell mats belong to no set's fields"

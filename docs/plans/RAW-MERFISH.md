@@ -14,7 +14,8 @@ Keep this file current: a step that changes a fact or a decision edits it
 in the same commit.
 
 > **Status (2026-11-28): steps 0–2 done** (the check, the conversion; the
-> converted store viewed and confirmed by the user). Next: step 3. §4 is
+> converted store viewed and confirmed by the user). Step 3: 3a outlines and
+> 3b molecules-in-cells done (viewed by the user); GFP spots wait for their columns. §4 is
 > answered: Jess's processed runs are the baseline — the shape a run must
 > have before conversion.
 
@@ -274,9 +275,30 @@ Still open: the 16 GB laptop itself; the first-level build is
 single-threaded (`points_zarr.finish`, shared by every molecule
 converter) and is most of the time.
 
-**3. GFP spots, images and outlines.** GFP spots (`GFP_xfit`) as their
-own entry in the points once the columns are known; mosaics → OME-Zarr image
-under the cells; `Segmentation2d` masks → cell polygons in µm.
+**3. Outlines, molecules in cells, GFP spots, images.** In order:
+
+- *3a, outlines — done 2026-11-28.* `Segmentation2d` masks → one polygon a
+  cell (`shapes/cell_boundaries`: the union of its voxels over the planes,
+  traced, simplified 0.3 µm; placed as the cells), the table annotating it
+  (`region`, `instance_key` `cell_id`). The placement rule reproduces her
+  centroids to 0.0002 µm (profile). `--no-outlines` leaves them out.
+- *3b, molecules in cells — done 2026-11-28.* Each molecule's
+  `unassigned` flag (as other converters write it): in or within 2.5 µm
+  of any voxel of its own field's mask — her Step5 rule. Not which cell: a
+  cell id would cost 4 bytes a molecule (~7 GB on the full run); duplicate
+  cells in the overlaps do not change whether. Sets 1 + 9: 21,022 outlines
+  in 5 s; 71 % of molecules in or near a cell (her counts: 70–74 %); 244 s,
+  4.0 GB peak (reading the molecules 44 s → 138 s for the masks);
+  validates; a close-up shows outlines on their cells and the molecules
+  inside them. The whole BRBB run: 313,075 outlines in 63 s; 1.19 B of
+  1.70 B molecules (70 %) in or near a cell; 39 min, 6.2 GB peak; the
+  outlines 53 MB, written in tile order in row groups of 8,192 (so a region
+  reads by range); validates. The user opened the full store in the viewer:
+  the outlines sit on their cells.
+- *3c, GFP spots — waits.* `GFP_xfit/XGFPF_set<K>.npz` (float32 N × 8) as
+  their own entry in the points once Jess says what the 8 columns are.
+- *3d, images — later.* Mosaics → OME-Zarr under the cells; the BRBB run
+  has none (`20261025_extraLibTest` has `mosaics/`).
 
 **4. The agent's workflow.** A section of the guide (`src/guide.ts`):
 check → ask (sets, an h5ad's labels, where the output goes and the disk it

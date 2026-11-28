@@ -25,7 +25,8 @@ The names below (folders, members, columns) are defined once, at the top of
 | Each mat's `Mcells` (cell names, unique across the run), `Mgenes` (the panel, blanks included, the same in every mat), `Mcounts` (cells × genes, molecules per cell), `Xum` (cells × 3: z, x, y in µm, the set's frame) | MUST for cells |
 | A mat's `ctsGFP` (GFP spots per cell) | MAY — read as `gfp_count` |
 | `POS/pos_<K>.txt`: the stage positions imaged, one line a field, a field's number its line's | MAY — the check flags fields imaged but never decoded (a decode stopped early leaves holes) |
-| `GFP_xfit/XGFPF_set<K>.npz`, `Segmentation2d/`, mosaics, an h5ad of the run | MAY — later steps; ignored by the check |
+| `Segmentation2d/<field>--<anything>--segm.npz`: `segm`, a 3-D label mask (z, x, y — axis 1 is XF's x) downsampled in x and y; `shape`, the field's full size (`[50, 3000, 3000]`). A label is its cell's number: `Mcells` = `<field>--<label>` | MAY — gives the cells' outlines and which molecules are in a cell |
+| `GFP_xfit/XGFPF_set<K>.npz`, mosaics, an h5ad of the run | MAY — GFP spots and images wait (RAW-MERFISH step 3); an h5ad's labels join by cell name |
 | Pickles (`*.pkl`) | never opened: loading one runs code |
 
 ## Rules the pipeline has already applied
@@ -70,3 +71,18 @@ The names below (folders, members, columns) are defined once, at the top of
 - Molecules carry no cell id.
 - A codeword whose name starts with `blank` is a blank: counted for QC (the
   misidentification estimate is the blank fraction), never drawn as a gene.
+
+## Masks, outlines and molecules in cells
+
+- A mask voxel (z, i, j) sits at `((z, i, j) × resc + (0, corner_x,
+  corner_y)) × pix_size` µm in the set's frame, `resc` = `shape` / mask
+  shape (`[1, 3, 3]`), corner = the field's `pos_fovs_pix`. A label's
+  centroid by this rule equals its cell's `Xum` (to 0.0002 µm).
+- A cell's outline is the union of its voxels over the planes, traced and
+  simplified (0.3 µm); it goes into the store as `cell_boundaries`, placed as
+  the cells are.
+- A molecule is in a cell when it lies in or within 2.5 µm of a voxel of any
+  label of its own field's mask — the lab's rule for counting it (Step5:
+  the nearest voxel within 2.5 µm). The store keeps whether, not which:
+  each molecule's `unassigned` (0 or 1), as other converters write it.
+

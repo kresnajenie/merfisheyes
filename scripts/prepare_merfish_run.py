@@ -17,7 +17,10 @@ Writes
                       flipped so each reads as in the lab's figures);
                       points/molecules: every molecule but the blanks, tiled,
                       with its section and field; DE stats for the table's
-                      categorical columns
+                      categorical columns; shapes/cell_boundaries: each
+                      cell's outline from its field's mask (Segmentation2d:
+                      the union of its voxels over the planes), the table
+                      annotating it by cell_id
   FOLDER/mapping.json names the store
 
 Each set is a section, on a grid read left to right, top to bottom (as
@@ -200,6 +203,59 @@ def add_labels(adata, h5ad: Path, log) -> None:
         src.file.close()
 
 
+# ── outlines ─────────────────────────────────────────────────────────────
+
+OUTLINES = "cell_boundaries"  # the shapes element (conventions.json: shapes.cellOutlineElements)
+
+
+def _outline_field(task: dict) -> tuple[list[str], list[np.ndarray]]:
+    """One field's outlines (a worker process): names and rings, set frame."""
+    segm, resc = rm.read_mask(task["mask"])
+    rings = rm.cell_outlines(segm, resc, task["labels"], task["corner"], task["xy_um"])
+    names = [f"{task['field']}--{lab}" for lab in task["labels"] if lab in rings]
+    return names, [rings[lab] for lab in task["labels"] if lab in rings]
+
+
+def build_outlines(run: rm.Run, sets: list[rm.SpotSet], obs, shifts: dict, workers: int, log):
+    """Every cell's outline from its field's mask (Segmentation2d), placed
+    as the cells are: a GeoDataFrame indexed by cell name, or None when the
+    run has no masks."""
+    import geopandas as gpd
+    import shapely
+
+    by_field = obs.groupby("field", observed=True).groups
+    tasks, no_mask = [], 0
+    for s in sets:
+        for i, f in enumerate(s.fovs):
+            if f not in by_field:
+                continue
+            mask = rm.mask_file(run, f)
+            names = by_field[f]
+            if mask is None:
+                no_mask += len(names)
+                continue
+            tasks.append({"mask": mask, "field": f, "set": s.id, "corner": s.pos_px[i], "xy_um": s.xy_um,
+                          "labels": [int(n.rsplit("--", 1)[1]) for n in names]})
+    if not tasks:
+        return None
+    log(f"outlines: tracing {sum(len(t['labels']) for t in tasks):,} cells in {len(tasks)} fields' masks")
+    t0 = time.time()
+    ids, geoms = [], []
+    with ProcessPoolExecutor(max(1, workers * 2)) as ex:
+        for task, (names, rings) in zip(tasks, ex.map(_outline_field, tasks, chunksize=4)):
+            sh = shifts[task["set"]]
+            for n, ring in zip(names, rings):
+                x, y = place(ring[:, 0], ring[:, 1], sh)
+                ids.append(n)
+                geoms.append(shapely.Polygon(np.c_[x, y]))
+    missing = len(obs) - len(ids)
+    log(f"outlines: {len(ids):,} cells in {time.time() - t0:,.0f} s"
+        + (f"; {missing:,} without one ({no_mask:,} in fields with no mask)" if missing else ""))
+    import pandas as pd
+
+    return gpd.GeoDataFrame(index=pd.Index(ids, name="cell_id"), geometry=geoms)
+
+
 # ── molecules ────────────────────────────────────────────────────────────
 
 def _spill_set(job: dict) -> dict:
@@ -211,7 +267,9 @@ def _spill_set(job: dict) -> dict:
     sh, keep_z = job["shift"], job["keep_z"]
     field0, sec = job["field0"], job["section_code"]
     xf, g = s.xf(), s.genes()
-    n_kept = n_left = n_unknown = 0
+    masks = job.get("masks")  # field index -> mask file, when the molecules get assigned-or-not
+    near: dict[int, rm.CellProximity | None] = {}  # the field being read (rows come field by field)
+    n_kept = n_left = n_unknown = n_unassigned = n_no_mask = 0
     lo, hi = [np.inf] * 2, [-np.inf] * 2
     for ci, a in enumerate(range(0, s.n, CHUNK_ROWS)):
         c = codes.codes(g.rows(a, CHUNK_ROWS))
@@ -230,17 +288,38 @@ def _spill_set(job: dict) -> dict:
                      "field": (rows[:, rm.XF_FIELD].astype(np.int64) + field0).astype(np.uint16)}
             if keep_z:
                 spill["z"] = rows[:, rm.XF_Z].astype(np.float64) * float(s.pix[0])
+            if masks is not None:
+                fid = rows[:, rm.XF_FIELD].astype(np.int64)
+                flag = np.ones(len(rows), np.uint8)
+                zxy = rows[:, :3].astype(np.float64) * s.pix
+                for f in np.unique(fid):
+                    if f not in near:
+                        near.clear()  # one field at a time: a mask is ~150 MB in memory
+                        path = masks.get(int(f))
+                        if path is None:
+                            near[f] = None
+                        else:
+                            segm, resc = rm.read_mask(path)
+                            near[f] = rm.CellProximity(segm, resc, s.pos_px[f], s.pix)
+                    sel = fid == f
+                    if near[f] is None:
+                        n_no_mask += int(sel.sum())
+                        continue
+                    flag[sel] = ~near[f].assigned(zxy[sel])
+                spill["unassigned"] = flag
+                n_unassigned += int(flag.sum())
             w.spill(spill, seed=job["seed"] * 100_000 + ci, tag=f"set{s.id}c{ci}")
             n_kept += len(rows)
             lo = [min(lo[0], float(x.min())), min(lo[1], float(y.min()))]
             hi = [max(hi[0], float(x.max())), max(hi[1], float(y.max()))]
         print(f"set {s.id}: {min(a + CHUNK_ROWS, s.n):,} / {s.n:,} molecules", flush=True)
     return {"set": s.id, "molecules": s.n, "written": n_kept, "left_out": n_left,
-            "unknown": n_unknown, "min": lo, "max": hi}
+            "unknown": n_unknown, "unassigned": n_unassigned, "no_mask": n_no_mask, "min": lo, "max": hi}
 
 
 def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: list[str], *,
-                    keep_z: bool, workers: int, resume: bool, log) -> dict:
+                    keep_z: bool, workers: int, resume: bool, log, run: rm.Run | None = None,
+                    assign: bool = False) -> dict:
     """Every set's molecules (blanks left out) into points/molecules."""
     import zarr
 
@@ -270,8 +349,9 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
     w = pz.PointsWriter(
         out, tmp, features=kept, dims=3 if keep_z else 2,
         origin=(x0 - pad, y0 - pad), extent=(x1 - x0 + 2 * pad, y1 - y0 + 2 * pad),
-        columns=[("section", "u1", [s.id for s in sets]), ("field", "u2", fields)],
-        copied=["section"], keep_tmp=bool(done),
+        columns=[("section", "u1", [s.id for s in sets]), ("field", "u2", fields)]
+        + ([("unassigned", "u1", None)] if assign else []),
+        copied=["section"] + (["unassigned"] if assign else []), keep_tmp=bool(done),
         band_um=pz.band_for(sum(s.n for s in sets), y1 - y0 + 2 * pad),
     )
     # a set an interrupted run left half-written is written again
@@ -288,7 +368,9 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
         f" extent {x1 - x0:,.0f} × {y1 - y0:,.0f} µm, bands of {w.band_um:.0f} µm")
     tmp.mkdir(parents=True, exist_ok=True)
     jobs = [{"set": s, "writer": w, "panel": panel, "kept_of": kept_of, "shift": shifts[s.id],
-             "keep_z": keep_z, "field0": field0[s.id], "section_code": sets.index(s), "seed": sets.index(s) + 1}
+             "keep_z": keep_z, "field0": field0[s.id], "section_code": sets.index(s), "seed": sets.index(s) + 1,
+             "masks": {i: m for i, f in enumerate(s.fovs) if (m := rm.mask_file(run, f)) is not None}
+             if assign else None}
             for s in todo]
     t0 = time.time()
 
@@ -306,6 +388,12 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
             for r in ex.map(_spill_set, jobs):
                 record(r)
     unknown = sum(r["unknown"] for r in done.values())
+    if assign:
+        written = sum(r["written"] for r in done.values())
+        unassigned = sum(r.get("unassigned", 0) for r in done.values())
+        no_mask = sum(r.get("no_mask", 0) for r in done.values())
+        log(f"molecules: {written - unassigned:,} in or within {rm.ASSIGN_UM} µm of a cell, {unassigned:,} not"
+            + (f" ({no_mask:,} in fields with no mask, counted as not)" if no_mask else ""))
     if unknown:
         log(f"WARN {unknown:,} molecules name a gene outside the panel (Mgenes): left out")
     log("molecules: building the levels ...")
@@ -322,7 +410,7 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
 def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         sets: list[str] | None = None, labels_from: Path | None = None,
                         keep_z: bool = False, workers: int = 4, cluster: bool = False,
-                        label_csv=None, resume: bool = False, log=print):
+                        label_csv=None, resume: bool = False, outlines: bool = True, log=print):
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -353,13 +441,22 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
         if adata is None:
             raise SystemExit(f"{run.root.name}: no cell mats for these sets — molecules alone are"
                              " not converted yet")
-        prepare_folder.write_store_from_adata(adata, store, log)
-        del adata
+        shapes = build_outlines(run, chosen, adata.obs, shifts, workers, log) if outlines else None
+        if shapes is not None:
+            import pandas as pd
+
+            adata.obs["cell_id"] = adata.obs_names.to_numpy()
+            adata.obs["region"] = pd.Categorical([OUTLINES] * adata.n_obs)
+        prepare_folder.write_store_from_adata(adata, store, log, region=OUTLINES if shapes is not None else None)
+        if shapes is not None:
+            prepare_folder.write_shapes(store, OUTLINES, shapes, log)
+        del adata, shapes
     else:
         log("cells: written before (resuming)")
     panel = rm.panel_of(run)
+    assign = outlines and any(rm.mask_file(run, f) is not None for s in chosen for f in s.fovs[:3])
     info = write_molecules(store, chosen, shifts, panel, keep_z=keep_z, workers=workers,
-                           resume=resume, log=log)
+                           resume=resume, log=log, run=run, assign=assign)
     log(f"molecules: {info['written']:,} written ({info['blanks_left_out']:,} blanks left out) in"
         f" {info['seconds']:,.0f} s")
     return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
@@ -375,9 +472,11 @@ def main(argv=None) -> int:
     ap.add_argument("--keep-z", action="store_true", help="keep the molecules' z (3-D)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--resume", action="store_true", help="keep what an interrupted run wrote")
+    ap.add_argument("--no-outlines", action="store_true", help="leave the cells' outlines (Segmentation2d) out")
     a = ap.parse_args(argv)
     r = prepare_merfish_run(a.run, a.folder, name=a.name, sets=a.sets.split(",") if a.sets else None,
-                            labels_from=a.labels_from, keep_z=a.keep_z, workers=a.workers, resume=a.resume)
+                            labels_from=a.labels_from, keep_z=a.keep_z, workers=a.workers, resume=a.resume,
+                            outlines=not a.no_outlines)
     return 1 if r.failed else 0
 
 

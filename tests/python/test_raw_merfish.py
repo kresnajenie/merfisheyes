@@ -24,11 +24,16 @@ def fields_of(grid: int) -> np.ndarray:
     return np.array([(i * STEP, j * STEP) for j in range(grid) for i in range(grid)], np.float32)
 
 
+MASK_RESC = 2  # the masks' downsampling (the lab's runs: 3)
+
+
 def make_run(root: Path, sets=("1", "2"), grid=2, dedupe=True, bad_field=None,
-             compressed=False, seed=0) -> dict:
+             compressed=False, seed=0, masks=False) -> dict:
     """A run: per set, molecules kept in their nearest field (unless
     dedupe=False: every field keeps its own), and per field a mat whose
-    cells near an edge appear again in the neighbour's mat."""
+    cells near an edge appear again in the neighbour's mat. With masks, each
+    field's Segmentation2d mask holds its cells as small blocks labelled by
+    their Mcells number."""
     rng = np.random.default_rng(seed)
     (root / "final_spots").mkdir(parents=True)
     (root / "final_mats").mkdir()
@@ -76,8 +81,17 @@ def make_run(root: Path, sets=("1", "2"), grid=2, dedupe=True, bad_field=None,
             jitter = np.where(owner[idx] == i, 0.0, 0.05)[:, None]  # a duplicate's centroid differs a little
             xum = np.c_[rng.uniform(0, 4, len(idx)), (cells_px[idx] + jitter) * PIX[1]]
             np.savez(root / "final_mats" / f"{fovs[i]}--mat.npz",
-                     Mcells=np.array([f"{fovs[i]}--{k}" for k in range(len(idx))]),
+                     Mcells=np.array([f"{fovs[i]}--{k + 1}" for k in range(len(idx))]),  # labels from 1
                      Mgenes=np.array(PANEL), Mcounts=counts, Xum=xum)
+            if masks:
+                (root / "Segmentation2d").mkdir(exist_ok=True)
+                shape = np.array([FOV[0], FOV[1], FOV[2]])
+                segm = np.zeros((FOV[0], FOV[1] // MASK_RESC, FOV[2] // MASK_RESC), np.uint16)
+                for k, c in enumerate(cells_px[idx]):
+                    mx, my = np.round((c - p) / MASK_RESC).astype(int)  # a 3×3 block centred on the cell
+                    segm[2:6, max(mx - 1, 0):mx + 2, max(my - 1, 0):my + 2] = k + 1
+                np.savez_compressed(root / "Segmentation2d" / f"{fovs[i]}--T_set{sid}--segm.npz",
+                                    segm=segm, shape=shape)
     return truth
 
 
@@ -186,6 +200,21 @@ def test_fields_imaged_but_never_decoded_are_flagged(tmp_path):
     out = rm.check(run, tmp_path / "w", [], None, "cells", progress=lambda m: None)
     assert any("never decoded (9–12)" in f for f in out["flags"])
     assert rm.field_index("Conv_zscan10_090") == 90
+
+
+def test_a_molecule_belongs_to_a_cell_within_2_5_um():
+    segm = np.zeros((10, 20, 20), np.uint16)
+    segm[4:6, 8:12, 8:12] = 7  # one cell: planes 4–5, mask px 8–11 (µm: z 1.6–2.0, x/y 8–11 with pix 1, resc 1)
+    near = rm.CellProximity(segm, np.array([1.0, 1.0, 1.0]), np.array([0.0, 0.0]), np.array([0.4, 1.0, 1.0]))
+    pts = np.array([
+        [2.0, 10.0, 10.0],   # inside
+        [2.0, 13.4, 10.0],   # 2.4 µm right of the last voxel (x 11)
+        [2.0, 13.6, 10.0],   # 2.6 µm
+        [4.4, 10.0, 10.0],   # 2.4 µm above the top plane (z 2.0)
+        [6.0, 10.0, 10.0],   # 4 µm above
+        [2.0, 40.0, 40.0],   # outside the mask entirely
+    ])
+    assert list(near.assigned(pts)) == [True, True, False, True, False, False]
 
 
 def test_missing_mats_are_flagged(tmp_path):
