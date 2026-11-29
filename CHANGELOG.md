@@ -12,6 +12,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Added
 
+- **Float images are drawn** (MIBI and imaging mass cytometry, about 4,400
+  SpatialData-DB datasets). They were refused as "Unsupported image data
+  type: float32" and only the cells showed. Each channel's brightness is set
+  from its own values, and its sliders and boxes take fractions
+  ([#218](https://github.com/kresnajenie/merfisheyes/issues/218)).
+- **An image on its own has the camera panel**: Reset View (R), rotation and
+  flip, about the image's centre.
 - **Technology presets.** A dataset opens with the settings of its
   technology (colormap, cell opacity, hiding zero counts, spot and bin
   size); Visium HD and Visium are the first. Presets are edited at
@@ -65,6 +72,10 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   where they sit in the tissue; zooming in brings them back, fully by about
   four times closer. *Unselected fade* in Advanced settings sets that zoom
   (lower is faster, 1 turns the fade off) and is kept in the link.
+- **Every viewer has the same buttons at the top right**, in the same order:
+  Camera, Hide UI, About this dataset, Share. An image opened from disk keeps
+  its Share button, switched off, and says why (a file on your disk has no
+  link).
 - **The connected-agents list on the account page is shorter**: each agent
   shows its permissions, projects and when it was last used.
 - **Genes are listed in the dataset's own order**, which is often a ranking
