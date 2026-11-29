@@ -67,6 +67,11 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Changed
 
+- **Cells outside the selected cell types fade as you zoom out.** With the
+  whole dataset in view they are a faint grey, so the selected types show
+  where they sit in the tissue; zooming in brings them back, fully by about
+  four times closer. *Unselected fade* in Advanced settings sets that zoom
+  (lower is faster, 1 turns the fade off) and is kept in the link.
 - **Every viewer has the same buttons at the top right**, in the same order:
   Camera, Hide UI, About this dataset, Share. An image opened from disk keeps
   its Share button, switched off, and says why (a file on your disk has no
