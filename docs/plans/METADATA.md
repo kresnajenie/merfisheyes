@@ -160,7 +160,8 @@ rebuild the worker image — CLAUDE.md §8). Related plans:
 | M12 | Every store gets a count-matrix hash, `meyes_matrix_hash` (`mh1:`, `metadata.md` §7.7; reference `scripts/metadata/matrix_hash.py`), whole and per section, so re-releases are found: equal hashes group rows as SpatialData-DB's `same_section_group` / `rerelease`; near matches (the hash's cell sketch, per-gene totals from the gene index) are proposals a person confirms | **taken** 2026-11-16 |
 | M13 | The public index is an account of what is **live on MERFISHEYES**: a dataset is in it only when a public Explore row lists its store, so it can be opened and analysed on the site. SpatialData-DB's release is a reference: their rows enter only when Explore lists the same store. Published in the stores' own folder, `s3://merfisheyes-bil/bil-psc-zarr/.index/<date>/` and `.index/latest/` (a dot folder, as `.lamindb/`, so listings of the stores skip it) | **taken** 2026-11-18 |
 | M14 | Personal indexes for private datasets are **deferred** until our data is on Lamin's R2 storage, whose infrastructure is expected to give each person their own database; the index goes there (outline in step 6, "Later: personal indexes"). Until then M7 stands: private datasets are in no index file | **taken** 2026-11-18 |
-| M15 | The index is rebuilt and republished after each batch of datasets is published, and nightly to pick up SpatialData-DB's latest release (bumping the pin after re-reading their schema). Each build is kept as `.index/<date>/`; `.index/latest/` is the current one. The nightly job is not set up yet | **taken** 2026-11-18 |
+| M15 | The index is rebuilt and republished after each batch of datasets is published, and nightly to pick up SpatialData-DB's latest release (bumping the pin after re-reading their schema). Each build is kept as `.index/<date>/`; `.index/latest/` is the current one. The nightly job is not set up yet; **deferred (user, 2026-11-23) until `develop` is ready for `main`** — rebuilt by hand meanwhile | **taken** 2026-11-18 |
+| M16 | Explore and the REST agent search filter through the index: one search for people and agents, the package's reader (MCP.md D23). Postgres keeps visibility, order, paging and cards; a row newer than the build passes through on its Postgres columns (stale until the next build, never missing); genes match by **prefix** of a lower-case symbol, substring dropped; backend only — controls unchanged, new filters are step 8 (step 6 plan) | **taken** 2026-11-23 |
 
 ## 4. Steps
 
@@ -449,6 +450,81 @@ person's own. Until then, private search reads Postgres (M7).
 **Gate:** an Explore filter (organism + tissue with descendants + age
 range + technology) answered from the index, timed against BUDGETS.md;
 the numbers equal Postgres's; the agent's search returns the same rows.
+
+#### The site reads the index — plan (M16, 2026-11-23)
+
+*Where it starts (read-through, 2026-11-23).* Two searches answer the same
+question differently. People on Explore (`app/explore/page.tsx`,
+`/api/explore`) and agents on the REST API (`/api/agent/v1/catalog/search`,
+`meyes_search_datasets`) share `lib/explore/search.ts`: Postgres
+`CatalogDataset`, equality on free-text `species` / `tissue` / `platform`,
+ILIKE over title, description, BIL code, investigator and tags, genes as
+substrings through the pg_trgm index. Agents on `/mcp` and the npm package
+(`meyes_find_datasets`) use the package's reader
+(`packages/merfisheyes-mcp/src/library/`, imported by `lib/mcp/server.ts`,
+MCP.md D23): the index in memory, ontology-aware (tissue with its
+descendants, organism aliases, technology, disease, age in days, genes
+measured or expressed). The join key exists: the index's `meyes_id` is
+`CatalogDataset.id`.
+
+*Design (M16).* One search: `searchCatalog` asks the index which rows match
+the filters, and Postgres does what only it knows.
+
+| Concern | Answered by |
+|---|---|
+| species, tissue, platform | the index, through the package's one entry point `matchIds(index, filters) → { ids, notes, unknown? }` — a thin wrapper over its `search()`, so descendants, aliases and sparse-field notes have one implementation; `collapse_rereleases: false` (Explore lists every row); an `unknown` value is zero rows, not an error. The matchers themselves are not imported (the MCP session keeps them free to change) |
+| genes typed (`genes`) | the index: each token a **prefix** of a lower-case symbol (`ntrk` → Ntrk1/2/3), measured, tokens AND-ed; mid-word matches are dropped |
+| gene chips (`genesExact`) | the index: exact symbol, measured |
+| free text (`q`), `datasetType` | Postgres, as today (tags, investigator and entries are not in the index) |
+| visibility (internal, community approval), featured, order (pins, views), paging, cards, `matchedGenes` chips | Postgres; the chips come from the symbols the index matched |
+| a row newer than the build (not in `release_info`'s rows) | Postgres, filtered by today's predicates, then merged in (option a: stale until the next build, never missing) |
+| the index unreachable or slow (first load > 3 s) | today's Postgres search, logged |
+
+Backend only: Explore's controls, URL parameters and responses keep their
+shape; new filters (tissue tree, age, expression) are step 8. No
+migration: Postgres keeps no catalog columns it does not already have.
+The unfiltered first page (the cached SSR seed) stays Postgres, so first
+paint does not wait on the index. Switched by `EXPLORE_SEARCH=index`
+(default `postgres`) until the gate passes. Cost, measured by the MCP
+session: a cold load ≈ 1.1 s and 250–320 MB resident once genes are read,
+one copy per function (`/mcp`, `/api/explore`) — within Vercel's 1 GB; a
+cold start also crosses regions to S3 us-west-2, hence the 3 s fallback.
+
+*Work, in order:*
+1. **In the reader (written by the MCP session, its package):**
+   `measuredPrefix(prefix, {limit})` beside `measured()` in
+   `src/library/data.ts` — every `gene_lookup.parquet` group whose `symbol`
+   range overlaps `[prefix, prefix + U+FFFF)`, rows whose symbol starts with
+   the prefix; fewer than 2 characters refused; about 50 symbols, then
+   `truncated`; a unit test on a fixture lookup file — and the `matchIds`
+   entry point above.
+2. **`lib/explore/search.ts` on the index**, behind the switch, with the
+   pass-through for unindexed rows and the Postgres fallback. The REST
+   search changes with it; MCP-PROTOCOL.md §3.1 says what its filters now
+   mean (tissue includes descendants, genes by prefix).
+3. **Facet spellings.** Every species / tissue / platform value Explore's
+   dropdowns offer (`catalogFacets`, Postgres free text) must resolve
+   through the matchers; a value that does not is listed and either mapped
+   (aliases, `conventions.json`) or kept on Postgres equality.
+4. **Parity**, the gate's "numbers equal Postgres's": a fixed query set —
+   each dropdown value alone and in pairs, 20 gene prefixes and chips, text
+   plus filters — run both ways (`scripts/` against a running site; a unit
+   test on a fixture index). Every difference is listed and explained;
+   expected kinds: a tissue's descendants added, prefix vs substring,
+   SpatialData-DB rows whose gene lists Postgres lacks.
+5. **Timing** on a dev deployment: filtered `/api/explore` p95 ≤ 500 ms warm
+   and ≤ 1 s on a cold function (BUDGETS.md: exploration latency, new
+   view), recorded in BUDGETS.md with the run.
+6. **Switch on** in `develop`; `/mcp`'s `meyes_find_datasets`, the REST
+   search and Explore return the same rows for the same filters.
+7. **One dataset, one answer.** `meyes_get_dataset` (and the Explore detail
+   page) read Postgres, which can disagree with the index: on 2026-11-23
+   `ace-low-zip`'s Postgres entry still pointed at its legacy molecule
+   folder while the index had its store. After the switch, a dataset's
+   detail agrees with what search found — either the detail reads the
+   index's row for what the index knows, or the Postgres entry is updated
+   when a store replaces a legacy folder (which of the two is decided
+   with the MCP session at this item).
 
 ### Step 7 — Genes across both libraries
 
