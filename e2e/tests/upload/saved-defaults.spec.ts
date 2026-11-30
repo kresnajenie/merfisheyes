@@ -76,7 +76,10 @@ test.describe("@upload a store's saved view", () => {
         await page.request.get(`/api/datasets/${id}`)
       ).json();
 
-      expect(record.viewerConfig).toMatchObject({ viewMode: "3D", flipX: true });
+      expect(record.viewerConfig).toMatchObject({
+        viewMode: "3D",
+        flipX: true,
+      });
       await camera.click();
       await expect(mode("3D")).toHaveAttribute("aria-pressed", "true");
     });
