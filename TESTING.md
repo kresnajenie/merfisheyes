@@ -200,6 +200,11 @@ saved link opens with the same overlays — for merfisheyes output folders, a
 SpatialData store, a table on its own (saved as a store), and an image on its
 own.
 
+`e2e/tests/upload/saved-defaults.spec.ts` (also `@upload`) saves a SpatialData
+store, which is what a server upload becomes, presses *Save current view as
+default* in 3D, and checks the store opens in 3D from its plain link
+([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).
+
 ---
 
 ## Agent API and OAuth tests (database)

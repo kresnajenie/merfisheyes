@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@heroui/button";
-import { Slider } from "@heroui/react";
+import { Slider, Switch } from "@heroui/react";
 import { useRef, useEffect, useState } from "react";
 
 import { useSliderRange } from "./slider-range-popover";
@@ -33,6 +33,7 @@ export function AdvancedVizPanel({
     selectedSizeMultiplier,
     greyedOutSizeMultiplier,
     greyedOutAlpha,
+    unselectedFadeZoom,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -42,6 +43,8 @@ export function AdvancedVizPanel({
     orbitYBob,
     viewMode,
     setAdvancedViz,
+    hideZeroExpression,
+    setHideZeroExpression,
   } = usePanelVisualizationStore();
 
   // Handle click outside to close panel
@@ -65,6 +68,7 @@ export function AdvancedVizPanel({
     selectedSizeMultiplier,
     greyedOutSizeMultiplier,
     greyedOutAlpha,
+    unselectedFadeZoom,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -80,6 +84,7 @@ export function AdvancedVizPanel({
       selectedSizeMultiplier,
       greyedOutSizeMultiplier,
       greyedOutAlpha,
+      unselectedFadeZoom,
       expressionAlphaMin,
       expressionAlphaMax,
       pointSizeMultiplierMin,
@@ -92,6 +97,7 @@ export function AdvancedVizPanel({
     selectedSizeMultiplier,
     greyedOutSizeMultiplier,
     greyedOutAlpha,
+    unselectedFadeZoom,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -206,6 +212,16 @@ export function AdvancedVizPanel({
             R.greyedOutAlpha.max,
             R.greyedOutAlpha.step,
           )}
+          {/* How far in the cells outside the selection are opaque again;
+              the least, 1, never fades them */}
+          {sliderRow(
+            "Unselected fade (zoom ×, 1 = off)",
+            "unselectedFadeZoom",
+            local.unselectedFadeZoom,
+            R.unselectedFadeZoom.min,
+            R.unselectedFadeZoom.max,
+            R.unselectedFadeZoom.step,
+          )}
         </div>
 
         {/* Gene Expression Mode */}
@@ -241,6 +257,15 @@ export function AdvancedVizPanel({
             R.expressionAlphaMax.max,
             R.expressionAlphaMax.step,
           )}
+          <Switch
+            className="mt-2"
+            data-testid="hide-zero-expression"
+            isSelected={hideZeroExpression}
+            size="sm"
+            onValueChange={setHideZeroExpression}
+          >
+            <span className="text-xs">Hide zero counts</span>
+          </Switch>
         </div>
 
         {/* 3D Orbit (O key) — only relevant in 3D view */}
@@ -282,6 +307,10 @@ export function AdvancedVizPanel({
             setAdvancedViz(
               "greyedOutAlpha",
               VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
+            );
+            setAdvancedViz(
+              "unselectedFadeZoom",
+              VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
             );
             setAdvancedViz(
               "expressionAlphaMin",

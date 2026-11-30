@@ -18,7 +18,10 @@ import {
   toSystem,
 } from "./coordinates";
 
-type PixelArray = zarr.Array<"uint8" | "uint16", zarr.Readable>;
+type PixelArray = zarr.Array<"uint8" | "uint16" | "float32", zarr.Readable>;
+
+/** The "largest value" of a float image: it has no fixed top. */
+export const FLOAT_MAX = 3.4028234663852886e38;
 
 export interface ImageLevel {
   array: PixelArray;
@@ -37,8 +40,13 @@ export interface ImageLevel {
 export interface SpatialDataImage {
   name: string;
   channelLabels: string[];
-  /** Largest value a pixel can hold (255 or 65535). */
+  /** Largest value a pixel can hold (255 or 65535; FLOAT_MAX for floats). */
   maxValue: number;
+  /**
+   * Pixels are floats (MIBI and IMC counts), not whole numbers: no fixed
+   * range, so each channel's is read off the data.
+   */
+  float: boolean;
   /** Finest first. */
   levels: ImageLevel[];
   /**
@@ -47,6 +55,12 @@ export interface SpatialDataImage {
    * matrix on the layer, not a different rectangle per tile.
    */
   placement: Map2;
+  /**
+   * Every image of the store that can be drawn with the cells, this one
+   * included (an H&E photograph beside a fluorescence image): the viewer
+   * offers the choice when there is more than one.
+   */
+  siblings?: { name: string; open(): Promise<SpatialDataImage> }[];
 }
 
 /** The image's extent in the scene: the finest level's rectangle, placed. */
@@ -95,15 +109,26 @@ export async function openSpatialDataImage(
   if (chosen.name === null) {
     throw new Error(`No image can be placed with the cells: ${chosen.reason}`);
   }
-  const placed = cs.place(`images/${chosen.name}`);
-
-  if (!placed.ok) throw new Error(placed.reason);
   const root = zarr.root(sd.store as zarr.Readable);
-  const group = await zarr.open.v3(root.resolve(`images/${chosen.name}`), {
-    kind: "group",
-  });
+  const siblings: NonNullable<SpatialDataImage["siblings"]> = [];
+  const open = async (name: string) => {
+    const placed = cs.place(`images/${name}`);
 
-  return readMultiscale(chosen.name, group, placed.map);
+    if (!placed.ok) throw new Error(placed.reason);
+    const group = await zarr.open.v3(root.resolve(`images/${name}`), {
+      kind: "group",
+    });
+
+    return { ...(await readMultiscale(name, group, placed.map)), siblings };
+  };
+
+  for (const name of names) {
+    if (cs.place(`images/${name}`).ok) {
+      siblings.push({ name, open: () => open(name) });
+    }
+  }
+
+  return open(chosen.name);
 }
 
 /**
@@ -216,7 +241,7 @@ async function readMultiscale(
       kind: "array",
     });
 
-    if (!array.is("uint8") && !array.is("uint16")) {
+    if (!array.is("uint8") && !array.is("uint16") && !array.is("float32")) {
       throw new Error(`Unsupported image data type: ${array.dtype}`);
     }
     // Level pixel index → image units (a level's own transforms are a
@@ -243,7 +268,12 @@ async function readMultiscale(
       (c: { label?: string | number }, i: number) =>
         c.label != null ? String(c.label) : `Channel ${i}`,
     ),
-    maxValue: levels[0].array.is("uint8") ? 255 : 65535,
+    maxValue: levels[0].array.is("uint8")
+      ? 255
+      : levels[0].array.is("uint16")
+        ? 65535
+        : FLOAT_MAX,
+    float: levels[0].array.is("float32"),
     levels,
     placement,
   };

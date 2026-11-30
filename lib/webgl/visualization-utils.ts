@@ -12,6 +12,8 @@ export interface AdvancedVizSettings {
   expressionAlphaMax: number;
   pointSizeMultiplierMin: number;
   pointSizeMultiplierMax: number;
+  /** Cells with no count of the shown gene are not drawn. */
+  hideZeroExpression?: boolean;
 }
 
 const defaultAdvanced: AdvancedVizSettings = {
@@ -287,7 +289,10 @@ export async function updateGeneVisualization(
       : adv.expressionAlphaMin +
         (adv.expressionAlphaMax - adv.expressionAlphaMin) * normalizedValue;
 
-    alphas[i] = expressionAlpha * alphaScale;
+    alphas[i] =
+      adv.hideZeroExpression && !(expression[i] > 0)
+        ? 0
+        : expressionAlpha * alphaScale;
   }
 
   return { colors, sizes, alphas };
@@ -497,9 +502,11 @@ export function updateCelltypeVisualization(
     sizes[i] = baseSize * sizeMultiplier;
 
     // Alphas
+    // Negative: outside the selection, which the shader fades as the view
+    // zooms out (UNSELECTED_FADE)
     alphas[i] = isSelected
       ? baseAlpha * alphaScale
-      : adv.greyedOutAlpha * alphaScale;
+      : -(adv.greyedOutAlpha * alphaScale);
   }
 
   return { colors, sizes, alphas };
@@ -630,7 +637,10 @@ export async function updateCombinedVisualization(
         : adv.expressionAlphaMin +
           (adv.expressionAlphaMax - adv.expressionAlphaMin) * normalizedValue;
 
-      alphas[i] = expressionAlpha * alphaScale;
+      alphas[i] =
+        adv.hideZeroExpression && !(expression[i] > 0)
+          ? 0
+          : expressionAlpha * alphaScale;
     } else {
       // Non-selected celltypes: show grey with reduced alpha
       const [r, g, b] = hexToRgb(grey);
@@ -641,7 +651,7 @@ export async function updateCombinedVisualization(
 
       sizes[i] = baseSize * adv.greyedOutSizeMultiplier;
 
-      alphas[i] = adv.greyedOutAlpha * alphaScale;
+      alphas[i] = -(adv.greyedOutAlpha * alphaScale);
     }
   }
 
@@ -746,7 +756,7 @@ export async function updateCoexpressionVisualization(
         colors[i * 3 + 1] = gg;
         colors[i * 3 + 2] = gb;
         sizes[i] = baseSize * adv.greyedOutSizeMultiplier;
-        alphas[i] = adv.greyedOutAlpha * alphaScale;
+        alphas[i] = -(adv.greyedOutAlpha * alphaScale);
         continue;
       }
     }

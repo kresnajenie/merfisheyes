@@ -84,6 +84,10 @@ export interface VisualizationState {
   selectedSizeMultiplier: number;
   greyedOutSizeMultiplier: number;
   greyedOutAlpha: number;
+  /** Zoom at which unselected cells are opaque again (1: they never fade). */
+  unselectedFadeZoom: number;
+  hideZeroExpression: boolean;
+  setHideZeroExpression: (hide: boolean) => void;
   expressionAlphaMin: number;
   expressionAlphaMax: number;
   pointSizeMultiplierMin: number;
@@ -261,6 +265,8 @@ const initialState = {
   greyedOutSizeMultiplier:
     VISUALIZATION_CONFIG.GREYED_OUT_SIZE_MULTIPLIER as number,
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
+  unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
+  hideZeroExpression: false,
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
   expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
   pointSizeMultiplierMin:
@@ -270,7 +276,7 @@ const initialState = {
   targetPx: VISUALIZATION_CONFIG.TARGET_PX_DEFAULT as number,
   pinnedTooltipColumns: new Set<string>(),
   sliderRanges: {} as Record<string, { min: number; max: number }>,
-  colormap: "bwr",
+  colormap: "viridis",
   plotPanelOpen: false,
   secondaryColumn: null as string | null,
   selectedSecondaryValues: new Set<string>(),
@@ -641,6 +647,10 @@ export function createVisualizationStoreInstance() {
 
         return { sliderRanges: next };
       });
+    },
+
+    setHideZeroExpression: (hide) => {
+      set({ hideZeroExpression: hide });
     },
 
     setColormap: (name) => {

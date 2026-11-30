@@ -9,6 +9,8 @@ import {
   vertexShader,
 } from "./shaders";
 
+import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+
 /** The renderer's pixel ratio, as scene-manager caps it. */
 export function pixelRatio(): number {
   return typeof window === "undefined"
@@ -75,6 +77,16 @@ export function setMoleculeOpacity(
     material.depthWrite = !blended;
     material.needsUpdate = true;
   }
+}
+
+/**
+ * The cell cloud's opacity as a whole, as its `uOpacity` uniform, over each
+ * cell's own alpha. The cell material always blends, so nothing recompiles.
+ */
+export function setCellOpacity(cloud: THREE.Points, opacity: number): void {
+  const uniform = (cloud.material as THREE.ShaderMaterial).uniforms.uOpacity;
+
+  if (uniform) uniform.value = opacity;
 }
 
 /**
@@ -159,6 +171,9 @@ export function createPointCloudFromBuffers(
       ...filterUniforms(),
       dotSize: { value: dotSize },
       uShape: { value: 0.0 }, // circle
+      uOpacity: { value: 1.0 },
+      uHomeDistance: { value: 0.0 },
+      uFadeZoom: { value: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM },
       uWorldSized: { value: 0.0 },
       uHalfHeight: { value: 400.0 },
     },
@@ -404,6 +419,9 @@ export function createPointCloud(
       ...filterUniforms(),
       dotSize: { value: dotSize },
       uShape: { value: 0.0 }, // circle
+      uOpacity: { value: 1.0 },
+      uHomeDistance: { value: 0.0 },
+      uFadeZoom: { value: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM },
       uWorldSized: { value: 0.0 },
       uHalfHeight: { value: 400.0 },
     },

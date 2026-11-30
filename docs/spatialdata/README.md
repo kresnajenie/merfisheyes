@@ -257,7 +257,7 @@ cells expressing it, with the groups named as the column's values.
   URL: a plain URL can't be listed, so this is how the viewer finds the
   store's elements and columns. Stores opened by dataset id are listed
   through S3 instead.
-- **An image** (optional) with axes `c, y, x` and `uint8` or `uint16`
+- **An image** (optional) with axes `c, y, x` and `uint8`, `uint16` or `float32`
   pixels. Its transforms and those of the shapes/points element may be
   `identity`, `scale`, `translation` and a `sequence` of those (how the
   `spatialdata` library writes scale-then-translation); others are ignored with a console
@@ -304,6 +304,19 @@ and the placement is one matrix on the layer.
   values at or below it draw black) and an upper bound (`max`, values at or
   above it draw full colour). Only the first channel is on to start with;
   its window starts at 0 to the 99.9th percentile of the coarsest level.
+- A store with more than one image that can be placed with the cells (an
+  Atera store: `he_image` beside `morphology`) lists them in that panel; the
+  one drawn first is still the finest (`chooseImage`). A colour photograph
+  (`isRgb`) has a **Greyscale** box (Rec. 601 luma in the shader). The
+  choice replaces the scene's image element through the panel's layers
+  store (`replaceElement`), until the viewer opens another dataset.
+- **On top** draws a second image over the first: `ImageLayer.setOverlay`
+  makes a child layer that lives and dies with its parent, with its own
+  channels, greyscale and an `opacity` (0.5 to start). Its tiles blend in the
+  opaque pass, above the image under it and below the shapes' fill, and are
+  drawn finest first with a stencil mark, so a coarse tile kept up under a
+  finer one is not blended in a second time (the renderer has a stencil
+  buffer for this). In the link it is `o` inside `img=`.
 - What is set there is kept in the link (`img=`, or `rimg=` in the right
   split panel) once something is changed, so a copied link opens looking the
   same. An untouched image leaves the link alone.
@@ -341,7 +354,7 @@ and attached. (An image someone else already owns is attached by its URL
 without being added.)
 
 The image must be an OME-Zarr multiscale image group (the group itself, not a
-SpatialData store): Zarr v3, axes `c, y, x`, `uint8` or `uint16`. Its own
+SpatialData store): Zarr v3, axes `c, y, x`, `uint8`, `uint16` or `float32`. Its own
 `scale` / `translation` must place it in the cells' coordinates, e.g.
 `scale: [1, 0.10833, 0.10833]` for an image at 0.10833 µm per pixel whose
 pixel (0, 0) is at the cells' origin. It is drawn only for datasets with raw
