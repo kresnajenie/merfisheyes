@@ -250,6 +250,7 @@ export function ThreeScene({
     selectedSizeMultiplier,
     greyedOutSizeMultiplier,
     greyedOutAlpha,
+    unselectedFadeZoom,
     expressionAlphaMin,
     expressionAlphaMax,
     hideZeroExpression,
@@ -944,6 +945,12 @@ export function ThreeScene({
         ptCount,
         baseDotSize,
       );
+
+      // Cells outside the selected cell types fade as the view zooms out
+      // from this distance (UNSELECTED_FADE)
+      (
+        pointCloud.material as THREE.ShaderMaterial
+      ).uniforms.uHomeDistance.value = distance;
 
       // Visium spots and bins: each cell at its real size and shape
       setCellFootprint(pointCloud, dataset.cellFootprint?.shape ?? null);
@@ -1656,6 +1663,17 @@ export function ThreeScene({
       invalidateRef.current();
     }
   }, [sizeScale, targetPx]);
+
+  // How far in the cells outside the selection are opaque again: a uniform,
+  // so the slider uploads nothing
+  useEffect(() => {
+    const cloud = pointCloudRef.current;
+
+    if (!cloud) return;
+    (cloud.material as THREE.ShaderMaterial).uniforms.uFadeZoom.value =
+      unselectedFadeZoom;
+    invalidateRef.current();
+  }, [unselectedFadeZoom, pointCloudVersion]);
 
   // Effect 4: Apply scene transforms (rotation, flip) — instant via group matrix
   useEffect(() => {

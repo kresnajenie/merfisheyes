@@ -8,10 +8,33 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-01
+
+### Fixed
+
+- **A dataset processed on the server opens with its cell types again.**
+  Since 0.17.0, one whose saved view names no column (the upload's "open in
+  3D" on its own, for example) opened with no column chosen: no cells, an
+  empty cell-type list, "undefined" where the column's name goes. It opens
+  on its best column, as before.
+- **A saved default column opens with its cells
+  ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).** On a
+  dataset processed on the server, saving a default column other than the
+  one the dataset opens with by itself gave an empty scene and an empty
+  cell-type list until the column was picked again: the column was selected
+  by name without its values being loaded.
+
 ## [0.17.0] - 2026-11-25
 
 ### Added
 
+- **Float images are drawn** (MIBI and imaging mass cytometry, about 4,400
+  SpatialData-DB datasets). They were refused as "Unsupported image data
+  type: float32" and only the cells showed. Each channel's brightness is set
+  from its own values, and its sliders and boxes take fractions
+  ([#218](https://github.com/kresnajenie/merfisheyes/issues/218)).
+- **An image on its own has the camera panel**: Reset View (R), rotation and
+  flip, about the image's centre.
 - **Technology presets.** A dataset opens with the settings of its
   technology (colormap, cell opacity, hiding zero counts, spot and bin
   size); Visium HD and Visium are the first. Presets are edited at
@@ -60,6 +83,15 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Changed
 
+- **Cells outside the selected cell types fade as you zoom out.** With the
+  whole dataset in view they are a faint grey, so the selected types show
+  where they sit in the tissue; zooming in brings them back, fully by about
+  four times closer. *Unselected fade* in Advanced settings sets that zoom
+  (lower is faster, 1 turns the fade off) and is kept in the link.
+- **Every viewer has the same buttons at the top right**, in the same order:
+  Camera, Hide UI, About this dataset, Share. An image opened from disk keeps
+  its Share button, switched off, and says why (a file on your disk has no
+  link).
 - **The connected-agents list on the account page is shorter**: each agent
   shows its permissions, projects and when it was last used.
 - **Genes are listed in the dataset's own order**, which is often a ranking
