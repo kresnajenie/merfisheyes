@@ -244,3 +244,17 @@ def test_other_layouts_are_refused_with_a_reason(tmp_path):
 def test_cli_refusal_is_an_error_line(tmp_path, capsys):
     assert rm.main(["check", "--run", str(tmp_path), "--work", str(tmp_path / "w")]) == 2
     assert capsys.readouterr().out.startswith("ERROR: No final_spots/")
+
+
+def test_check_lists_what_to_ask_about(tmp_path):
+    """The check names what the person chooses before converting: the .h5ad files beside
+    the run (labels) and the folders of mosaics, with what each adds to the conversion."""
+    make_run(tmp_path / "run", sets=("1",))
+    (tmp_path / "run" / "A56_afterMapMyCell.h5ad").write_bytes(b"x")
+    (tmp_path / "run" / "GFP_subset" / "mosaics").mkdir(parents=True)
+    (tmp_path / "run" / "GFP_subset" / "mosaics" / "set1_frameall_col0.tiff").write_bytes(b"x" * 1000)
+    out = rm.check(rm.detect(tmp_path / "run"), tmp_path / "w", [], None, "cells", progress=lambda m: None)
+    assert out["h5ad_files"] == ["A56_afterMapMyCell.h5ad"]
+    (m,) = out["mosaics"]
+    assert (m["folder"], m["sets"], m["channels"]) == ("GFP_subset", 1, ["col0"]) and m["minutes"] >= 1
+    assert any("Mosaics (stitched images)" in n and "ask which folders" in n for n in out["notes"])

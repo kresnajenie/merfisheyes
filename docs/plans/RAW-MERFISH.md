@@ -384,6 +384,19 @@ user's run of the rebuilt extension.
   values, so no one asks again; a DOI that is N/A is
   `publication_verify_status` `no_associated_publication`. The asking is
   the tools' protocol: [MCP-PROTOCOL.md §3.6](../specs/MCP-PROTOCOL.md).
+- *A fresh session must not improvise (the user, 2026-11-30).* A first
+  Claude Desktop test went looking for the repository and a Python
+  environment ("Find the converter used for earlier stores"). Cause: the
+  installed extension was still the 2026-11-24 build without
+  `meyes_raw_check` (its log shows the tools listed, none called), so the
+  agent read the new bundle's manifest from disk and worked around the
+  missing tools without a word to the person. The extension now says
+  "tools first" (server instructions, guide, error texts; MCP-PROTOCOL.md
+  §3.6): the tools for what they cover, setup on the person's yes, an older
+  extension said before any workaround — and never a cap (the user): beyond
+  the tools the agent checks them all, asks the person, then may use its own
+  means. `meyes_raw_check` answers with the questions to ask before
+  converting, built from the run; a conversion says it validated the store.
 - *Found on the way:* the extension did not bundle `scripts/metadata/`, so
   `prepare.py`'s metadata step only warned and wrote nothing in the
   extension; `bundle-python.mjs` now copies `build_metadata.py` and

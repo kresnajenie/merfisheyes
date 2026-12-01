@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { parquetReadObjects } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 
-import { cacheRoot, findPrepare, pipelinePython, run } from "./convert.ts";
+import { cacheRoot, findPrepare, PIPELINE_MISSING, pipelinePython, run } from "./convert.ts";
 import { local, type OpenedDataset } from "./serve.ts";
 
 /**
@@ -70,9 +70,7 @@ function script(name = "meyes_analysis.py"): string {
   const s = prepare ? join(dirname(prepare), name) : null;
 
   if (!s || !existsSync(s))
-    throw new Error(
-      `MERFISHEYES's ${name} is not available here (it belongs beside prepare.py).`,
-    );
+    throw new Error(PIPELINE_MISSING);
 
   return s;
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, w
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { findPrepare, pipelinePython, pipelineRequirements, run } from "./convert.ts";
+import { findPrepare, PIPELINE_MISSING, pipelinePython, pipelineRequirements, run } from "./convert.ts";
 
 /**
  * A prepared store's metadata (docs/specs/metadata.md): what only a person
@@ -151,7 +151,7 @@ export async function writeMetadata(
   }
   const prepare = findPrepare();
 
-  if (!prepare) throw new Error("MERFISHEYES's pipeline is not available here.");
+  if (!prepare) throw new Error(PIPELINE_MISSING);
   const script = join(dirname(prepare), "metadata", "build_metadata.py");
   const { python } = await pipelinePython(pipelineRequirements());
   const dir = mkdtempSync(join(tmpdir(), "merfisheyes-metadata-"));

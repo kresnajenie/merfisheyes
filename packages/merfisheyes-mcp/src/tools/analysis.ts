@@ -18,6 +18,7 @@ import {
 } from "../local/analysis.ts";
 import { SetupNeeded } from "../local/convert.ts";
 import { local } from "../local/serve.ts";
+import { FIELD_NAMES, FIELDS } from "../local/metadata.ts";
 import { openedResult } from "./local.ts";
 
 /**
@@ -56,6 +57,34 @@ const compact = (v: unknown, max = 20_000) => {
     ? `${s.slice(0, max)}\n… (cut; ask for fewer values)`
     : s;
 };
+
+/** After a raw run's check: the questions to ask before converting it, built
+ * from what the run holds (RAW-MERFISH step 4), so an agent with no guide and
+ * no other knowledge has them ready. */
+export function askBeforeConverting(r: Record<string, unknown>): string[] {
+  const sets = Array.isArray(r.per_set) ? (r.per_set as { set: string }[]).map((p) => p.set) : [];
+  const est = (r.conversion_estimate ?? {}) as { store_gb?: number; minutes?: number };
+  const h5ads = (r.h5ad_files ?? []) as string[];
+  const mosaics = (r.mosaics ?? []) as {
+    folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number;
+  }[];
+  const path = String(r.run ?? "the run");
+
+  return [
+    "",
+    "Before converting, ask the person in ONE message (each with your recommendation; do not convert until they answer):",
+    `1. Sets: all ${sets.length} (${sets.join(", ")}), or a few first for a quick look (sets=[…], minutes)?`,
+    `2. Labels: ${h5ads.length ? `an .h5ad of this run whose labels and embeddings join the cells by name — in the folder: ${h5ads.join(", ")} (labels_from; the person says which, or none)` : "an .h5ad of this run with labels (MapMyCells, leiden) to join by cell name, if they have one (labels_from)"}?`,
+    `3. Output: a new or empty folder (output) — the whole run needs about ${est.store_gb ?? "?"} GB and ${est.minutes ?? "?"} min${mosaics.length ? " before images" : ""}; or MERFISHEYES's own cache folder.`,
+    ...(mosaics.length
+      ? [
+          `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, +${m.minutes} min)`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
+        ]
+      : []),
+    `${mosaics.length ? 5 : 4}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
+    `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
+  ];
+}
 
 function report(job: Job, extra: string[] = []) {
   const secs = ((Date.now() - job.started) / 1000).toFixed(0);
@@ -108,6 +137,7 @@ function report(job: Job, extra: string[] = []) {
           ...(job.shown?.length
             ? [`In the open view now: ${job.shown.join(", ")}.`]
             : []),
+          ...(job.step === "raw_check" ? askBeforeConverting(result) : []),
           ...extra,
         ].join("\n"),
       },

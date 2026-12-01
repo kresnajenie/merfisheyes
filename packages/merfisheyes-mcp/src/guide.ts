@@ -13,6 +13,9 @@ export const GUIDE = `# Working with MERFISHEYES
 
 MERFISHEYES is a viewer for spatial transcriptomics (cells, molecules, outlines, images). With this package the person's own data opens in the viewer on their computer — served from their machine, never uploaded — and you can read, change and picture the view, and run analysis steps on the data.
 
+## Tools first
+These tools carry MERFISHEYES's own pipeline and Python: for checking, converting, viewing and analysing, use them rather than assembling the same yourself (another copy of MERFISHEYES's code or another Python on this computer may be a different version). A conversion validates its store and says so. The first step that needs MERFISHEYES's Python answers that a one-time setup is needed — ask the person, and call meyes_setup_converter on their yes. When the person asks for something no tool does, check every tool, then tell them and ask how they would like you to go about it; then your own code and tools are welcome. If a tool this guide names is missing, the extension may be out of date: tell the person (updating it is the simple path) before working around it.
+
 ## Ask before you assume
 The person's words rarely fix everything an analysis needs. Before running anything that takes more than a moment, ask (a few questions at once, each with your recommendation):
 - Which dataset, and which sections/samples (multi-section files often lay sections side by side).

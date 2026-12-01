@@ -157,7 +157,28 @@ to group by annotation columns.
 | `meyes_show_plot` | `viewer:control` | Draws in the Agent panel: a built-in plot by name with its parameters, or a Vega-Lite spec whose data is inline (≤ 5,000 values) or a reference to an exported table. |
 | `meyes_show_table` | `viewer:control` | Shows ≤ 500 rows in the Agent panel. |
 
-### 3.6 Metadata a person gives (local tools)
+### 3.6 Local tools: tools first, and what a person gives
+
+**Tools first, never a cap.** The local package carries its own pipeline
+and, after a one-time setup the person agrees to, its own Python. For
+checking, converting, viewing and analysing, the agent uses the tools rather
+than assembling the same itself (another copy of the code or another Python
+on the computer may be a different version); a conversion validates its own
+store. A step that needs the Python first answers that setup is needed; the
+agent asks, and calls `meyes_setup_converter` on a yes. When the person asks
+for something no tool does, the agent checks every tool, tells them and asks
+how they would like it done — then its own code and tools are welcome
+(results into the view with `meyes_view_add_column`). A tool missing from
+the list may mean an older extension: the agent tells the person before
+working around it. The goal stays a pipeline whose tools cover the work.
+The server instructions, `meyes_guide` and the error texts say this;
+`test/agent-text.test.ts` keeps every agent-facing text free of pointers to
+checkouts, environment variables and `pip`. A raw run's check
+answers with the questions to ask before converting, built from the run
+(sets, the `.h5ad` files beside it, disk and time, mosaic folders,
+metadata), so a session with no guide has them ready.
+
+**Metadata a person gives.**
 
 What a store records about itself comes from the data — technology,
 sections, counts, pixel size, taxonomy levels (`build_metadata.py`

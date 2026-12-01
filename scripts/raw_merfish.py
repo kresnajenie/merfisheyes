@@ -50,6 +50,7 @@ SET_NAME = re.compile(r"set[_-]?(\d+)", re.I)
 # seconds per molecule. The check reports the estimate before converting.
 STORE_BYTES_PER_MOLECULE = 13.5  # 22 GB for 1.70 B molecules
 SECONDS_PER_MOLECULE = 1.5e-6  # 23–47 min for 1.71 B, 4 workers (a laptop: slower)
+MOSAIC_STORE_RATIO = 0.38  # stored image per GB of float32 mosaics (uint16, compressed; MouseA54)
 SECONDS_PER_MOSAIC_SET = 6  # one set of one folder, 4 workers: MouseA54, 42 in 4 min 17 s
 
 # Light-mode chart colours (the dataviz reference palette).
@@ -570,8 +571,13 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
                          f" molecule in or within {ASSIGN_UM} µm of a cell.")
     import raw_merfish_images  # beside this file; it reads runs through this module
 
-    mosaics = [{"folder": m.name, "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1)}
+    mosaics = [{"folder": m.name, "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1),
+                # what placing it adds to a conversion (MouseA54: 12.3 GB of mosaics → 4.7 GB)
+                "store_gb": round(m.gb * MOSAIC_STORE_RATIO, 1),
+                "minutes": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
                for m in raw_merfish_images.find_mosaics(run)]
+    # an .h5ad beside the run may hold its labels (MapMyCells, leiden): the person says which
+    h5ads = sorted(p.name for p in run.root.glob("*.h5ad"))
     if mosaics:
         notes.append(f"Mosaics (stitched images) in {len(mosaics)} folder(s): "
                      + "; ".join(f"{m['folder']} ({m['sets']} sets, {', '.join(m['channels'])}, {m['gb']} GB)"
@@ -755,6 +761,7 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
                                                  weights=[p["molecules"] for p in per_set])), 4),
         "gfp": f"{run.gfp_fields} of {len(run.mats)} fields" if run.gfp_fields else None,
         "mosaics": mosaics,
+        "h5ad_files": h5ads,
         "conversion_estimate": {
             "store_gb": round(tot_mol * STORE_BYTES_PER_MOLECULE / 1e9, 1),
             "minutes": max(1, round(tot_mol * SECONDS_PER_MOLECULE / 60)),

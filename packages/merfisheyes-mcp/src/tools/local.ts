@@ -315,7 +315,7 @@ function openedText(
       ? [
           converted.reused
             ? `${path} was converted before and has not changed since: reusing ${converted.folder}.`
-            : `Converted ${path} with MERFISHEYES's pipeline in ${Math.round(converted.seconds)} s into ${converted.folder} (the input is unchanged).`,
+            : `Converted ${path} with MERFISHEYES's pipeline in ${Math.round(converted.seconds)} s into ${converted.folder} (the input is unchanged). The conversion validated the store: there is nothing to check by hand.`,
         ]
       : []),
     `Serving ${served} from this computer (nothing is uploaded; only while this MCP server runs).`,

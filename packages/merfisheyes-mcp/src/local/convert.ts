@@ -61,6 +61,10 @@ export function cacheRoot(): string {
   return join(base, "merfisheyes", "converted");
 }
 
+/** What an agent is told when the pipeline is not inside this install: the
+ * extension carries it; the person hears it first (MCP-PROTOCOL.md §3.6). */
+export const PIPELINE_MISSING = "This MERFISHEYES install lacks its own pipeline (it ships inside the extension): updating or reinstalling the MERFISHEYES extension restores it. Tell the person, and ask before trying another way.";
+
 /** The pipeline's scripts: MERFISHEYES_SCRIPTS_DIR, the copy the npm
  * package carries (`python/scripts`), or the repository's `scripts/`. */
 export function findPrepare(): string | null {
@@ -312,7 +316,7 @@ export function pipelineRequirements(): string {
 
   if (!prepare)
     throw new Error(
-      "MERFISHEYES's pipeline (prepare.py) is not available here. Set MERFISHEYES_SCRIPTS_DIR to the scripts/ folder of a MERFISHEYES checkout.",
+      PIPELINE_MISSING,
     );
 
   return join(prepare, "..", "requirements.txt");
@@ -473,7 +477,7 @@ export async function convert(
 
   if (!prepare)
     throw new Error(
-      "MERFISHEYES's pipeline (prepare.py) is not available here. Set MERFISHEYES_SCRIPTS_DIR to the scripts/ folder of a MERFISHEYES checkout.",
+      PIPELINE_MISSING,
     );
   const requirements = join(prepare, "..", "requirements.txt");
   const { python, managed } = await pipelinePython(requirements);
