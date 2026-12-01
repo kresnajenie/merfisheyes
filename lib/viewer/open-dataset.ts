@@ -99,6 +99,12 @@ export async function applyCellOpenState(opts: {
   if (config) {
     applyViewerConfig(config, store, dataset);
 
+    // A saved view that names no column (the upload's "open in 3D" alone)
+    // still opens on the best one; it opened on none, shown as "undefined"
+    if (!config.priorityColumn) {
+      store.setSelectedColumn(selectBestClusterColumn(dataset));
+    }
+
     // The saved column is selected by name; a store opens with only its best
     // column loaded, so a saved one that is another had no values behind it:
     // no cells drawn and an empty cell-type list (#206). The other loaders

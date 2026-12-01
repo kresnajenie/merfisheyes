@@ -106,5 +106,27 @@ test.describe("@upload a store's saved view", () => {
         page.getByRole("button", { name: "Treat as Categorical" }),
       ).toBeVisible({ timeout: 30_000 });
     });
+
+    await test.step("a saved view that names no column opens on the best one", async () => {
+      const id = new URL(page.url()).pathname.split("/").pop()!;
+
+      // What the upload's "open in 3D" alone saves; the column was "undefined"
+      expect(
+        (
+          await page.request.patch(`/api/ingest/mine/${id}`, {
+            data: { viewerConfig: { version: 1, viewMode: "3D" } },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto(`/spatialdata-viewer/${id}`);
+      await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+        timeout: 120_000,
+      });
+      await page.locator('button:text-is("Celltype")').click();
+      // Its cell types are listed; with no column the list was empty
+      await expect(page.getByText("microglia", { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+    });
   });
 });
