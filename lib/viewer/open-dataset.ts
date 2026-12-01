@@ -99,6 +99,20 @@ export async function applyCellOpenState(opts: {
   if (config) {
     applyViewerConfig(config, store, dataset);
 
+    // The saved column is selected by name; a store opens with only its best
+    // column loaded, so a saved one that is another had no values behind it:
+    // no cells drawn and an empty cell-type list (#206). The other loaders
+    // are told the column up front, and this is then a no-op.
+    const column = config.priorityColumn;
+
+    if (column && dataset.allClusterColumnNames?.includes(column)) {
+      try {
+        await loadClusterColumn(dataset, column);
+      } catch {
+        // best-effort: re-picking the column in the panel loads it
+      }
+    }
+
     // Per-sample align keys off the transform column's per-cell values, which
     // are lazy-loaded on S3 datasets. applyViewerConfig only sets the column
     // name, so fetch its data (if absent) and bump clusterVersion — the

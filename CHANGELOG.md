@@ -8,6 +8,15 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A saved default column opens with its cells
+  ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).** On a
+  dataset processed on the server, saving a default column other than the
+  one the dataset opens with by itself gave an empty scene and an empty
+  cell-type list until the column was picked again: the column was selected
+  by name without its values being loaded.
+
 ## [0.17.0] - 2026-11-25
 
 ### Added

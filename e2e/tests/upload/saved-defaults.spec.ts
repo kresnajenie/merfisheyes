@@ -83,5 +83,28 @@ test.describe("@upload a store's saved view", () => {
       await camera.click();
       await expect(mode("3D")).toHaveAttribute("aria-pressed", "true");
     });
+
+    await test.step("a saved column other than the store's own first pick is drawn", async () => {
+      const id = new URL(page.url()).pathname.split("/").pop()!;
+
+      // The store opens with "celltype" loaded; "area" has to be fetched
+      expect(
+        (
+          await page.request.patch(`/api/ingest/mine/${id}`, {
+            data: { viewerConfig: { version: 1, priorityColumn: "area" } },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto(`/spatialdata-viewer/${id}`);
+      await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+        timeout: 120_000,
+      });
+      // Its values are there: the panel knows it is a number column. With
+      // only the name it showed an empty cell-type list, and no cells
+      await page.locator('button:text-is("Celltype")').click();
+      await expect(
+        page.getByRole("button", { name: "Treat as Categorical" }),
+      ).toBeVisible({ timeout: 30_000 });
+    });
   });
 });
