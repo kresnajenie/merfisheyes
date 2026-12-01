@@ -74,7 +74,8 @@ function report(job: Job, extra: string[] = []) {
         { type: "text" as const, text: job.error ?? "The step failed." },
       ],
     };
-  if (job.step === "convert") return openedResult(job.result ?? {});
+  if (job.step === "convert" || job.step === "metadata")
+    return openedResult(job.result ?? {});
   const result: Record<string, unknown> = { ...job.result };
 
   delete result.ok;
@@ -369,7 +370,7 @@ Default place: beside the original, <name>_merfisheyes.zarr / .h5ad. open=true (
       description: `Check a raw MERFISH run folder on this computer before it is converted: the lab pipeline's output with final_spots/ (one .npz per set: XF + genes, already stitched, de-duplicated and score-filtered) and final_mats/ or final_matsWithGFP/ (one cell × gene .npz per field). Reads only; nothing is written beside the run.
 Returns a summary (sets, fields, molecules, cells before / after the field-overlap rule, blank fraction, score range, molecules per cell), flags (missing fields, fields or sets that stand out, genes no commoner than the blanks, blanks decoded too often, spots that look not de-duplicated, fields imaged twice), notes (what is normal for the lab's runs) and plots as images: overview (every set's cells, coloured by the first gene's molecules per cell), fields (each set's field grid, outliers outlined), genes (molecules per codeword against the blanks) and, when genes are given, molecules (the XF + genes plot: every molecule of each gene in one set).
 Takes about 15 s plus about 1 s per million molecules of the set drawn (runs in MERFISHEYES's own Python; the first use needs the one-time setup — ask, then meyes_setup_converter). Long runs hand back a job for meyes_job.
-Show the person the plots, read the flags out with what they mean, and ask before converting. A folder in another layout is refused with what it lacks.
+Show the person the plots, read the flags out with what they mean, and ask before converting — in the same message, ask which folders of mosaics to place under the cells (the result's "mosaics"), and ask for what the run does not record (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description; each takes a value, "unknown" or "N/A") and pass every answer to meyes_open_local as metadata. A folder in another layout is refused with what it lacks.
 Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in set 9" -> genes=["Slc17a7"], set="9".`,
       inputSchema: z.strictObject({
         path: z
@@ -433,7 +434,7 @@ Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in 
     {
       title: "Wait for an analysis job",
       description:
-        "The result of a step that was still running (meyes_open_local's conversions, meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_save_analysis and meyes_raw_check hand back a job id when they take longer than a tool call): waits up to wait_seconds more, then answers with the result or that it is still running.",
+        "The result of a step that was still running (meyes_open_local's conversions, meyes_set_metadata, meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_save_analysis and meyes_raw_check hand back a job id when they take longer than a tool call): waits up to wait_seconds more, then answers with the result or that it is still running.",
       inputSchema: z.strictObject({
         id: z.string().min(1).max(100),
         wait_seconds: z.number().int().min(0).max(50).default(45),

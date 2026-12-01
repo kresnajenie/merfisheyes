@@ -81,6 +81,7 @@ destructive (needs `confirm: true`), `I` idempotent.
 | `meyes_sign_out` | — | local | W I | Revokes the grant's tokens and forgets them. |
 | `meyes_open_view` | `catalog:read` (`projects:read` for the person's own) | local | R I | A link to one of a dataset's viewer links with genes, a cell-type column and chosen types, 2D/3D, dot size and opacity already set, through the link's `v=` state (`lib/utils/url-visualization-state.ts`) — no bridge. `compare` puts a second dataset (or part) in the right panel of a split screen (`split`/`splitS3Url`, `splitType`, `sync`, `rv=`; `lib/hooks/useSplitUrlParams.ts`), cells and molecule viewers only. Gene names are corrected to the dataset's spelling first (the viewer applies only an exact match); one gene or two (co-expression) in a cells viewer, up to ten coloured genes in a molecule viewer. Returns the link; opens one browser tab only with `open=true`, which the agent passes only when the person asks. Only links on the site the package talks to. |
 | `meyes_open_local` | — | local | R I | A folder on the person's computer in the viewer (pillar D1): the package serves it on `127.0.0.1` — under a random token, inside the folder only, GET/HEAD and byte ranges, CORS for the package's site only, the Host checked — and returns `/open?url=` on the site, which picks the viewer (`lib/viewer/viewer-for-url.ts`). A local address is never sent to the site (`lib/utils/local-url.ts`: no `by-url` lookup, no claim banner, stripped from analytics). Also `merfisheyes-mcp view <folder>`. |
+| `meyes_set_metadata` | — | local | W I | Reads, or records, what only the person knows about a store MERFISHEYES's pipeline prepared on their computer (the store with `stats.json` beside it): title, organism, tissue, age, sex, genotype, condition, licence, DOI, description — §3.6. Writes only the store's root metadata attributes, through `scripts/metadata/build_metadata.py`; refuses anyone else's store. `meyes_open_local` takes the same fields as `metadata` for a conversion. |
 
 ### 3.2 Account writes (step 7)
 
@@ -155,6 +156,33 @@ to group by annotation columns.
 | `meyes_export_table` | `export` | Writes a table the tab assembles (cells × chosen genes and columns, or a group summary) to a file on the person's disk, capped (default 200,000 rows); returns the path, columns and row count — never the rows. |
 | `meyes_show_plot` | `viewer:control` | Draws in the Agent panel: a built-in plot by name with its parameters, or a Vega-Lite spec whose data is inline (≤ 5,000 values) or a reference to an exported table. |
 | `meyes_show_table` | `viewer:control` | Shows ≤ 500 rows in the Agent panel. |
+
+### 3.6 Metadata a person gives (local tools)
+
+What a store records about itself comes from the data — technology,
+sections, counts, pixel size, taxonomy levels (`build_metadata.py`
+`from_store`, [metadata.md](metadata.md)). What only a person knows is
+asked, by this protocol (`src/local/metadata.ts` `ASK_PROTOCOL`; the
+tools' descriptions and `meyes_guide` say the same):
+
+1. **When**: before a conversion, in the same message as its other
+   questions (`meyes_raw_check` and `meyes_open_local` say so); else when a
+   conversion's answer, or `meyes_set_metadata` without fields, lists
+   fields *not asked yet*. A reused conversion does not ask again.
+2. **How**: once, in one message, one line per field not asked yet. Every
+   line offers three answers: a value, **`unknown`** (the person does not
+   know) or **`N/A`** (does not apply, or they do not want it stored).
+3. **Guesses**: a guess the agent can support (a folder name, MapMyCells'
+   taxonomy) goes on its line, marked as a guess, and is recorded only
+   when the person confirms it.
+4. **Recorded**: every answer — values under their index columns
+   (provenance source `input`); `unknown` and `N/A` in
+   `meyes_provenance.not_given` (`"unknown"` | `"n/a"`), never as values,
+   so no one asks again. A DOI that is N/A is `publication_verify_status`
+   `no_associated_publication`. An empty answer takes one back (asked
+   again). Earlier answers are kept on every write.
+5. **Never**: a value the person did not give or confirm; a question asked
+   twice; a write into a store the pipeline did not prepare.
 
 ## 4. The agent API (`/api/agent/v1`)
 

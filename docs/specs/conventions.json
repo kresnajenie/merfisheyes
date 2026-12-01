@@ -175,7 +175,7 @@
       "bruker_cosmx": { "vendor": "bruker", "assay": "CosMx", "product": "CosMx SMI", "modality": "RNA", "efo": "EFO:0022994" }
     },
     "technologyFrom": {
-      "input": { "merscope": "vizgen_merscope", "xenium": "10x_xenium", "visium": "10x_visium" },
+      "input": { "merscope": "vizgen_merscope", "xenium": "10x_xenium", "visium": "10x_visium", "merfish_run": "merfish" },
       "platform": { "xenium": "10x_xenium", "merscope": "vizgen_merscope", "stereo-seq": "stomics_stereo_seq", "visium": "10x_visium", "visium hd": "10x_visium_hd", "cosmx": "bruker_cosmx" },
       "title": { "merscope": "vizgen_merscope", "xenium": "10x_xenium" }
     },

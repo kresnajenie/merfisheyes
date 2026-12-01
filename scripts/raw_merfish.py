@@ -50,6 +50,7 @@ SET_NAME = re.compile(r"set[_-]?(\d+)", re.I)
 # seconds per molecule. The check reports the estimate before converting.
 STORE_BYTES_PER_MOLECULE = 13.5  # 22 GB for 1.70 B molecules
 SECONDS_PER_MOLECULE = 1.5e-6  # 23–47 min for 1.71 B, 4 workers (a laptop: slower)
+SECONDS_PER_MOSAIC_SET = 6  # one set of one folder, 4 workers: MouseA54, 42 in 4 min 17 s
 
 # Light-mode chart colours (the dataviz reference palette).
 INK, INK2, GRID, CONTEXT = "#191919", "#666666", "#e6e6e6", "#c9c9c9"
@@ -567,6 +568,16 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
         else:
             notes.append("Every field has a segmentation mask: the conversion draws cell outlines and marks each"
                          f" molecule in or within {ASSIGN_UM} µm of a cell.")
+    import raw_merfish_images  # beside this file; it reads runs through this module
+
+    mosaics = [{"folder": m.name, "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1)}
+               for m in raw_merfish_images.find_mosaics(run)]
+    if mosaics:
+        notes.append(f"Mosaics (stitched images) in {len(mosaics)} folder(s): "
+                     + "; ".join(f"{m['folder']} ({m['sets']} sets, {', '.join(m['channels'])}, {m['gb']} GB)"
+                                 for m in mosaics)
+                     + ". The conversion places them under the cells, field by field (about "
+                     f"{SECONDS_PER_MOSAIC_SET:.0f} s per set per folder): ask which folders (mosaics=[…]).")
     orphans = sorted(set(run.mats) - known)
     if orphans:
         flags.append(f"{len(orphans)} cell mats belong to no set's fields"
@@ -743,6 +754,7 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
         "blank_fraction": round(float(np.average([p["blank_fraction"] for p in per_set],
                                                  weights=[p["molecules"] for p in per_set])), 4),
         "gfp": f"{run.gfp_fields} of {len(run.mats)} fields" if run.gfp_fields else None,
+        "mosaics": mosaics,
         "conversion_estimate": {
             "store_gb": round(tot_mol * STORE_BYTES_PER_MOLECULE / 1e9, 1),
             "minutes": max(1, round(tot_mol * SECONDS_PER_MOLECULE / 60)),

@@ -423,7 +423,10 @@ whole-brain data as `merfish` (academic) and Yao et al. 2023's as
 (`conventions.json` `metadata.technologyFrom`):
 
 1. `stats.json` `input` — the instrument's own output: `merscope` →
-   `vizgen_merscope`, `xenium` → `10x_xenium`.
+   `vizgen_merscope`, `xenium` → `10x_xenium`, `merfish_run` (a lab's own
+   MERFISH decode, [raw-merfish-profile.md](raw-merfish-profile.md)) →
+   `merfish`. The cells of an academic technology (`vendor` `academic`)
+   are the lab's own segmentation: `segmentation_source` `depositor`.
 2. A platform spelling that names one technology: Xenium → `10x_xenium`,
    MERSCOPE → `vizgen_merscope`, Stereo-seq → `stomics_stereo_seq`.
 3. A word in the depositor's title, as a whole word: "MERSCOPE" →

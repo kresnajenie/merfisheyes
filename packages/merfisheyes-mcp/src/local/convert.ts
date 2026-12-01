@@ -402,6 +402,9 @@ export interface ConvertOptions {
   sets?: string[];
   /** A raw MERFISH run: an .h5ad whose labels join by cell name. */
   labelsFrom?: string;
+  /** A raw MERFISH run: the folders of mosaics placed under the cells
+   * (undefined: all; []: none). */
+  mosaics?: string[];
 }
 
 /** A raw MERFISH run (docs/specs/raw-merfish-profile.md): its conversion
@@ -427,8 +430,9 @@ export async function convert(
   const options = {
     sets: opts.sets?.length ? opts.sets.map(String) : undefined,
     labelsFrom: opts.labelsFrom ? resolve(opts.labelsFrom) : undefined,
+    mosaics: opts.mosaics ? [...opts.mosaics].sort() : undefined,
   };
-  const keyed = options.sets || options.labelsFrom;
+  const keyed = options.sets || options.labelsFrom || options.mosaics;
   const id = createHash("sha256")
     .update(keyed ? `${abs}|${JSON.stringify(options)}` : abs)
     .digest("hex")
@@ -493,6 +497,11 @@ export async function convert(
     work,
     ...(options.sets ? ["--sets", options.sets.join(",")] : []),
     ...(options.labelsFrom ? ["--labels-from", options.labelsFrom] : []),
+    ...(options.mosaics
+      ? options.mosaics.length
+        ? ["--mosaics", options.mosaics.join(",")]
+        : ["--no-images"]
+      : []),
     ...(resume ? ["--resume"] : []),
   ];
   const { code, output } = await run(python, args, opts.onLine).catch(

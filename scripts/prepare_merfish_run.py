@@ -149,6 +149,11 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     adata.uns["merfisheyes_source"] = json.dumps({
         "kind": "merfish_run", "run": str(run.root),
         "cells_in_mats": int(sum(len(f.cells) for f in fields)),
+        # what the run says about how it was imaged (the store's metadata reads them)
+        "um_per_pixel": float(sets[0].xy_um), "um_per_plane": float(sets[0].pix[0]),
+        "planes": int(sets[0].fov_size[0]), "fields": int(sum(len(s.fovs) for s in sets)),
+        "blank_codewords": int(blank.sum()),
+        "labels_from": labels_from.name if labels_from else None,
         "rule": "a cell is kept in the field whose centre is nearest (Chebyshev); exact ties to the lower index",
     })
     log(f"cells: {adata.n_obs:,} after the overlap rule (of {sum(len(f.cells) for f in fields):,} in the mats),"
@@ -410,7 +415,8 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
 def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         sets: list[str] | None = None, labels_from: Path | None = None,
                         keep_z: bool = False, workers: int = 4, cluster: bool = False,
-                        label_csv=None, resume: bool = False, outlines: bool = True, log=print):
+                        label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
+                        mosaics: list[str] | None = None, log=print):
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -430,6 +436,13 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
     log(f"{run.root.name}: {len(chosen)} of {len(run.sets)} sets, "
         f"{sum(s.n for s in chosen):,} molecules → {store.name}")
     shifts = layout(chosen)
+    if images and mosaics:   # a folder named wrong: say so now, not after the molecules
+        import raw_merfish_images
+
+        have = {m.name for m in raw_merfish_images.find_mosaics(run)}
+        if set(mosaics) - have:
+            raise SystemExit(f"no mosaics folder {', '.join(sorted(set(mosaics) - have))} in {run.root.name}"
+                             f" (it has: {', '.join(sorted(have)) or 'none'})")
     for line in rm.undecoded_fields(run, chosen):
         log(f"WARN {line}")
 
@@ -459,6 +472,13 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                            resume=resume, log=log, run=run, assign=assign)
     log(f"molecules: {info['written']:,} written ({info['blanks_left_out']:,} blanks left out) in"
         f" {info['seconds']:,.0f} s")
+    if images:
+        import raw_merfish_images
+
+        import zarr
+
+        if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
+            zarr.consolidate_metadata(str(store))
     return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
 
 
@@ -473,10 +493,13 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--resume", action="store_true", help="keep what an interrupted run wrote")
     ap.add_argument("--no-outlines", action="store_true", help="leave the cells' outlines (Segmentation2d) out")
+    ap.add_argument("--no-images", action="store_true", help="leave the run's mosaics out")
+    ap.add_argument("--mosaics", help="only these folders of mosaics, e.g. H0_final,Cre_mk (default: all)")
     a = ap.parse_args(argv)
     r = prepare_merfish_run(a.run, a.folder, name=a.name, sets=a.sets.split(",") if a.sets else None,
                             labels_from=a.labels_from, keep_z=a.keep_z, workers=a.workers, resume=a.resume,
-                            outlines=not a.no_outlines)
+                            outlines=not a.no_outlines, images=not a.no_images,
+                            mosaics=a.mosaics.split(",") if a.mosaics else None)
     return 1 if r.failed else 0
 
 

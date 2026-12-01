@@ -604,6 +604,16 @@
               "maxItems": 64
             }
           }
+        },
+        "not_given": {
+          "type": "object",
+          "description": "Columns a person was asked about and answered without a value: \"unknown\" (they do not know) or \"n/a\" (does not apply, or not to be stored). Kept so no one asks again.",
+          "additionalProperties": {
+            "enum": [
+              "unknown",
+              "n/a"
+            ]
+          }
         }
       }
     },

@@ -26,7 +26,8 @@ The names below (folders, members, columns) are defined once, at the top of
 | A mat's `ctsGFP` (GFP spots per cell) | MAY — read as `gfp_count` |
 | `POS/pos_<K>.txt`: the stage positions imaged, one line a field, a field's number its line's | MAY — the check flags fields imaged but never decoded (a decode stopped early leaves holes) |
 | `Segmentation2d/<field>--<anything>--segm.npz`: `segm`, a 3-D label mask (z, x, y — axis 1 is XF's x) downsampled in x and y; `shape`, the field's full size (`[50, 3000, 3000]`). A label is its cell's number: `Mcells` = `<field>--<label>` | MAY — gives the cells' outlines and which molecules are in a cell |
-| `GFP_xfit/XGFPF_set<K>.npz`, mosaics, an h5ad of the run | MAY — GFP spots and images wait (RAW-MERFISH step 3); an h5ad's labels join by cell name |
+| `<folder>/mosaics/<…>set<K>_frameall_col<c>.tiff` (or `mosaics/` at the top): a set's stitched image per colour, float32, as the lab's mosaic notebook writes it (max over z, every 5th pixel, fields at their stage positions); `_annot.png` and single-frame mosaics are not read | MAY — placed under the cells (below) |
+| `GFP_xfit/XGFPF_set<K>.npz`, an h5ad of the run | MAY — GFP spots wait (RAW-MERFISH step 3c); an h5ad's labels join by cell name |
 | Pickles (`*.pkl`) | never opened: loading one runs code |
 
 ## Rules the pipeline has already applied
@@ -86,3 +87,25 @@ The names below (folders, members, columns) are defined once, at the top of
   the nearest voxel within 2.5 µm). The store keeps whether, not which:
   each molecule's `unassigned` (0 or 1), as other converters write it.
 
+## Mosaics
+
+- A mosaic was stitched from the fields' **stage** positions; the spots from
+  refined ones. The two disagree by a few µm, differently per field
+  (MouseA54 set 10: 6.8 µm median, 11 at most, a 10 µm jump across a column
+  of fields never imaged), so no single transform places it. The cells do
+  (`scripts/raw_merfish_images.py`): axis flips and scale by correlating the
+  mosaic with the set's cell density (10 µm grid); then, in passes until the
+  measured fields stop changing, each field's shift that lays its cells on
+  the mosaic (1 µm, sub-µm peak; a weak peak is not trusted) and an affine
+  through the trusted fields; each field's footprint is sampled through the
+  affine plus its own residual, overlaps by the nearest field centre (the
+  cells' rule). Fields too faint to measure take the affine (about 2 µm).
+- A store holds **one** image element (the viewer draws one): every chosen
+  folder, a channel per folder and colour (`H0_final col3`), on the cells'
+  section grid (shifted, y flipped), uint16 (negative values 0), at
+  5 × the spots' pixel size. Each set's placement — fields measured and
+  trusted, shift before and after, scale, rotation — is the element's
+  `merfisheyes_placement` attribute.
+- A set whose mosaic does not correlate with its cells (peak < 0.15) is left
+  out with a warning; a set with fewer than 4 trusted fields is placed by
+  the coarse fit alone (±10 µm), with a warning.

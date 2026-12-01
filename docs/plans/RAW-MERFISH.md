@@ -15,7 +15,11 @@ in the same commit.
 
 > **Status (2026-11-28): steps 0–2 done** (the check, the conversion; the
 > converted store viewed and confirmed by the user). Step 3: 3a outlines and
-> 3b molecules-in-cells done (viewed by the user); GFP spots wait for their columns. §4 is
+> 3b molecules-in-cells done (viewed by the user); GFP spots wait for their columns.
+> Step 4 (the agent's workflow, metadata asked and recorded) built 2026-11-28; its
+> gate waits on the user's run in Claude Desktop. 3d (mosaics under the cells)
+> built 2026-11-28, tested on MouseA54. Second of Jess's runs converted:
+> MouseA54 Sample3. §4 is
 > answered: Jess's processed runs are the baseline — the shape a run must
 > have before conversion.
 
@@ -297,15 +301,93 @@ converter) and is most of the time.
   the outlines sit on their cells.
 - *3c, GFP spots — waits.* `GFP_xfit/XGFPF_set<K>.npz` (float32 N × 8) as
   their own entry in the points once Jess says what the 8 columns are.
-- *3d, images — later.* Mosaics → OME-Zarr under the cells; the BRBB run
-  has none (`20261025_extraLibTest` has `mosaics/`).
+- *3d, images — built 2026-11-28, not committed.* A run's
+  `<folder>/mosaics/…set<K>_frameall_col<c>.tiff` (Jess's `Mosaic_Scope6`
+  notebook: max over z, every 5th pixel, fields at their **stage**
+  positions, float32) placed under the cells by the cells
+  (`scripts/raw_merfish_images.py`, profile §Mosaics). Why not one
+  transform: the spots were stitched from refined positions; on MouseA54
+  set 10 the fields disagree with the mosaic by 6.8 µm (median, 11 max), with
+  a 10 µm jump across a column of fields never imaged, and the error is
+  per field. So: coarse flips/scale against cell density → per-field
+  shifts at 1 µm in passes → affine through trusted fields → each field's
+  footprint re-sampled through affine + its own residual onto the store's
+  section grid. All chosen folders become **one** image element (the viewer
+  draws one), a channel per folder × colour. A folder whose stain shows no
+  cells (a marker) takes, set by set, the mapping of a folder placed on the
+  same canvas (all four A54 folders share each set's canvas exactly: the
+  same field positions). `--mosaics A,B` / `mosaics=[…]` chooses folders;
+  `raw_merfish_images.py RUN --to OUT` adds them to a finished conversion
+  (stats.json and metadata updated, the person's answers kept).
+  `meyes_raw_check` lists the folders (channels, GB) so the agent asks.
+  **MouseA54, H0_final + Cre_mk (7 channels):** 4 min 56 s, 5.3 GB peak,
+  4.7 GB of image; H0_final placed by its cells in 20 of 21 sets, per-field
+  offset 1.8–10.6 µm → 0.02–0.12 µm (median); Cre_mk by its own cells in 9
+  sets and by H0_final's mapping in 11 (canvases equal, or 1 px apart in
+  set 3: `CANVAS_PX` 2); set 21 (the odd library) by the coarse fit only, in
+  both. Sets not waiting for a donor are written as they come (holding all
+  42 blocks had peaked at 11.4 GB). Pictures: cell centres on the H0_final
+  col3 nuclei; Cre_mk set 14 shows no cells, hence the fallback.
 
-**4. The agent's workflow.** A section of the guide (`src/guide.ts`):
-check → ask (sets, an h5ad's labels, where the output goes and the disk it
-needs) → convert as a job → open → `meyes_view_*` for QC pictures (hide a
-bad field) → the analysis tools on the cells. Gate: a researcher in Claude
-Desktop goes from "here is my run folder" to a viewed store with no
-terminal.
+*Second run, MouseA54 `20260522_Sample3` (2026-11-28).* Check 93 s: 21
+sets, 501.8 M molecules, 1,293 mats; flags: 5 fields without a mat, 29
+without a GFP mat, set 13 and 18 at 0.3× the run's molecules per cell, set
+21 at 9.2× (its own folder and MapMyCells CSV: another library), 16 genes no
+commoner than the median blank. Conversion with `A54_afterMapMyCell.h5ad`:
+19 min, 5.7 GB peak, 6.7 GB; 379,264 cells (all outlined), 495.6 M
+molecules, 70 % in or near a cell; validates. Labels joined to 367,621:
+set 21 is not in that h5ad (8,993 cells), and the h5ad predates set 1's
+fields 40–48 (2,648 cells; their arrival moved 561 of her edge cells to the
+new fields) — the store follows the files as they are.
+
+**4. The agent's workflow — built 2026-11-28.** A section of the guide
+(`src/guide.ts`): check → ask (sets, an h5ad's labels, where the output goes
+and the disk it needs, **and the metadata the run cannot give**) → convert
+as a job → open → `meyes_view_*` for QC pictures (hide a bad field) → the
+analysis tools on the cells. Gate: a researcher in Claude Desktop goes from
+"here is my run folder" to a viewed store with no terminal — waits on the
+user's run of the rebuilt extension.
+
+- *Metadata (the user's ask, 2026-11-28).* A store records what the run
+  says — `technology` `merfish` (`stats.json` `input` `merfish_run`, an
+  academic instrument), `segmentation_source` `depositor` (the lab's own
+  cells), counts — but not what only a person knows: title, organism,
+  tissue, age, sex, genotype, condition, licence, DOI, description
+  (`src/local/metadata.ts` `FIELDS`, each under its index column of
+  [metadata.md](../specs/metadata.md) §3). The agent asks once, with the
+  other questions before converting (`meyes_raw_check`'s description says
+  so), guesses it can support marked as guesses; what the person does not
+  know or does not want stored stays unknown. Answers go to
+  `meyes_open_local` as `metadata`, or afterwards to the new
+  `meyes_set_metadata` (reads without fields; writes with them, keeping
+  earlier answers; "unknown" removes one; only a folder MERFISHEYES's
+  pipeline prepared — `stats.json` beside the store). One writer:
+  `scripts/metadata/build_metadata.py`, which now normalises a person's
+  answers as it does the catalog's (`from_person`: age text → timepoint,
+  kind, days; a DOI out of a link; a strain unwrapped). A conversion's answer
+  lists what is unknown; it asks only after a new conversion, never again
+  for a reused one. Writing reads the table: 37 s on the full BRBB run
+  (313,075 cells), so it runs as a job. Validator warnings left after it:
+  `canonical_key` (given when a dataset is registered) and the bionty check
+  (Lamin side) — publishing's, not the person's.
+- *What the run says, 2026-11-28 (the user: "shouldn't it still have
+  metadata from what we can get from the raw data?").* The store records
+  `sample_id` (the run folder), `meyes_sections` / `meyes_n_sections` (the
+  `section` column, now read beside `_sample_id`), `meyes_cell_type_levels`
+  (MapMyCells' level columns the labels brought), `mpp` (the run's pixel
+  size; conversions from now on — the table's uns records it with planes,
+  fields, blank codewords and the labels file). `brbb_full` rebuilt: 18
+  sections, its four levels, sample id `20260326_WT_BRBB_Mer`.
+- *"unknown" or "N/A" (the user, 2026-11-28).* Every question offers both:
+  "unknown" (they do not know) and "N/A" (does not apply, or not to be
+  stored). Both are answers, kept in `meyes_provenance.not_given`, never as
+  values, so no one asks again; a DOI that is N/A is
+  `publication_verify_status` `no_associated_publication`. The asking is
+  the tools' protocol: [MCP-PROTOCOL.md §3.6](../specs/MCP-PROTOCOL.md).
+- *Found on the way:* the extension did not bundle `scripts/metadata/`, so
+  `prepare.py`'s metadata step only warned and wrote nothing in the
+  extension; `bundle-python.mjs` now copies `build_metadata.py` and
+  `matrix_hash.py`, and a test keeps it so.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

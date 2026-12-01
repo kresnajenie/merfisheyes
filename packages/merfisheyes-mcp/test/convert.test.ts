@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -120,6 +121,18 @@ describe("opening what the viewer cannot read yet", () => {
       });
 
     for (const f of imported) expect(SCRIPTS).toContain(f);
+  });
+
+  it("bundles the metadata writer and what it imports", () => {
+    // prepare.py imports it inside write_metadata; without it a store's
+    // metadata was silently not written
+    const repo = join(__dirname, "..", "..", "..", "scripts");
+    const src = readFileSync(join(repo, "metadata", "build_metadata.py"), "utf8");
+
+    expect(SCRIPTS).toContain("metadata/build_metadata.py");
+    for (const [, m] of src.matchAll(/^\s*import (\w+)/gm))
+      for (const f of [`metadata/${m}.py`, `${m}.py`])
+        if (existsSync(join(repo, f))) expect(SCRIPTS).toContain(f);
   });
 });
 

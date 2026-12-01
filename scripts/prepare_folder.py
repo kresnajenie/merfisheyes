@@ -333,11 +333,12 @@ def repair_image_chunks(store: Path, log, chunk: int = CHUNK) -> list[str]:
 
 # ── the wrapper: image and molecules inside the store ─────────────────────
 
-def wrap_image(store: Path, image: Path, log) -> str:
+def wrap_image(store: Path, image: Path, log, levels: int | None = None) -> str:
     """The OME-Zarr image folder becomes `images/<name>` of the store, written
     by the spatialdata library from its finest level: the pyramid rebuilt in
-    1024² chunks, the level's scale and translation as the element's
-    transform into `global` (the cells' system)."""
+    1024² chunks (`levels` of them, else as many as the folder has), the
+    level's scale and translation as the element's transform into `global`
+    (the cells' system)."""
     try:
         import dask.array as da
         import spatialdata
@@ -366,7 +367,7 @@ def wrap_image(store: Path, image: Path, log) -> str:
     arr = da.from_zarr(str(image / str(datasets[0]["path"])))
     if arr.ndim == 2:
         arr = arr[None]
-    levels = len(datasets)
+    levels = levels or len(datasets)
     log(f"  images/{name}: {arr.shape} from {image.name}, {levels} level(s), {sx:g} units/px at ({tx:g}, {ty:g}) ...")
     element = Image2DModel.parse(
         arr,

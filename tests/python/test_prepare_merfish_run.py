@@ -189,3 +189,52 @@ def test_prepare_recognises_a_run_beside_h5ad_files(tmp_path):
     (tmp_path / "bad" / "final_spots").mkdir(parents=True)
     with pytest.raises(prepare.Unrecognised, match="holds no .npz spot files"):
         prepare.recognise(tmp_path / "bad")
+
+
+def test_metadata_the_run_says_and_the_person_said(tmp_path):
+    """RAW-MERFISH step 4: the store records what the run says (an academic
+    MERFISH, the lab's own cells) and what a person said, normalised; what
+    no one said stays unknown."""
+    make_run(tmp_path / "run", sets=("1",))
+    said = {"organism": "Mouse", "tissue": "brain", "timepoint": "P56", "meyes_sex": "Male",
+            "doi": "https://doi.org/10.1234/abc.5", "genotype": "Strain_Name='C57BL/6J'"}
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", metadata=said, log=quiet) == 0
+    attrs = zarr.open_group(tmp_path / "out" / "run.zarr", mode="r").attrs
+    m, sources = attrs["meyes_metadata"], attrs["meyes_provenance"]["sources"]
+    assert (m["technology"], m["vendor"], m["assay"]) == ("merfish", "academic", "MERFISH")
+    assert m["segmentation_source"] == "depositor"
+    assert (m["organism"], m["organism_id"], m["tissue"]) == ("mouse", "NCBITaxon:10090", "brain")
+    assert (m["timepoint"], m["timepoint_kind"], m["timepoint_days"]) == ("P56", "age", 56.0)
+    assert (m["meyes_sex"], m["doi"], m["genotype"]) == ("male", "10.1234/abc.5", "C57BL/6J")
+    assert sources["organism"] == sources["timepoint_days"] == "input" and sources["technology"] == "store"
+    assert m["disease"] == "unknown" and "license" not in m
+    assert "title" not in sources  # the folder's name, not a person's title
+    # what the run itself says: the source's id, its sections, its pixel size
+    assert m["sample_id"] == "run" and m["meyes_n_sections"] == 1 and m["meyes_sections"][0]["id"] == "1"
+    assert m["mpp"] > 0
+
+
+def test_unknown_and_na_are_answers_not_values(tmp_path):
+    """A person's "unknown" (they do not know) and "N/A" (does not apply, or not to be
+    stored) are recorded apart, in the provenance, so no one asks again."""
+    sys.path.insert(0, str(ROOT / "scripts" / "metadata"))
+    import build_metadata as bm
+
+    cols, not_given = bm.from_person({"organism": "mouse", "tissue": "Unknown", "doi": "N/A",
+                                      "license": "not applicable", "timepoint": "", "genotype": "WT"})
+    assert cols == {"organism": "mouse", "genotype": "WT", "publication_verify_status": "no_associated_publication"}
+    assert not_given == {"tissue": "unknown", "doi": "n/a", "license": "n/a"}
+    make_run(tmp_path / "run", sets=("1", "2"), grid=3)
+    labels_file(tmp_path / "labels.h5ad", [f"Conv_zscan1_0{i}--{k}" for i in range(3) for k in range(1, 6)])
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", labels_from=tmp_path / "labels.h5ad",
+                           metadata={"organism": "mouse", "tissue": "unknown", "doi": "n/a"}, log=quiet) == 0
+    attrs = zarr.open_group(tmp_path / "out" / "run.zarr", mode="r").attrs
+    m, prov = attrs["meyes_metadata"], attrs["meyes_provenance"]
+    assert prov["not_given"] == {"doi": "n/a", "tissue": "unknown"}
+    assert "doi" not in m and m["tissue"] == "unknown" and m["publication_verify_status"] == "no_associated_publication"
+    assert m["meyes_cell_type_levels"] == ["subclass"]  # the labels' taxonomy level
+    assert m["meyes_n_sections"] == 2
+    import validate_store
+
+    lines = validate_store.validate(tmp_path / "out" / "run.zarr").lines
+    assert not [x for x in lines if x[0] == "FAIL"]

@@ -23,7 +23,7 @@ The person's words rarely fix everything an analysis needs. Before running anyth
 Say what you chose when you choose something yourself (a root cell, a cluster name).
 
 ## Order of work on local data
-1. meyes_open_local(path) → give the person the link (it opens the viewer on their computer; an .h5ad or raw instrument output is converted once — the first time needs a one-time Python setup: ask, then meyes_setup_converter).
+1. meyes_open_local(path) → give the person the link (it opens the viewer on their computer; an .h5ad or raw instrument output is converted once — the first time needs a one-time Python setup: ask, then meyes_setup_converter). A conversion's answer lists the metadata not asked yet (organism, tissue, age, …): ask once — each takes a value, "unknown" or "N/A" — and record every answer with meyes_set_metadata.
 2. meyes_view_state → columns, the colour column's values with cell counts. For long lists: column=…, containing=… ("Epen", "IMN", "DG").
 3. meyes_profile → the panel and the data: genes=[markers you expect] says which the panel measures (panels are often 300–500 genes: name the missing markers), breakdown={column, by: section column} shows where cells are. Coordinates' spacing tells you whether they are microns.
 4. Count before you conclude: a type with 2 cells in a section is not a niche there; pick another section or dataset and say why.
@@ -31,10 +31,18 @@ Say what you chose when you choose something yourself (a root cell, a cluster na
 6. Show and check: meyes_view_set (colour by the new labels, hide "" to show the niche alone, embedding="umap_<name>") and meyes_view_snapshot (focus=[values] frames one niche; target="embedding" pictures the UMAP). Look at every snapshot before describing it.
 
 ## A raw MERFISH run (the lab pipeline's .npz output: final_spots/ + final_mats/)
+From "here is my run folder" to a viewed store, in this order:
 1. Check it before anything else: meyes_raw_check(path) → show the person the plots and read out the flags with what they mean (a field with a high blank fraction decoded poorly; a gene no commoner than the blanks is not measured; a set far from the others' depth may be another library). genes=[…] draws every molecule of each in one set (set=…).
-2. Ask before converting: the whole run or a few sets first (sets=[…], minutes); an .h5ad of the same run whose labels to add (labels_from; look for one in the run folder); where the output goes (output) — it takes about 13 GB per billion molecules and 1–3 minutes per 100 million (meyes_raw_check gives conversion_estimate).
-3. meyes_open_local(path, sets, labels_from, output) converts it as a job: tell the person, then meyes_job(id) until it gives the link. Sets are sections side by side (colour by "section"); "field" names each cell's field (hide a bad one); n_blank and gfp_count are per cell. With the run's segmentation masks the cells get outlines (drawn when zoomed in) and each molecule is marked in or not in a cell (within 2.5 µm).
-4. Then as any dataset: meyes_view_state, meyes_view_snapshot, the analysis tools.
+2. Ask before converting, in one message, each with your recommendation:
+   - the whole run or a few sets first (sets=[…], minutes);
+   - an .h5ad of the same run whose labels to add (labels_from; look for one in the run folder);
+   - where the output goes (output) — about 13 GB per billion molecules, 1–3 minutes per 100 million (meyes_raw_check's conversion_estimate); say how much disk it needs;
+   - which folders of mosaics (stitched images; meyes_raw_check lists them, with channels and size) go under the cells (mosaics=[…]; [] for none) — they become one image, a channel per folder and colour; the viewer shows up to 8 channels at once, and each folder adds time;
+   - what the run does not record, one line per field: title, organism, tissue, age, sex, genotype, condition (normal or a disease), licence, DOI, description. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored) — offer both. Put a guess you can support (a folder name, MapMyCells' taxonomy such as "10xWholeMouseBrain" → mouse, brain) on its line, marked as a guess; record it only if they confirm. The store already records what the run says (technology, sections, pixel size, taxonomy levels): do not ask for those.
+3. meyes_open_local(path, sets, labels_from, output, metadata={only what they gave or confirmed}) converts it as a job: tell the person, then meyes_job(id) until it gives the link. Sets are sections side by side (colour by "section"); "field" names each cell's field (hide a bad one); n_blank and gfp_count are per cell. With the run's segmentation masks the cells get outlines (drawn when zoomed in) and each molecule is marked in or not in a cell (within 2.5 µm). Mosaics are placed field by field by the cells themselves (the conversion log says how far each set's fields moved and how close they sit after).
+4. The answer lists the store's metadata and anything not asked yet. If you did not ask before, ask now (as in 2) and record every answer with meyes_set_metadata(path=the folder it names, …), "unknown" and "N/A" included — they are recorded so no one asks again.
+5. QC pictures: meyes_view_state, then meyes_view_set (colour by "field" or n_blank; hide a bad field) and meyes_view_snapshot — look at each before describing it.
+6. Then as any dataset: the analysis tools on the cells.
 
 Long steps run as jobs: a tool answers within about a minute; if it hands back a job id, tell the person it is running and call meyes_job(id).
 

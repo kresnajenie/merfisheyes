@@ -25,7 +25,8 @@ export type Step =
   | "markers"
   | "save"
   | "raw_check"
-  | "convert";
+  | "convert"
+  | "metadata";
 
 export interface Job {
   id: string;

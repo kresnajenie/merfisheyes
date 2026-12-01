@@ -4,7 +4,7 @@
   python scripts/prepare.py INPUT OUT [--name NAME] [--no-images] [--keep-z]
                             [--cluster] [--labels CSV]...
                             [--molecule-columns GENE,X,Y[,Z] | gene=G,x=X,y=Y[,z=Z][,cell=C]] [--workers N]
-                            [--sets 1,2,9] [--labels-from H5AD] [--resume]
+                            [--sets 1,2,9] [--labels-from H5AD] [--mosaics A,B] [--resume]
 
 Run it on your own machine to prepare data before you drop or upload it. The
 server's worker is moving to this same script (docs/plans/ONE-PIPELINE.md,
@@ -22,7 +22,9 @@ INPUT is recognised by what is in it, never by its name:
   a Visium output      Space Ranger's outs/ (spatial/ and a feature matrix)
   a raw MERFISH run    the lab pipeline's final_spots/ + final_mats/ .npz
                        (docs/specs/raw-merfish-profile.md); --sets picks
-                       sets, --labels-from adds an .h5ad's labels by cell name
+                       sets, --labels-from adds an .h5ad's labels by cell name,
+                       --mosaics picks which folders of mosaics go under the cells (default: all;
+                       --no-images: none)
   molecules only       a .parquet / .csv with a gene column and x, y (, z)
                        columns: Xenium's and MERSCOPE's names, or your own
                        (Gene, X, Y, Z... in any case; else --molecule-columns)
@@ -226,6 +228,7 @@ def prepare(
     metadata: dict | None = None,
     sets: list[str] | None = None,
     labels_from: Path | None = None,
+    mosaics: list[str] | None = None,
     resume: bool = False,
     log=print,
 ) -> int:
@@ -270,7 +273,8 @@ def prepare(
 
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
-                workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, log=log,
+                workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
+                mosaics=mosaics, log=log,
             )
         elif kind == "transcripts":
             write_transcripts(source, out, name, molecule_columns, log, keep_z=keep_z)
@@ -362,6 +366,7 @@ def main(argv=None) -> int:
     ap.add_argument("--molecule-columns", help="a molecule table's columns as GENE,X,Y[,Z] when they are not recognised, or gene=G,x=X,y=Y[,z=Z][,cell=C] to also split assigned and unassigned molecules by C")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--sets", help="a raw MERFISH run: only these sets, e.g. 1,2,9")
+    ap.add_argument("--mosaics", help="a raw MERFISH run: only these folders of mosaics (e.g. H0_final,Cre_mk)")
     ap.add_argument("--labels-from", type=Path,
                     help="a raw MERFISH run: an .h5ad of the same run whose labels and embeddings join by cell name")
     ap.add_argument("--resume", action="store_true",
@@ -389,6 +394,7 @@ def main(argv=None) -> int:
         keep_z=args.keep_z,
         metadata=metadata,
         sets=args.sets.split(",") if args.sets else None,
+        mosaics=args.mosaics.split(",") if args.mosaics else None,
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         resume=args.resume,
     )
