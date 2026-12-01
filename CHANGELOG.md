@@ -8,6 +8,12 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Shuffling colours no longer gives two items the same colour.** The
+  default palette lists three of its colours twice, and a shuffle could draw
+  both copies; each colour is now drawn once.
+
 ## [0.17.1] - 2026-12-01
 
 ### Fixed
