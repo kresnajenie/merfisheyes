@@ -8,6 +8,22 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-01
+
+### Fixed
+
+- **A dataset processed on the server opens with its cell types again.**
+  Since 0.17.0, one whose saved view names no column (the upload's "open in
+  3D" on its own, for example) opened with no column chosen: no cells, an
+  empty cell-type list, "undefined" where the column's name goes. It opens
+  on its best column, as before.
+- **A saved default column opens with its cells
+  ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).** On a
+  dataset processed on the server, saving a default column other than the
+  one the dataset opens with by itself gave an empty scene and an empty
+  cell-type list until the column was picked again: the column was selected
+  by name without its values being loaded.
+
 ## [0.17.0] - 2026-11-25
 
 ### Added

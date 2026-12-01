@@ -100,6 +100,25 @@ describe("a store opened by dataset id", () => {
     expect(viz.sceneRotation).toBe(90);
   });
 
+  it("loads the saved column's values, not only its name", async () => {
+    // A store opens with one column loaded, the best by name ("celltype").
+    // A saved one that is another was selected by name with nothing behind
+    // it: no cells drawn, an empty list (#206)
+    const { loaded, viz } = await open({ priorityColumn: "area" });
+
+    expect(viz.selectedColumn).toBe("area");
+    expect(loaded.cells!.clusters?.map((c) => c.column)).toContain("area");
+  });
+
+  it("a saved view that names no column opens on the best one", async () => {
+    // The upload's "open in 3D" saves a view with no column: the store
+    // opened on none, and the column showed as "undefined"
+    const { viz } = await open({ version: 1, viewMode: "3D" });
+
+    expect(viz.viewMode).toBe("3D");
+    expect(viz.selectedColumn).toBe("celltype");
+  });
+
   it("with nothing saved, opens as before: 2D and the best column", async () => {
     const { viz } = await open(null);
 
