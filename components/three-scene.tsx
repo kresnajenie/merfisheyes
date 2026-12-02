@@ -239,6 +239,7 @@ export function ThreeScene({
     toggleCelltype,
     clusterVersion,
     cameraResetSignal,
+    savedCamera,
     orbitSpeed,
     orbitYBob,
     targetFilterEnabled,
@@ -346,6 +347,10 @@ export function ThreeScene({
   const modeRef = useRef(mode);
   const selectedGeneRef = useRef(selectedGene);
   const selectedColumnRef = useRef(selectedColumn);
+  // Read when the scene is built; set before the dataset is, on open
+  const savedCameraRef = useRef(savedCamera);
+
+  savedCameraRef.current = savedCamera;
   const previousGeneRef = useRef<string | null>(null);
   const previousGene2Ref = useRef<string | null>(null);
   const previousColumnRef = useRef<string | null>(null);
@@ -736,6 +741,16 @@ export function ThreeScene({
 
       // Stash the initial lookAt so the camera reset can snap back to it.
       initialLookAtRef.current = center.clone();
+
+      // Open on the owner's saved pose, when it was saved in this view mode
+      const saved = savedCameraRef.current;
+
+      if (saved && saved.viewMode === viewMode) {
+        camera.position.set(...saved.position);
+        if (saved.up) camera.up.set(...saved.up);
+        controls.target.set(...saved.target);
+        controls.update();
+      }
 
       // Create tooltip
       if (!tooltipRef.current) {
