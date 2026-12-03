@@ -8,6 +8,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **A white background for the cell viewer.** "White background" in Advanced
+  settings draws the scene on white instead of black, for figures; the scale
+  bar turns dark with it. The browser remembers the choice across datasets.
+  The image and molecule viewers stay black for now.
+
 ## [0.17.2] - 2026-12-02
 
 ### Added

@@ -15,6 +15,8 @@ interface SpatialScaleBarProps {
    * stage rail — raise it so the two don't overlap. Ignored once dragged.
    */
   bottomOffset?: string;
+  /** Drawn dark, for a white scene behind it. */
+  dark?: boolean;
 }
 
 /** Pick the largest "nice" number that fits within the target value */
@@ -57,6 +59,7 @@ export function SpatialScaleBar({
   rendererRef,
   controlsRef,
   bottomOffset = "4rem",
+  dark = false,
 }: SpatialScaleBarProps) {
   const [barWidth, setBarWidth] = useState(0);
   const [label, setLabel] = useState("");
@@ -183,8 +186,17 @@ export function SpatialScaleBar({
       title="Drag to reposition"
       onMouseDown={onMouseDown}
     >
-      <div className="h-[2px] bg-white" style={{ width: `${barWidth}px` }} />
-      <span className="text-white text-xs font-medium drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+      <div
+        className={`h-[2px] ${dark ? "bg-black" : "bg-white"}`}
+        style={{ width: `${barWidth}px` }}
+      />
+      <span
+        className={`text-xs font-medium ${
+          dark
+            ? "text-black"
+            : "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+        }`}
+      >
         {label}
       </span>
     </div>

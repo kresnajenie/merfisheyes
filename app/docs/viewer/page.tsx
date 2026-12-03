@@ -85,7 +85,7 @@ const CONTROLS: { x: number; y: number; name: string; what: string }[] = [
     x: 1304,
     y: 72,
     name: "Advanced settings",
-    what: "Further display options.",
+    what: "Further display options, among them a white background for figures.",
   },
   {
     x: 1368,
