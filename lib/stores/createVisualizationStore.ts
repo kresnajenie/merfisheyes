@@ -13,6 +13,10 @@ import {
   readSelectAcrossColumns,
   writeSelectAcrossColumns,
 } from "@/lib/utils/multi-selection";
+import {
+  readWhiteBackground,
+  writeWhiteBackground,
+} from "@/lib/utils/scene-background";
 
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
@@ -115,6 +119,9 @@ export interface VisualizationState {
   /** Opacity of the shapes of cells outside the selection; 0 hides them. */
   unselectedShapesAlpha: number;
   hideZeroExpression: boolean;
+  /** Scene background white instead of black; a per-browser preference. */
+  whiteBackground: boolean;
+  setWhiteBackground: (white: boolean) => void;
   setHideZeroExpression: (hide: boolean) => void;
   expressionAlphaMin: number;
   expressionAlphaMax: number;
@@ -300,6 +307,7 @@ const initialState = {
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
   unselectedShapesAlpha: 1 as number,
   hideZeroExpression: false,
+  whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
   expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
   pointSizeMultiplierMin:
@@ -864,11 +872,18 @@ export function createVisualizationStoreInstance() {
       set({ savedCamera: camera });
     },
 
+    setWhiteBackground: (white) => {
+      writeWhiteBackground(white);
+      set({ whiteBackground: white });
+    },
+
     reset: () => {
-      // Whether selections span columns is the viewer's, not the dataset's
+      // The background and whether selections span columns are the viewer's,
+      // not the dataset's: they stay
       set((state) => ({
         ...initialState,
         selectAcrossColumns: state.selectAcrossColumns,
+        whiteBackground: state.whiteBackground,
       }));
     },
   }));

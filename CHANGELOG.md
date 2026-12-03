@@ -10,6 +10,10 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Added
 
+- **A white background for the cell viewer.** "White background" in Advanced
+  settings draws the scene on white instead of black, for figures; the scale
+  bar turns dark with it. The browser remembers the choice across datasets.
+  The image and molecule viewers stay black for now.
 - **A selection across several cluster columns.** With **Keep selection
   across columns** switched on in Advanced settings (it is off by default, and
   remembered per browser), what is ticked in one
