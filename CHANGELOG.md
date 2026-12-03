@@ -8,6 +8,16 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Cell outlines as an overlay.** The Overlays dialog has a third section,
+  Shapes: paste the link of a public SpatialData store (or of the folder
+  holding it) and its cell outlines are drawn with your cells when you zoom
+  in. The two datasets share no cell ids, so each outline goes to the cell
+  whose centre lies in it; the cells must keep their original coordinates.
+  `mapping.json` names the store as `shapes`. The dialog's three sections
+  have icons.
+
 ## [0.17.2] - 2026-12-02
 
 ### Added

@@ -29,12 +29,19 @@ export interface DatasetLinkConfig {
   imageSource?: "s3" | "app";
   /** The image's dataset id, when it is a registered dataset (for the UI). */
   imageDatasetId?: string;
+  /**
+   * Public URL of a SpatialData store whose cell-outline shapes element is
+   * drawn with these cells (lib/spatialdata/shapesOverlay.ts): each outline
+   * goes to the cell whose centre lies in it, so both must be in the same
+   * coordinates. Only drawn for datasets with raw coordinates.
+   */
+  shapes?: string;
 }
 
 /** A mapping.json that names an image and links no molecules. */
 export type ImageOnlyLinkConfig = Pick<
   DatasetLinkConfig,
-  "image" | "imageSource"
+  "image" | "imageSource" | "shapes"
 > & { linkColumn?: undefined; links?: undefined };
 
 // Keyed by the dataset's customS3BaseUrl (from dataset.metadata.customS3BaseUrl)
@@ -82,6 +89,7 @@ export function resolveMappingPaths<
     source?: "s3" | "app";
     image?: string;
     imageSource?: "s3" | "app";
+    shapes?: string;
   },
 >(data: T, folderUrl: string): T {
   const root = folderUrl.replace(/\/+$/, "");
@@ -97,6 +105,7 @@ export function resolveMappingPaths<
   if (out.image && (out.imageSource ?? "s3") === "s3") {
     out.image = resolve(out.image);
   }
+  if (out.shapes) out.shapes = resolve(out.shapes);
 
   return out;
 }
@@ -124,9 +133,13 @@ export async function fetchMappingConfig(dataset: {
     if (data.linkColumn && data.links && typeof data.links === "object") {
       return data as DatasetLinkConfig;
     }
+    const shapes =
+      typeof data.shapes === "string" && data.shapes ? data.shapes : undefined;
+
     if (typeof data.image === "string" && data.image) {
-      return { image: data.image, imageSource: data.imageSource };
+      return { image: data.image, imageSource: data.imageSource, shapes };
     }
+    if (shapes) return { shapes };
 
     return null;
   } catch {
