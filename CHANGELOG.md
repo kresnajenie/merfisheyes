@@ -8,6 +8,32 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-02
+
+### Added
+
+- **A saved default view keeps the selected cell types and the camera
+  position ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).**
+  "Save current view as default" now also records which cell types of the
+  column are selected and where the camera is (position, target and, in 3D,
+  its roll). The dataset opens on exactly that view: a few landmark cell
+  types, seen from the angle the owner chose. A default saved before this
+  opens as it did.
+
+### Fixed
+
+- **A dataset processed on the server opens with its cell types again.**
+  Since 0.17.0, one whose saved view names no column (the upload's "open in
+  3D" on its own, for example) opened with no column chosen: no cells, an
+  empty cell-type list, "undefined" where the column's name goes. It opens
+  on its best column, as before.
+- **A saved default column opens with its cells
+  ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).** On a
+  dataset processed on the server, saving a default column other than the
+  one the dataset opens with by itself gave an empty scene and an empty
+  cell-type list until the column was picked again: the column was selected
+  by name without its values being loaded.
+
 ## [0.17.0] - 2026-11-25
 
 ### Added
@@ -1175,7 +1201,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.0...v0.15.1
