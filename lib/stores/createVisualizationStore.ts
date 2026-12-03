@@ -47,6 +47,15 @@ export interface VisualizationState {
   // Bumped when the user requests a camera reset (button or shortcut).
   // ThreeScene watches this and snaps controls.target back to the initial lookAt.
   cameraResetSignal: number;
+  /** The owner's saved camera pose and the view mode it was saved in; the
+   * scene opens on it instead of its default framing. */
+  savedCamera: {
+    position: [number, number, number];
+    target: [number, number, number];
+    up?: [number, number, number];
+    viewMode: CellViewMode;
+  } | null;
+  setSavedCamera: (camera: VisualizationState["savedCamera"]) => void;
   // 3D orbit (O key). orbitSpeed is a multiplier on the base azimuth period
   // (1.0 = 4.5s/rev); orbitYBob is the vertical bob amplitude as a fraction
   // of the camera→target XZ radius (0 = flat ring, 0.3 = current default).
@@ -236,6 +245,7 @@ const initialState = {
   sizeScale: 1.0,
   clusterVersion: 0,
   cameraResetSignal: 0,
+  savedCamera: null as VisualizationState["savedCamera"],
   orbitSpeed: 1.0,
   orbitYBob: 0.3,
   targetFilterEnabled: false,
@@ -770,6 +780,10 @@ export function createVisualizationStoreInstance() {
         sampleTransforms: new Map<string, SampleTransform>(),
         transformVersion: state.transformVersion + 1,
       }));
+    },
+
+    setSavedCamera: (camera) => {
+      set({ savedCamera: camera });
     },
 
     reset: () => {

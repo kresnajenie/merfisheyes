@@ -8,6 +8,16 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **A saved default view keeps the selected cell types and the camera
+  position ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).**
+  "Save current view as default" now also records which cell types of the
+  column are selected and where the camera is (position, target and, in 3D,
+  its roll). The dataset opens on exactly that view: a few landmark cell
+  types, seen from the angle the owner chose. A default saved before this
+  opens as it did.
+
 ## [0.17.1] - 2026-12-01
 
 ### Fixed
