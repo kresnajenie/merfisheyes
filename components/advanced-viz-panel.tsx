@@ -44,6 +44,8 @@ export function AdvancedVizPanel({
     viewMode,
     setAdvancedViz,
     hideZeroExpression,
+    whiteBackground,
+    setWhiteBackground,
     setHideZeroExpression,
   } = usePanelVisualizationStore();
 
@@ -186,6 +188,15 @@ export function AdvancedVizPanel({
             </svg>
           </Button>
         </div>
+
+        <Switch
+          data-testid="white-background"
+          isSelected={whiteBackground}
+          size="sm"
+          onValueChange={setWhiteBackground}
+        >
+          <span className="text-xs">White background</span>
+        </Switch>
 
         {/* Celltype Mode */}
         <div>

@@ -8,6 +8,11 @@ import { create } from "zustand";
 
 import { VISUALIZATION_CONFIG } from "../config/visualization.config";
 
+import {
+  readWhiteBackground,
+  writeWhiteBackground,
+} from "@/lib/utils/scene-background";
+
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
 
@@ -99,6 +104,9 @@ interface VisualizationState {
   /** Zoom at which unselected cells are opaque again (1: they never fade). */
   unselectedFadeZoom: number;
   hideZeroExpression: boolean;
+  /** Scene background white instead of black; a per-browser preference. */
+  whiteBackground: boolean;
+  setWhiteBackground: (white: boolean) => void;
   setHideZeroExpression: (hide: boolean) => void;
   expressionAlphaMin: number;
   expressionAlphaMax: number;
@@ -277,6 +285,7 @@ const initialState = {
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
   hideZeroExpression: false,
+  whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
   expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
   pointSizeMultiplierMin:
@@ -785,7 +794,16 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
     set({ savedCamera: camera });
   },
 
+  setWhiteBackground: (white) => {
+    writeWhiteBackground(white);
+    set({ whiteBackground: white });
+  },
+
   reset: () => {
-    set(initialState);
+    // The background is the viewer's, not the dataset's: it stays
+    set((state) => ({
+      ...initialState,
+      whiteBackground: state.whiteBackground,
+    }));
   },
 }));

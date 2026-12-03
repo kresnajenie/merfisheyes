@@ -240,6 +240,7 @@ export function ThreeScene({
     clusterVersion,
     cameraResetSignal,
     savedCamera,
+    whiteBackground,
     orbitSpeed,
     orbitYBob,
     targetFilterEnabled,
@@ -1069,6 +1070,15 @@ export function ThreeScene({
     }
   }, [dataset, viewMode]);
 
+  // Black or white behind the cells (advanced settings)
+  useEffect(() => {
+    const scene = sceneRef.current;
+
+    if (!scene) return;
+    scene.background = new THREE.Color(whiteBackground ? 0xffffff : 0x000000);
+    invalidateRef.current?.();
+  }, [whiteBackground, pointCloudVersion]);
+
   // An agent can frame this scene (lib/agent/view-targets.ts, pillar D3).
   useEffect(
     () =>
@@ -1810,6 +1820,7 @@ export function ThreeScene({
             cameraRef as React.RefObject<THREE.PerspectiveCamera | null>
           }
           controlsRef={controlsRef}
+          dark={whiteBackground}
           rendererRef={rendererRef}
         />
       )}
