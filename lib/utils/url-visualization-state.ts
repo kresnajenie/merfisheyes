@@ -13,6 +13,8 @@ export interface CellVizUrlState {
   g?: string; // selectedGene
   c?: string; // selectedColumn
   ct?: string[]; // selectedCelltypes
+  os?: Record<string, string[]>; // otherSelections: column -> values
+  sc?: "all"; // selectionCombine, when not "any"
   m?: VisualizationMode[]; // mode array
   gs?: [number, number]; // [geneScaleMin, geneScaleMax]
   ns?: [number, number]; // [numericalScaleMin, numericalScaleMax]
@@ -108,6 +110,8 @@ export function encodeCellVizState(
     selectedGene: string | null;
     selectedColumn: string | null;
     selectedCelltypes: Set<string>;
+    otherSelections: Record<string, string[]>;
+    selectionCombine: "any" | "all";
     mode: VisualizationMode[];
     geneScaleMin: number;
     geneScaleMax: number;
@@ -121,6 +125,7 @@ export function encodeCellVizState(
     greyedOutSizeMultiplier: number;
     greyedOutAlpha: number;
     unselectedFadeZoom: number;
+    unselectedShapesAlpha: number;
     expressionAlphaMin: number;
     expressionAlphaMax: number;
     pointSizeMultiplierMin: number;
@@ -146,6 +151,14 @@ export function encodeCellVizState(
   if (state.selectedColumn) obj.c = state.selectedColumn;
   if (state.selectedCelltypes.size > 0)
     obj.ct = Array.from(state.selectedCelltypes);
+  const os = Object.fromEntries(
+    Object.entries(state.otherSelections).filter(([, v]) => v.length > 0),
+  );
+
+  if (Object.keys(os).length > 0) {
+    obj.os = os;
+    if (state.selectionCombine === "all") obj.sc = "all";
+  }
 
   // Only include mode if not default ["celltype"]
   const modeStr = JSON.stringify(state.mode);
@@ -178,7 +191,9 @@ export function encodeCellVizState(
     greyedOutSizeMultiplier:
       VISUALIZATION_CONFIG.GREYED_OUT_SIZE_MULTIPLIER as number,
     greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
-    unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
+    unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE
+      .FULL_ZOOM as number,
+    unselectedShapesAlpha: 1,
     expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
     expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
     pointSizeMultiplierMin:
@@ -237,6 +252,16 @@ export function decodeCellVizState(encoded: string): CellVizUrlState | null {
   if (obj.g !== undefined && typeof obj.g !== "string") return null;
   if (obj.c !== undefined && typeof obj.c !== "string") return null;
   if (obj.ct !== undefined && !Array.isArray(obj.ct)) return null;
+  if (
+    obj.os !== undefined &&
+    (!obj.os ||
+      typeof obj.os !== "object" ||
+      !Object.values(obj.os).every(
+        (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+      ))
+  ) {
+    return null;
+  }
   if (obj.m !== undefined && !Array.isArray(obj.m)) return null;
   if (obj.gs !== undefined && (!Array.isArray(obj.gs) || obj.gs.length !== 2))
     return null;

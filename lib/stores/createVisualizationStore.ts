@@ -1,3 +1,4 @@
+import type { SelectionCombine } from "@/lib/utils/multi-selection";
 import type { SampleTransform } from "../utils/sample-transforms";
 import type {
   DetectedExpressionKind,
@@ -27,6 +28,14 @@ export interface VisualizationState {
   selectedClusterColumn: string | null;
   selectedColumn: string | null;
   selectedCelltypes: Set<string>;
+  /** Selections kept in columns other than the open one: column -> values.
+   * With the open column's they are one selection across columns. */
+  otherSelections: Record<string, string[]>;
+  /** A cell is selected when it matches any column, or all of them. */
+  selectionCombine: SelectionCombine;
+  setOtherSelections: (selections: Record<string, string[]>) => void;
+  clearOtherSelection: (column: string) => void;
+  setSelectionCombine: (combine: SelectionCombine) => void;
   // When true, a selected gene is rendered on every cell even while
   // celltypes are selected (bypasses the combined gene+celltype view).
   geneEverywhere: boolean;
@@ -95,6 +104,8 @@ export interface VisualizationState {
   greyedOutAlpha: number;
   /** Zoom at which unselected cells are opaque again (1: they never fade). */
   unselectedFadeZoom: number;
+  /** Opacity of the shapes of cells outside the selection; 0 hides them. */
+  unselectedShapesAlpha: number;
   hideZeroExpression: boolean;
   setHideZeroExpression: (hide: boolean) => void;
   expressionAlphaMin: number;
@@ -235,6 +246,8 @@ const initialState = {
   selectedClusterColumn: null,
   selectedColumn: null,
   selectedCelltypes: new Set<string>(),
+  otherSelections: {} as Record<string, string[]>,
+  selectionCombine: "any" as SelectionCombine,
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
   numericalScaleMax: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MAX,
   celltypeSearchTerm: "",
@@ -276,6 +289,7 @@ const initialState = {
     VISUALIZATION_CONFIG.GREYED_OUT_SIZE_MULTIPLIER as number,
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
+  unselectedShapesAlpha: 1 as number,
   hideZeroExpression: false,
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
   expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
@@ -468,9 +482,25 @@ export function createVisualizationStoreInstance() {
 
     setSelectedColumn: (column, isNumerical) => {
       set((state) => {
+        // A selection can span columns (lib/utils/multi-selection.ts): what
+        // was picked in the column left is kept, and what was kept for the
+        // column opened is its selection again. Re-picking the open column
+        // clears it, as it always did.
+        const other = { ...state.otherSelections };
+        const leaving = state.selectedColumn;
+
+        if (leaving && leaving !== column && state.selectedCelltypes.size > 0) {
+          other[leaving] = [...state.selectedCelltypes];
+        }
+        const back =
+          column && column !== leaving && !isNumerical ? other[column] : null;
+
+        if (column) delete other[column];
+        const selected = new Set<string>(back ?? []);
         const updates: Partial<VisualizationState> = {
           selectedColumn: column,
-          selectedCelltypes: new Set<string>(),
+          selectedCelltypes: selected,
+          otherSelections: other,
           hiddenCelltypes: new Set<string>(),
           // Changing the primary column invalidates the grouping pairs.
           secondaryColumn: null,
@@ -483,15 +513,34 @@ export function createVisualizationStoreInstance() {
           // Numerical column is mutually exclusive with gene expression colouring.
           updates.selectedGene = null;
           updates.mode = ["celltype"];
+        } else if (state.selectedGene) {
+          // Categorical column or cleared column: keep gene expression
+          // visible, on the column's cell types when some came back with it
+          updates.mode = selected.size > 0 ? ["gene", "celltype"] : ["gene"];
         } else {
-          // Categorical column or cleared column: keep gene expression visible
-          // if one is selected. selectedCelltypes was just cleared so combined
-          // mode (`["gene","celltype"]`) doesn't apply here.
-          updates.mode = state.selectedGene ? ["gene"] : ["celltype"];
+          updates.mode = ["celltype"];
         }
 
         return updates;
       });
+    },
+
+    setOtherSelections: (selections) => {
+      set({ otherSelections: selections });
+    },
+
+    clearOtherSelection: (column) => {
+      set((state) => {
+        const other = { ...state.otherSelections };
+
+        delete other[column];
+
+        return { otherSelections: other };
+      });
+    },
+
+    setSelectionCombine: (combine) => {
+      set({ selectionCombine: combine });
     },
 
     setSelectedEmbedding: (embedding) => {

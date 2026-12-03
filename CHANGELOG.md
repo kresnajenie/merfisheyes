@@ -8,6 +8,20 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **A selection across several cluster columns.** What is ticked in one
+  column is kept when another is opened, so cell types and, say, regions can
+  be selected together. The legend lists the kept selections and switches
+  between **Any** (cells in either: the union) and **All** (cells in every
+  one: the intersection). Cells are filled in the open column's colours with a
+  border in the first other column's, and the link carries the selection.
+  Re-picking the open column still clears its selection.
+- **Cell outlines follow the selection.** A shapes layer draws a cell's
+  outline in its border colour when it has one, and "Unselected shapes alpha"
+  in Advanced settings fades the outlines of cells outside the selection; 0
+  hides them.
+
 ## [0.17.2] - 2026-12-02
 
 ### Added
