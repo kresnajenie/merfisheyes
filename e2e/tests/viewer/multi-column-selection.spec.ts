@@ -39,6 +39,11 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
     timeout: 120_000,
   });
 
+  // Switched on in the advanced settings; off, a column starts afresh
+  await page.getByRole("button", { name: "Advanced settings" }).click();
+  await page.getByTestId("select-across-columns").click();
+  await page.keyboard.press("Escape");
+
   // One cell type, then another column: the cell type is kept
   await page.locator('button:text-is("Celltype")').click();
   await page.getByRole("checkbox", { name: "microglia" }).check();

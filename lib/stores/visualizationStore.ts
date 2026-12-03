@@ -9,6 +9,11 @@ import { create } from "zustand";
 
 import { VISUALIZATION_CONFIG } from "../config/visualization.config";
 
+import {
+  readSelectAcrossColumns,
+  writeSelectAcrossColumns,
+} from "@/lib/utils/multi-selection";
+
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
 
@@ -42,6 +47,9 @@ interface VisualizationState {
   otherSelections: Record<string, string[]>;
   /** A cell is selected when it matches any column, or all of them. */
   selectionCombine: SelectionCombine;
+  /** Keep a column's selection when another is opened; off by default. */
+  selectAcrossColumns: boolean;
+  setSelectAcrossColumns: (on: boolean) => void;
   setOtherSelections: (selections: Record<string, string[]>) => void;
   clearOtherSelection: (column: string) => void;
   setSelectionCombine: (combine: SelectionCombine) => void;
@@ -250,6 +258,7 @@ const initialState = {
   selectedCelltypes: new Set<string>(),
   otherSelections: {} as Record<string, string[]>,
   selectionCombine: "any" as SelectionCombine,
+  selectAcrossColumns: readSelectAcrossColumns(),
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
   numericalScaleMax: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MAX,
   celltypeSearchTerm: "",
@@ -496,7 +505,12 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
       const other = { ...state.otherSelections };
       const leaving = state.selectedColumn;
 
-      if (leaving && leaving !== column && state.selectedCelltypes.size > 0) {
+      if (
+        state.selectAcrossColumns &&
+        leaving &&
+        leaving !== column &&
+        state.selectedCelltypes.size > 0
+      ) {
         other[leaving] = [...state.selectedCelltypes];
       }
       const back =
@@ -533,7 +547,12 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
   },
 
   setOtherSelections: (selections) => {
-    set({ otherSelections: selections });
+    // A link that carries some shows them, whatever this browser's setting
+    set(
+      Object.keys(selections).length > 0
+        ? { otherSelections: selections, selectAcrossColumns: true }
+        : { otherSelections: selections },
+    );
   },
 
   clearOtherSelection: (column) => {
@@ -548,6 +567,16 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
 
   setSelectionCombine: (combine) => {
     set({ selectionCombine: combine });
+  },
+
+  setSelectAcrossColumns: (on) => {
+    writeSelectAcrossColumns(on);
+    // Off, what was kept for the other columns goes with it
+    set(
+      on
+        ? { selectAcrossColumns: true }
+        : { selectAcrossColumns: false, otherSelections: {} },
+    );
   },
 
   setSelectedEmbedding: (embedding) => {
@@ -837,6 +866,10 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
   },
 
   reset: () => {
-    set(initialState);
+    // Whether selections span columns is the viewer's, not the dataset's
+    set((state) => ({
+      ...initialState,
+      selectAcrossColumns: state.selectAcrossColumns,
+    }));
   },
 }));

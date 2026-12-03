@@ -74,10 +74,41 @@ describe("a selection across columns", () => {
 });
 
 describe("the store, as columns are opened", () => {
+  it("starts a new selection in each column unless told to keep them", () => {
+    const store = createVisualizationStoreInstance();
+    const s = () => store.getState();
+
+    expect(s().selectAcrossColumns).toBe(false);
+    s().setSelectedColumn("celltype");
+    s().toggleCelltype("microglia");
+    s().setSelectedColumn("region");
+    expect(s().selectedCelltypes.size).toBe(0);
+    expect(s().otherSelections).toEqual({});
+
+    // Switched off again, what was kept goes; a new dataset keeps the choice
+    s().setSelectAcrossColumns(true);
+    s().toggleCelltype("hippocampus");
+    s().setSelectedColumn("celltype");
+    expect(s().otherSelections).toEqual({ region: ["hippocampus"] });
+    s().reset();
+    expect(s().selectAcrossColumns).toBe(true);
+    s().setOtherSelections({ region: ["hippocampus"] });
+    s().setSelectAcrossColumns(false);
+    expect(s().otherSelections).toEqual({});
+  });
+
+  it("a link that carries selections in other columns shows them", () => {
+    const store = createVisualizationStoreInstance();
+
+    store.getState().setOtherSelections({ celltype: ["microglia"] });
+    expect(store.getState().selectAcrossColumns).toBe(true);
+  });
+
   it("keeps what was picked in the column left, and brings it back", () => {
     const store = createVisualizationStoreInstance();
     const s = () => store.getState();
 
+    s().setSelectAcrossColumns(true);
     s().setSelectedColumn("celltype");
     s().toggleCelltype("microglia");
     s().setSelectedColumn("region");
@@ -108,6 +139,7 @@ describe("the store, as columns are opened", () => {
     const store = createVisualizationStoreInstance();
     const s = () => store.getState();
 
+    s().setSelectAcrossColumns(true);
     s().setSelectedColumn("celltype");
     s().toggleCelltype("microglia");
     s().setSelectedColumn("region");

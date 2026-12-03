@@ -10,7 +10,9 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Added
 
-- **A selection across several cluster columns.** What is ticked in one
+- **A selection across several cluster columns.** With **Keep selection
+  across columns** switched on in Advanced settings (it is off by default, and
+  remembered per browser), what is ticked in one
   column is kept when another is opened, so cell types and, say, regions can
   be selected together. The legend lists the kept selections and switches
   between **Any** (cells in either: the union) and **All** (cells in every

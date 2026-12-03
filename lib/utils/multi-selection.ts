@@ -96,3 +96,30 @@ export function borderColors(
 
   return out;
 }
+
+/**
+ * Whether a selection is kept when another column is opened: off unless
+ * switched on in the advanced settings, a per-browser preference. Off, a
+ * column opens with nothing selected, as it always did.
+ */
+const ACROSS_KEY = "viewer_select_across_columns";
+
+export function readSelectAcrossColumns(): boolean {
+  try {
+    return (
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(ACROSS_KEY) === "1"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function writeSelectAcrossColumns(on: boolean): void {
+  try {
+    if (on) window.localStorage.setItem(ACROSS_KEY, "1");
+    else window.localStorage.removeItem(ACROSS_KEY);
+  } catch {
+    // storage unavailable: the setting lasts for this page only
+  }
+}
