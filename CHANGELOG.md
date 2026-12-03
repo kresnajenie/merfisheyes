@@ -8,6 +8,8 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-02
+
 ### Added
 
 - **A saved default view keeps the selected cell types and the camera
@@ -17,8 +19,6 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   its roll). The dataset opens on exactly that view: a few landmark cell
   types, seen from the angle the owner chose. A default saved before this
   opens as it did.
-
-## [0.17.1] - 2026-12-01
 
 ### Fixed
 
@@ -1201,7 +1201,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.0...v0.15.1
