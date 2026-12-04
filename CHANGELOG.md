@@ -27,6 +27,20 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   outline in its border colour when it has one, and "Unselected shapes alpha"
   in Advanced settings fades the outlines of cells outside the selection; 0
   hides them.
+- **Cell outlines as an overlay.** The Overlays dialog has a third section,
+  Shapes: paste the link of a public SpatialData store (or of the folder
+  holding it) and its cell outlines are drawn with your cells when you zoom
+  in. The two datasets share no cell ids, so each outline goes to the cell
+  whose centre lies in it; the cells must keep their original coordinates.
+  `mapping.json` names the store as `shapes`. The dialog's three sections
+  have icons.
+
+### Fixed
+
+- **Cell outlines are drawn in the cells' own colours.** A shape was lighter
+  than its dot and its legend chip unless the colour was fully saturated (a
+  mid green came out teal): the colour was encoded for the screen a second
+  time.
 
 ## [0.17.2] - 2026-12-02
 

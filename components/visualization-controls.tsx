@@ -678,7 +678,7 @@ export function VisualizationControls() {
             <TopBarButton
               active={isOverlayOpen}
               label="Manage overlays"
-              tooltip="Overlays: molecules and image"
+              tooltip="Overlays: molecules, image and shapes"
               onPress={() => setIsOverlayOpen(true)}
             >
               <svg

@@ -276,7 +276,10 @@ export default function ViewerPage() {
             A single cell dataset can carry its molecules and an image. They are
             linked when you upload them together, and an owner can link them
             later with the <b>Overlays</b> button: pick one of your molecule
-            datasets and one of your images.
+            datasets and one of your images. The same dialog takes the link of a
+            public SpatialData store to draw its <b>cell outlines</b> with your
+            cells when you zoom in; each outline goes to the cell whose centre
+            lies in it.
           </p>
           <p>
             The <b>Image</b> button shows or hides the image and sets, for each

@@ -36,6 +36,16 @@ const idOf = (o: object) => {
 };
 
 /**
+ * A cell colour as a vertex colour that comes out the same on screen. The
+ * cell dots' shader writes its colour as it is; three's own materials take
+ * theirs as linear and encode it for the screen, which made every colour
+ * that is not fully on or off lighter than its dot and its legend chip.
+ */
+export function asDrawn(v: number): number {
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+/**
  * Draws the cells' polygons (a SpatialData shapes element) in the cells'
  * current colours, when zoomed in: as outlines over the cell dots, or filled
  * under them, at a chosen opacity. The polygons are loaded the first time
@@ -325,9 +335,9 @@ export class ShapesLayer extends BaseLayer {
       const c = cell[p];
 
       if (rgb && c >= 0 && c * 3 + 2 < rgb.length) {
-        out[0] = rgb[c * 3];
-        out[1] = rgb[c * 3 + 1];
-        out[2] = rgb[c * 3 + 2];
+        out[0] = asDrawn(rgb[c * 3]);
+        out[1] = asDrawn(rgb[c * 3 + 1]);
+        out[2] = asDrawn(rgb[c * 3 + 2]);
       } else {
         out[0] = out[1] = out[2] = 0.6;
       }
@@ -340,9 +350,9 @@ export class ShapesLayer extends BaseLayer {
 
       if (!borders || c < 0 || c * 4 + 3 >= borders.length) return false;
       if (borders[c * 4 + 3] === 0) return false;
-      out[0] = borders[c * 4] / 255;
-      out[1] = borders[c * 4 + 1] / 255;
-      out[2] = borders[c * 4 + 2] / 255;
+      out[0] = asDrawn(borders[c * 4] / 255);
+      out[1] = asDrawn(borders[c * 4 + 1] / 255);
+      out[2] = asDrawn(borders[c * 4 + 2] / 255);
       out[3] = alphaOf(p);
 
       return true;
