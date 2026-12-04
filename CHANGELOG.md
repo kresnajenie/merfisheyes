@@ -8,6 +8,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Unselected shapes alpha" works when the unselected cells are hidden.**
+  With "Greyed-out alpha" at 0 the outlines of cells outside the selection
+  stayed at full opacity whatever the slider said. The slider is also
+  applied at once, without the view having to move first.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added

@@ -326,7 +326,10 @@ export class ShapesLayer extends BaseLayer {
     const alphaOf = (p: number) => {
       const c = cell[p];
 
-      return alphas && c >= 0 && c < alphas.length && alphas[c] < 0 ? faded : 1;
+      // "Greyed-out alpha" at 0 gives -0, which is not < 0: the sign is read
+      return alphas && c >= 0 && c < alphas.length && 1 / alphas[c] < 0
+        ? faded
+        : 1;
     };
     const shown = this.inView(rect).filter((p) => alphaOf(p) > 0);
 
