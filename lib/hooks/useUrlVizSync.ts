@@ -23,6 +23,7 @@ import {
 } from "@/lib/utils/url-state-writer";
 import { useSingleMoleculeVisualizationStore } from "@/lib/stores/singleMoleculeVisualizationStore";
 import { selectBestClusterColumn } from "@/lib/utils/dataset-utils";
+import { loadClusterColumn } from "@/lib/utils/load-cluster-column";
 import { technologyPresetOf } from "@/lib/config/technology-presets";
 import { pickDefaultGenes } from "@/lib/utils/auto-select-genes";
 
@@ -140,6 +141,26 @@ export async function applyCellVizState(
       });
     }
   }
+
+  // Selections kept in other columns: their values are loaded first, as
+  // the scene needs them to tell which cells match
+  if (decoded.os) {
+    const kept: Record<string, string[]> = {};
+
+    for (const [column, values] of Object.entries(decoded.os)) {
+      if (column === validColumn || !allColumnNames.includes(column)) continue;
+      try {
+        if (await loadClusterColumn(dataset, column)) {
+          store.incrementClusterVersion();
+        }
+        kept[column] = values;
+      } catch {
+        // that column's part of the selection is left out
+      }
+    }
+    store.setOtherSelections(kept);
+  }
+  if (decoded.sc === "all") store.setSelectionCombine("all");
 
   if (decoded.m && Array.isArray(decoded.m)) {
     const validModes = decoded.m.filter(
@@ -396,6 +417,9 @@ export function useCellVizUrlSync(
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    otherSelections,
+    selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -435,6 +459,9 @@ export function useCellVizUrlSync(
         greyedOutSizeMultiplier,
         greyedOutAlpha,
         unselectedFadeZoom,
+        unselectedShapesAlpha,
+        otherSelections,
+        selectionCombine,
         expressionAlphaMin,
         expressionAlphaMax,
         pointSizeMultiplierMin,
@@ -476,6 +503,9 @@ export function useCellVizUrlSync(
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    otherSelections,
+    selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,

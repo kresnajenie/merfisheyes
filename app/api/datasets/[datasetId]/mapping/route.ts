@@ -72,7 +72,7 @@ export async function GET(
       { headers: { "Cache-Control": "public, max-age=60" } },
     );
   }
-  if (imageOnly.image) {
+  if (imageOnly.image || imageOnly.shapes) {
     return NextResponse.json(imageOnly, {
       headers: { "Cache-Control": "public, max-age=60" },
     });

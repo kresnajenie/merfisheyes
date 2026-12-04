@@ -8,6 +8,45 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-04
+
+### Added
+
+- **A white background for the cell viewer.** "White background" in Advanced
+  settings draws the scene on white instead of black, for figures; the scale
+  bar turns dark with it. The browser remembers the choice across datasets.
+  The image and molecule viewers stay black for now.
+- **A selection across several cluster columns.** With **Keep selection
+  across columns** switched on in Advanced settings (it is off by default, and
+  remembered per browser), what is ticked in one
+  column is kept when another is opened, so cell types and, say, regions can
+  be selected together. The legend lists the kept selections and switches
+  between **Any** (cells in either: the union) and **All** (cells in every
+  one: the intersection). Cells are filled in the open column's colours with a
+  border in the first other column's, and the link carries the selection.
+  Re-picking the open column still clears its selection.
+- **Cell outlines follow the selection.** A shapes layer draws a cell's
+  outline in its border colour when it has one, and "Unselected shapes alpha"
+  in Advanced settings fades the outlines of cells outside the selection; 0
+  hides them.
+- **Cell outlines as an overlay.** The Overlays dialog has a third section,
+  Shapes: paste the link of a public SpatialData store (or of the folder
+  holding it) and its cell outlines are drawn with your cells when you zoom
+  in. The two datasets share no cell ids, so each outline goes to the cell
+  whose centre lies in it; the cells must keep their original coordinates.
+  `mapping.json` names the store as `shapes`. The dialog's three sections
+  have icons.
+
+### Fixed
+
+- **Cell outlines are drawn in the cells' own colours.** A shape was lighter
+  than its dot and its legend chip unless the colour was fully saturated (a
+  mid green came out teal): the colour was encoded for the screen a second
+  time.
+- **Shuffling colours no longer gives two items the same colour.** The
+  default palette lists three of its colours twice, and a shuffle could draw
+  both copies; each colour is now drawn once.
+
 ## [0.17.2] - 2026-12-02
 
 ### Added
@@ -1201,7 +1240,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.1...v0.16.0

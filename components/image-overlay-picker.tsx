@@ -5,6 +5,7 @@ import type { ImageTarget } from "@/lib/overlays/imageSource";
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Spinner } from "@heroui/spinner";
+import { Image as ImageIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -228,7 +229,10 @@ export function ImageOverlayPicker({ scDatasetId }: { scDatasetId: string }) {
   return (
     <div className="flex w-full flex-col gap-3">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Image overlay</h3>
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+          <ImageIcon aria-hidden className="h-4 w-4 text-primary" />
+          Image overlay
+        </h3>
         <p className="mt-0.5 text-xs text-default-500">
           Draw one of your images, such as a stitched DAPI mosaic, under these
           cells. Its coordinates must match the cells (the dataset must keep its

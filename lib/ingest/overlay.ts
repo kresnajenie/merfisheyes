@@ -298,6 +298,43 @@ export async function removeOverlay(scId: string): Promise<void> {
   await deleteObject(mappingKey(scId));
 }
 
+/** The store whose cell outlines are drawn with the cells, if any. */
+export async function getOverlayShapes(scId: string): Promise<string | null> {
+  const m = await getObjectJson<{ shapes?: unknown }>(mappingKey(scId)).catch(
+    () => null,
+  );
+
+  return typeof m?.shapes === "string" && m.shapes ? m.shapes : null;
+}
+
+/**
+ * Set the shapes overlay (a public store's URL) or, with null, clear it.
+ * The molecules and the image in the same mapping.json are left as they are.
+ */
+export async function writeOverlayShapes(
+  scId: string,
+  shapes: string | null,
+): Promise<void> {
+  const mapping: Record<string, unknown> =
+    (await getObjectJson<Record<string, unknown>>(mappingKey(scId)).catch(
+      () => null,
+    )) ?? {};
+
+  delete mapping.shapes;
+  if (shapes) mapping.shapes = shapes;
+
+  if (Object.keys(mapping).length === 0) {
+    await deleteObject(mappingKey(scId));
+
+    return;
+  }
+  await uploadBufferToS3(
+    mappingKey(scId),
+    Buffer.from(JSON.stringify(mapping)),
+    "application/json",
+  );
+}
+
 /**
  * Set the image overlay or, with null, clear it. The molecule overlay in the
  * same mapping.json is left as it is.
