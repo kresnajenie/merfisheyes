@@ -26,11 +26,19 @@ function dataset(extra: Partial<StandardizedDataset> = {}): StandardizedDataset 
   } as unknown as StandardizedDataset;
 }
 
+/** What a shapes layer takes: the loader of the outlines. */
+const outlines = async () => ({
+  coords: new Float32Array(0),
+  starts: new Uint32Array(1),
+  cell: new Int32Array(0),
+});
+
 function fakes(mapping: any = null, appMapping: any = null) {
   const io: OverlayIO = {
     fetchMapping: vi.fn(async () => mapping),
     fetchAppMapping: vi.fn(async () => appMapping),
     openImage: vi.fn(async () => image),
+    openShapes: vi.fn(async () => outlines),
     loadMolecules: vi.fn(async (ref: string) => molecules(ref)),
     loadColumn: vi.fn(async () => true),
   };
@@ -245,5 +253,31 @@ describe("resolveOverlays", () => {
       on,
     );
     expect(got.element).toBeUndefined();
+  });
+
+  it("draws the cell outlines a mapping names, with or without molecules", async () => {
+    const url = "https://bucket.example/sample.zarr";
+    // Beside a public folder, shapes alone
+    const a = fakes({ shapes: url });
+    const cells = dataset({ metadata: { customS3BaseUrl: "https://b/f" } });
+
+    await resolveOverlays(cells, null, null, a.io, a.on);
+    await settle();
+    expect(a.io.openShapes).toHaveBeenCalledWith(url, cells);
+    expect(a.got.element).toContainEqual({ shapes: outlines });
+
+    // From the app's own mapping route, for an uploaded dataset
+    const b = fakes(null, { shapes: url });
+
+    await resolveOverlays(dataset(), null, null, b.io, b.on);
+    await settle();
+    expect(b.got.element).toContainEqual({ shapes: outlines });
+
+    // Normalized cells have no coordinates to place outlines in
+    const c = fakes(null, { shapes: url });
+
+    await resolveOverlays(dataset({ normalized: true }), null, null, c.io, c.on);
+    await settle();
+    expect(c.io.openShapes).not.toHaveBeenCalled();
   });
 });

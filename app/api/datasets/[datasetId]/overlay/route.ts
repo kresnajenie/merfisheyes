@@ -6,6 +6,8 @@ import {
   getOverlaySmId,
   getOverlayUrl,
   getOverlayImage,
+  getOverlayShapes,
+  writeOverlayShapes,
   hasMolecules,
   ownedDataset,
   writeOverlay,
@@ -17,11 +19,12 @@ import {
   groupInProject,
 } from "@/lib/ingest/overlay";
 import { imageUrlTargets } from "@/lib/overlays/imageSource";
+import { shapesUrlTarget } from "@/lib/overlays/shapesSource";
 import { dataUrlOf, moleculeUrlFormat } from "@/lib/overlays/moleculeSource";
 
 // Manage the overlays on a single-cell dataset the user owns: a
 // single-molecule dataset drawn over the cells, and an image drawn under them.
-//   GET    → { smDatasetId | null, smUrl | null, image | null }
+//   GET    → { smDatasetId | null, smUrl | null, image | null, shapes | null }
 //   POST   { smDatasetId, force? } | { url, force? } → attach/replace (409 if
 //          one exists and !force); a url is a public store, a folder holding
 //          one, or a molecule folder, overlaid by its link alone
@@ -29,6 +32,8 @@ import { dataUrlOf, moleculeUrlFormat } from "@/lib/overlays/moleculeSource";
 //          clear the image overlay; a url may be an image, or a store (or a
 //          folder holding one) whose image alone is taken — `imageName`
 //          picks between several, else the first
+//   PATCH  { shapes: url | null } → set or clear the shapes overlay: a public
+//          SpatialData store (or a folder holding one) with cell outlines
 //   DELETE → detach the molecules (leaves the project grouping and image intact)
 
 export async function GET(
@@ -44,6 +49,7 @@ export async function GET(
     smUrl: await getOverlayUrl(datasetId),
     image: image?.image ?? null,
     imageDatasetId: image?.imageDatasetId ?? null,
+    shapes: await getOverlayShapes(datasetId),
   });
 }
 
@@ -60,6 +66,44 @@ export async function PATCH(
     session.user.role === "ADMIN" || session.user.role === "SUPER_ADMIN";
   const { datasetId } = await params;
   const body = await req.json().catch(() => ({}));
+
+  // The shapes overlay, set or cleared on its own
+  if ("shapes" in body) {
+    let shapes: string | null = null;
+
+    if (body.shapes !== null) {
+      const url = dataUrlOf(
+        typeof body.shapes === "string" ? body.shapes.trim() : "",
+      );
+      const found = url ? await shapesUrlTarget(url) : null;
+
+      if (!found) {
+        return NextResponse.json(
+          {
+            error:
+              "No cell outlines there. Give a public SpatialData store, or a folder holding one, with a cell-outline shapes element.",
+          },
+          { status: 400 },
+        );
+      }
+      shapes = found.url;
+    }
+    const cells = await ownedDataset(datasetId, session.user.id, isAdmin);
+
+    if (!cells) {
+      return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
+    }
+    if (datasetKind(cells.datasetType) !== "single_cell") {
+      return NextResponse.json(
+        { error: "Overlays attach to single-cell datasets" },
+        { status: 400 },
+      );
+    }
+    await writeOverlayShapes(datasetId, shapes);
+
+    return NextResponse.json({ ok: true, shapes });
+  }
+
   let image: ImageOverlay | null = null;
 
   if (typeof body.imageDatasetId === "string" && body.imageDatasetId) {

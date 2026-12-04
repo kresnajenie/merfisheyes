@@ -384,6 +384,7 @@ changing one keeps the other.
 | `image` | The public URL of the image, or — with `imageSource: "app"` — the id of an image dataset in the app's bucket |
 | `imageSource` | `"app"`: open `image` by dataset id through the presigned API. `"s3"` or absent: `image` is a URL |
 | `imageDatasetId` | The image's dataset id whenever it is a registered dataset, so the dialog can name it |
+| `shapes` | The public URL of a SpatialData store whose cell-outline shapes element is drawn with the cells. The two share no cell ids: each outline goes to the cell whose centre lies in it, so they must be in the same coordinates |
 
 A `mapping.json` beside a dataset on a public bucket (opened with
 `/viewer/from-s3`) only needs `image` with a URL.
@@ -396,10 +397,12 @@ anyone else).
 
 | Request | Does |
 | --- | --- |
-| `GET /api/datasets/{id}/overlay` | `{ smDatasetId, image, imageDatasetId }`, each `null` when unset |
+| `GET /api/datasets/{id}/overlay` | `{ smDatasetId, image, imageDatasetId, shapes }`, each `null` when unset |
 | `PATCH …/overlay` with `{ "imageDatasetId": "<id>" }` | Attaches one of your own image datasets (`400` if it is not yours or not an image) |
 | `PATCH …/overlay` with `{ "image": "<http(s) URL>" }` | Attaches an image by URL, without it being a dataset |
 | `PATCH …/overlay` with `{ "image": null }` | Removes the image |
+| `PATCH …/overlay` with `{ "shapes": "<http(s) URL>" }` | Attaches the cell outlines of a public store, or of the store in a folder (`400` when it has none) |
+| `PATCH …/overlay` with `{ "shapes": null }` | Removes the outlines |
 | `POST` / `DELETE …/overlay` | Attach / remove the molecule overlay |
 
 Deleting an image dataset removes it from every dataset of yours that drew it.

@@ -125,16 +125,19 @@ export const vertexShader = `
     attribute float size;
     attribute vec3 color;
     attribute float alpha;
+    // A second colour around the cell, rgba; alpha 0 where it has none
+    attribute vec4 border;
     uniform float uHomeDistance;
     uniform float uFadeZoom;
     varying vec3 vColor;
     varying float vAlpha;
+    varying vec4 vBorder;
 ${vertexBody
   .replace(
     "void main() {",
     // A negative alpha marks a cell outside the selected cell types
     // (visualization-utils.ts): the same alpha, faded as the view zooms out
-    "void main() {\n        vColor = color;\n        vAlpha = abs(alpha);",
+    "void main() {\n        vColor = color;\n        vAlpha = abs(alpha);\n        vBorder = border;",
   )
   .replace(
     "POINT_FADE",
@@ -155,7 +158,26 @@ export const fragmentShader = `
     // The cells' opacity as a whole, over each cell's own alpha: a slider
     // tick changes this and nothing is uploaded
     uniform float uOpacity;
-${fragmentBody.replace("POINT_ALPHA", "vAlpha * uOpacity").replace("POINT_COLOR", "vColor")}
+    varying vec4 vBorder;
+    // 1 while the cloud has a border attribute (a selection across columns)
+    uniform float uBorder;
+${fragmentBody
+  .replace(
+    "void main() {",
+    // The outer third of a cell is its border colour, where it has one
+    `vec3 cellColor() {
+        if (uBorder > 0.5 && vBorder.a > 0.5) {
+            vec2 d = abs(gl_PointCoord - vec2(0.5, 0.5));
+            float edge = uShape < 0.5 ? length(d) : max(d.x, d.y);
+            if (edge > 0.33) return vBorder.rgb;
+        }
+        return vColor;
+    }
+
+    void main() {`,
+  )
+  .replace("POINT_ALPHA", "vAlpha * uOpacity")
+  .replace("POINT_COLOR", "cellColor()")}
 `;
 
 /** A molecule cloud: one colour, size and alpha for the whole cloud. */

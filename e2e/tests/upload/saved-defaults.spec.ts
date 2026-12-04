@@ -128,5 +128,65 @@ test.describe("@upload a store's saved view", () => {
         timeout: 30_000,
       });
     });
+
+    await test.step("selected cell types and the camera pose are saved and come back", async () => {
+      const id = new URL(page.url()).pathname.split("/").pop()!;
+      const chips = page.getByTestId("celltype-chip");
+      const saveView = async () => {
+        await page
+          .getByRole("button", { name: "Save current view as default" })
+          .click();
+        await expect(
+          page.getByText("Saved as this dataset's defaults."),
+        ).toBeVisible();
+
+        return (await (await page.request.get(`/api/datasets/${id}`)).json())
+          .viewerConfig;
+      };
+
+      // One cell type of the many, and the 3D view turned off its default
+      await page.getByRole("checkbox", { name: "microglia" }).check();
+      await expect(chips).toHaveCount(1);
+      await page.keyboard.press("Escape");
+
+      const box = (await page
+        .locator(SELECTORS.scCanvas)
+        .first()
+        .boundingBox())!;
+      const x = box.x + box.width * 0.7;
+      const y = box.y + box.height * 0.6;
+
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 120, y + 60, { steps: 10 });
+      await page.mouse.up();
+
+      await camera.click();
+      const saved = await saveView();
+
+      expect(saved.selectedCelltypes).toEqual(["microglia"]);
+      // Turned: the default looks straight down, position above the target
+      expect(
+        Math.abs(saved.camera.position[0] - saved.camera.target[0]) +
+          Math.abs(saved.camera.position[1] - saved.camera.target[1]),
+      ).toBeGreaterThan(0);
+
+      await page.goto(`/spatialdata-viewer/${id}`);
+      await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+        timeout: 120_000,
+      });
+      await expect(chips).toHaveCount(1);
+      await expect(chips.first()).toContainText("microglia");
+
+      // Saved again untouched, the pose is the one it opened on
+      await camera.click();
+      const again = await saveView();
+
+      for (const key of ["position", "target", "up"] as const) {
+        again.camera[key].forEach((v: number, i: number) =>
+          expect(v).toBeCloseTo(saved.camera[key][i], 3),
+        );
+      }
+    });
   });
 });

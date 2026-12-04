@@ -3,10 +3,12 @@
 import { Button } from "@heroui/button";
 import { Input } from "@heroui/input";
 import { Spinner } from "@heroui/spinner";
+import { ScatterChart } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
 import { ImageOverlayPicker } from "@/components/image-overlay-picker";
+import { ShapesOverlayPicker } from "@/components/shapes-overlay-picker";
 import { useLocalBundleStore } from "@/lib/stores/localBundleStore";
 import { dataUrlOf, moleculeUrlFormat } from "@/lib/overlays/moleculeSource";
 
@@ -31,8 +33,9 @@ function fmtCount(n: number | null): string {
  * owns: a single-molecule dataset drawn over the cells (searchable +
  * paginated so it scales to large libraries — it fetches one page of the
  * user's own single-molecule datasets at a time) or public molecules by
- * their link, and one of their images drawn under them (see
- * ImageOverlayPicker).
+ * their link, one of their images drawn under them (see
+ * ImageOverlayPicker), and cell outlines from a public store
+ * (ShapesOverlayPicker).
  *
  * `local`: a preview not saved yet. Nothing is written; the molecules picked
  * are drawn over it to check they line up (localBundleStore `check`), the
@@ -277,7 +280,8 @@ export function OverlayManager({
   return (
     <div className="flex w-full flex-col gap-3">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+          <ScatterChart aria-hidden className="h-4 w-4 text-primary" />
           Single-molecule overlay
         </h3>
         <p className="mt-0.5 text-xs text-default-500">
@@ -427,6 +431,15 @@ export function OverlayManager({
       {!local && scDatasetId ? (
         <div className="mt-2 border-t border-default-200 pt-4">
           <ImageOverlayPicker scDatasetId={scDatasetId} />
+        </div>
+      ) : null}
+
+      {!local && scDatasetId ? (
+        <div className="mt-2 border-t border-default-200 pt-4">
+          <ShapesOverlayPicker
+            scDatasetId={scDatasetId}
+            onChange={() => onChange?.(saved)}
+          />
         </div>
       ) : null}
     </div>
