@@ -1,0 +1,242 @@
+"""scripts/raw_merfish_fields.py: a raw run saved field by field (Sam's layout) brought into the
+baseline shape from its raw output — on a run made here from a known truth: fields whose
+content is turned ("swap+flipY"), a camera turned 0.4° against the stage, every molecule
+decoded three times, low-score noise, and per-field masks."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import raw_merfish_fields as rmf  # noqa: E402
+
+W = 200            # pixels across a field
+PX = 0.5           # µm per pixel: a field is 100 µm
+STEP = 90.0        # µm between neighbouring fields: they overlap by 10 µm
+PLANES, COLOURS, Z_STEP = 8, 2, 0.5
+TURN = "swap+flipY"
+ANGLE = np.radians(0.4)
+GENES = [f"Gene{i}" for i in range(20)] + [f"blank{i:04d}" for i in range(1, 6)]
+MASK_RESC = 2
+
+
+def inverse(name: str) -> str:
+    p = np.array([[3.0, 7.0], [11.0, 2.0]])
+    return next(n for n in rmf.ORIENT if np.allclose(rmf.orient_points(rmf.orient_points(p, name, W), n, W), p))
+
+
+def xml_text(stage) -> str:
+    return f"""<?xml version="1.0" encoding="ISO-8859-1"?>
+<settings>
+  <acquisition><number_frames type="int">{PLANES * COLOURS}</number_frames>
+    <stage_position type="custom">{stage[0]:.2f},{stage[1]:.2f}</stage_position></acquisition>
+  <camera1><flip_horizontal type="boolean">True</flip_horizontal><flip_vertical type="boolean">False</flip_vertical>
+    <transpose type="boolean">False</transpose><x_pixels type="int">{W}</x_pixels><y_pixels type="int">{W}</y_pixels></camera1>
+  <focuslock><z_offsets type="string">0:-4:-{Z_STEP}:{COLOURS}</z_offsets></focuslock>
+  <mosaic><obj1 type="custom">40x,1.0,0.0,0.0</obj1><obj3 type="custom">60x,{PX},0,0</obj3></mosaic>
+</settings>
+"""
+
+
+def make_fields_run(root: Path, seed=3, stacks: bool = False) -> dict:
+    """The truth (global µm in the stage's frame, g) and the run's files: a field at stage S
+    holds what lies at local = turn⁻¹(C⁻¹(g + S) / px) within its W × W pixels."""
+    rng = np.random.default_rng(seed)
+    stage = np.array([(1000 + i * STEP, -2000 + j * STEP) for j in range(3) for i in range(3)])
+    lo, hi = (-stage).min(0) - (W - 1) * PX, (-stage).max(0) + (W - 1) * PX   # wide enough
+    c, s = np.cos(ANGLE), np.sin(ANGLE)
+    C = np.array([[c, -s], [s, c]])
+    n = 60_000
+    g = rng.uniform(lo, hi, (n, 2))
+    z = rng.uniform(0, PLANES - 1, n)
+    gene = rng.choice(len(GENES), n, p=np.r_[np.full(20, 0.99 / 20), np.full(5, 0.002)])
+    cells = rng.uniform(lo, hi, (400, 2))
+    inv = inverse(TURN)
+    image = root / "image" / "LIB" / "H1" / "H1_LIB_set1"
+    dec = root / "analysis" / "decode_LIB_run" / "decode_LIB_run_set1"
+    seg = root / "analysis" / "preprocessing" / "SegmentationCellpose4"
+    for d in (image, dec, seg):
+        d.mkdir(parents=True)
+    (root / "analysis" / "decode_LIB_run_set1").mkdir()   # a stray fragment, as Sam's runs have
+    covered = np.zeros(n, bool)
+    seen = np.zeros(len(cells), bool)     # a cell in some field's mask
+    for f, S in enumerate(stage):
+        name = f"Conv_zscan1_{f:03d}"
+        (image / f"{name}.xml").write_text(xml_text(S))
+        cam = (g + S) @ np.linalg.inv(C).T / PX                   # the camera's view, px
+        local = rmf.orient_points(cam, inv, W)
+        inside = (local >= 0).all(1) & (local <= W - 1).all(1)
+        covered |= inside
+        k = np.flatnonzero(inside)
+        reps = np.repeat(k, 3)                                     # every molecule decoded three times
+        X = np.c_[z[reps], local[reps] + rng.normal(0, 0.03 / PX, (len(reps), 2))]
+        score = rng.uniform(-0.3, -0.05, len(reps))
+        noise = rng.uniform(0, W - 1, (2000, 2))
+        X = np.r_[X, np.c_[rng.uniform(0, PLANES - 1, 2000), noise]]
+        codes = np.r_[gene[reps], rng.integers(0, len(GENES), 2000)]
+        score = np.r_[score, np.full(2000, -2.0)]
+        np.savez(dec / f"decodedNew_{name}.npz", X3d=X, icodesN=codes, gns_names=np.array(GENES),
+                 scoreA=score, dist_best=np.zeros(len(score), np.float32))
+        # masks: each cell a 2.5 µm disc through every plane, labelled from 1 in this field
+        cl = rmf.orient_points((cells + S) @ np.linalg.inv(C).T / PX, inv, W)
+        segm = np.zeros((PLANES // 2, W // MASK_RESC, W // MASK_RESC), np.uint16)
+        ii, jj = np.mgrid[0:W // MASK_RESC, 0:W // MASK_RESC] * MASK_RESC
+        lab = 0
+        for k_cell, p in enumerate(cl):
+            if (p > 6).all() and (p < W - 7).all():
+                lab += 1
+                seen[k_cell] = True
+                segm[:, np.hypot(ii - p[0], jj - p[1]) * PX <= 2.5] = lab
+        np.savez_compressed(seg / f"{name}--H1_set1--dapi_segm.npz", segm=segm,
+                            shape=np.array([PLANES, W, W]), z_downsample=2, xy_downsample=MASK_RESC)
+        if stacks:   # the raw stack: colours interleaved per plane, the last (DAPI) bright on the cells
+            import zarr
+
+            ii, jj = np.mgrid[0:W, 0:W]
+            dapi = np.full((W, W), 20, np.uint8)
+            for p in cl:
+                dapi[np.hypot(ii - p[0], jj - p[1]) * PX <= 2.5] = 120
+            a = zarr.open_array(str(image / f"{name}.zarr"), mode="w", shape=(PLANES * COLOURS, W, W),
+                                chunks=(1, W, W), dtype="u1", zarr_format=2)
+            for z_ in range(PLANES):
+                a[z_ * COLOURS] = 40
+                a[z_ * COLOURS + 1] = dapi
+    return {"g": g[covered], "z": z[covered], "gene": gene[covered], "stage": stage, "C": C,
+            "cells": int(seen.sum())}
+
+
+def test_a_field_by_field_run_is_found_with_its_choices(tmp_path):
+    make_fields_run(tmp_path / "run")
+    run = rmf.detect(tmp_path / "run")
+    assert run.library == "LIB" and [s.id for s in run.sets] == ["1"]
+    fs = run.sets[0]
+    assert fs.decode_dir.name == "decode_LIB_run_set1" and fs.decode_dir.parent.name == "decode_LIB_run"
+    assert fs.mask_dir.name == "SegmentationCellpose4"
+    assert run.questions == []          # the 0-file fragment is no choice
+    assert len(fs.fields()) == 9
+
+
+def test_raw_fields_become_the_baseline_and_a_store(tmp_path):
+    truth = make_fields_run(tmp_path / "run")
+    run = rmf.detect(tmp_path / "run")
+    rep = rmf.build(run, tmp_path / "work", cut=-0.5, workers=2, log=lambda *_: None)["sets"]["1"]
+    # the orientation, pixel size and camera, found from the overlaps alone
+    assert rep["orientation"] == TURN and rep["um_per_px"] == PX
+    assert abs(np.degrees(rep["angle_rad"]) - 0.4) < 0.1 and abs(rep["scale"] - 1) < 0.005
+    # each molecule once: repeats merged, noise below the cutoff, overlaps to the nearest field
+    # (two real molecules of a gene within 0.25 µm merge too: a few in 30,000 here)
+    assert 0 <= len(truth["g"]) - rep["molecules_kept"] < 0.001 * len(truth["g"])
+    with np.load(tmp_path / "work" / "final_spots" / "spots_final_set1.npz") as z:
+        xf, genes, pix = z["XF"], z["genes"], z["pix_size"]
+    um = xf[:, 1:3] * pix[1]
+    # where they land: the truth turned by the camera's angle (the frame keeps fields upright)
+    c, s = np.cos(-ANGLE), np.sin(-ANGLE)
+    expect = truth["g"] @ np.array([[c, -s], [s, c]]).T
+    from scipy.spatial import cKDTree
+
+    d, i = cKDTree(np.c_[truth["z"] * Z_STEP, expect - expect.min(0)]).query(
+        np.c_[xf[:, 0] * pix[0], um - um.min(0)])
+    assert np.median(d) < 0.1 and np.percentile(d, 99) < 0.3
+    assert (genes == np.array(GENES, dtype="S13")[truth["gene"][i]]).mean() > 0.999
+    # the store, through the one converter
+    import prepare
+
+    assert prepare.prepare(tmp_path / "work", tmp_path / "out", name="fields", log=lambda *_: None) == 0
+    stats = json.loads((tmp_path / "out" / "stats.json").read_text())
+    assert stats["input"] == "merfish_run" and stats["molecules"] == rep["molecules_kept"] - int(
+        sum(np.char.startswith(genes.astype(str), "blank")))
+    # every cell in a mask once: those in two fields' masks kept by the nearest centre
+    assert abs(stats["cells"] - truth["cells"]) <= 2, (stats["cells"], truth["cells"])
+
+
+def test_a_known_orientation_is_only_confirmed(tmp_path):
+    """The sets of one run share a scope: after the first, the orientation is confirmed on the
+    next set's pairs (one orientation, not eight) and only the camera is fitted again."""
+    make_fields_run(tmp_path / "run")
+    fs = rmf.detect(tmp_path / "run").sets[0]
+    xml = {f: rmf.read_xml(fs.xml_dir / f"Conv_zscan1_{f}.xml") for f in fs.fields()}
+    full = rmf.fit_frame(fs, xml, -0.5, log=lambda *_: None)
+    said = []
+    quick = rmf.fit_frame(fs, xml, -0.5, log=said.append, known=(PX, TURN))
+    assert any("(the run's, or the camera flags') lines up" in m for m in said)
+    assert (quick["orientation"], quick["um_per_px"]) == (full["orientation"], full["um_per_px"])
+    assert abs(quick["angle_rad"] - full["angle_rad"]) < 1e-9
+    # a wrong one is not taken on trust
+    said.clear()
+    again = rmf.fit_frame(fs, xml, -0.5, log=said.append, known=(PX, "id"))
+    assert again["orientation"] == TURN and any("trying them all" in m for m in said)
+
+
+def test_names_are_read_loosely():
+    """Every lab names its files its own way: the set and the field are found anywhere."""
+    assert rmf.field_key("decodedNew_Conv_zscan11_000.npz") == ("11", "000")
+    assert rmf.field_key("Conv_zscan10_000--H1_set10--dapi_segm.npz") == ("10", "000")
+    assert rmf.field_key("set3_fov012_decoded.npz") == ("3", "012")
+    assert rmf.field_key("field_7_set2.xml") == ("2", "7")
+    assert rmf.field_key("notes.txt") is None
+    assert rmf.is_decoded("Conv_zscan1_000.npz", "decode_BRBB_set1") and not rmf.is_decoded("driftNew_Conv_zscan1_000.npz", "decode")
+    assert rmf.is_mask("Conv_zscan1_000--H1_set1--dapi_segm.npz") and rmf.is_mask("fov_000_set1_masks.npz")
+    for name in ("H1", "hyb2", "round_3", "R4"):
+        assert rmf.ROUND_DIR.match(name)
+
+
+def test_the_cutoff_separates_fragments_from_cells():
+    rng = np.random.default_rng(0)
+    fragments_and_cells = np.r_[np.zeros(9_700), rng.integers(1, 50, 18_000), np.exp(rng.normal(np.log(330), 0.6, 34_000))]
+    k = rmf.knee(fragments_and_cells)
+    assert 15 <= k <= 50
+    one_population = np.exp(rng.normal(np.log(450), 0.7, 30_000))
+    assert rmf.knee(one_population) is None
+    # one broad population with a long left tail and a few empty labels (Mahsa's ABI run): its
+    # tail is small cells, not fragments — no cutoff suggested
+    tail = np.r_[np.zeros(300), np.exp(rng.normal(np.log(300), 0.6, 14_000)), np.exp(rng.normal(np.log(40), 0.6, 3_000))]
+    assert rmf.knee(tail) is None
+
+
+def test_images_come_from_the_raw_stacks_placed_exactly(tmp_path):
+    import tifffile
+
+    make_fields_run(tmp_path / "run", stacks=True)
+    run = rmf.detect(tmp_path / "run")
+    rep = rmf.build(run, tmp_path / "work", cut=-0.5, workers=2, colours=[-1], log=lambda *_: None)["sets"]["1"]
+    assert rep["images"]["stacks"] == 9
+    folder = tmp_path / "work" / "H1" / "mosaics"
+    im = tifffile.imread(folder / "H1_set1_frameall_col1.tiff")
+    placed = json.loads((folder / "placement.json").read_text())["1"]
+    assert placed["labels"] == {"col1": "DAPI"} and abs(placed["um_per_px"] - rep["um_per_px"] * rep["scale"] * 5) < 1e-6
+    # bright where the cells are: their centres (the masks' labels, as the baseline places them)
+    import raw_merfish as rm
+
+    _, fields, _ = rm.read_cells(rm.detect(tmp_path / "work"), progress=lambda *_: None)
+    xy = np.concatenate([f.xum[f.keep][:, 1:3] for f in fields])
+    v = im[np.clip((xy[:, 0] / placed["um_per_px"]).astype(int), 0, im.shape[0] - 1),
+           np.clip((xy[:, 1] / placed["um_per_px"]).astype(int), 0, im.shape[1] - 1)]
+    assert np.median(v) > 3 * np.median(im[im > 0])
+    # and the converter takes it as placed: one image, DAPI, no registration
+    import prepare
+    import zarr
+
+    assert prepare.prepare(tmp_path / "work", tmp_path / "out", name="fields", log=lambda *_: None) == 0
+    el = zarr.open_group(tmp_path / "out" / "fields.zarr" / "images" / "H1", mode="r")
+    assert [c["label"] for c in el.attrs["ome"]["omero"]["channels"]] == ["H1 DAPI"]
+    assert json.loads(el.attrs["merfisheyes_placement"])[0]["placed_as"] == "the raw stacks (exact)"
+
+
+def test_the_camera_flags_predict_the_orientation(tmp_path):
+    """Two scopes, found from their overlaps: Sam's (flip_horizontal) swap+flipY, Mahsa's
+    (flip_vertical) swap+flipX — both a plain swap once the flags are undone. The flags are the
+    first guess; the overlaps confirm it."""
+    pred = lambda h, v, t=False: rmf.predicted({"flips": {"horizontal": h, "vertical": v, "transpose": t}})
+    assert pred(True, False) == "swap+flipY" and pred(False, True) == "swap+flipX"
+    assert pred(False, False) == "swap" and pred(True, True) == "swap+rot180"
+    assert pred(False, False, True) is None          # transpose: not seen yet, every orientation tried
+    make_fields_run(tmp_path / "run")                # its xml says flip_horizontal, its fields are swap+flipY
+    said = []
+    rep = rmf.build(rmf.detect(tmp_path / "run"), tmp_path / "work", cut=-0.5, workers=2, log=said.append)["sets"]["1"]
+    assert rep["orientation"] == TURN and rep["next_best"] is None          # confirmed, not searched
+    assert any("camera flags') lines up" in m for m in said)

@@ -238,3 +238,13 @@ def test_unknown_and_na_are_answers_not_values(tmp_path):
 
     lines = validate_store.validate(tmp_path / "out" / "run.zarr").lines
     assert not [x for x in lines if x[0] == "FAIL"]
+
+
+def test_cluster_is_not_skipped_for_layout_columns(tmp_path):
+    """`section` and `field` are categorical but say where a cell is, not what it is: asked for
+    clusters, a raw run gets them (Sam PVT3_7: they were skipped, so no DEG)."""
+    make_run(tmp_path / "run", sets=("1", "2"), grid=3)
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", cluster=True, log=quiet) == 0
+    t = table(tmp_path / "out" / "run.zarr")
+    assert "leiden" in t.obs
+    assert "leiden" in json.loads((tmp_path / "out" / "stats.json").read_text())["de_stats"]

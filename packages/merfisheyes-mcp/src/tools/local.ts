@@ -8,7 +8,7 @@ import { openBrowser } from "../auth.ts";
 import { SITE } from "../config.ts";
 import { text } from "../format.ts";
 import { trackJob, waitFor } from "../local/analysis.ts";
-import { SetupNeeded, setupPipeline } from "../local/convert.ts";
+import { SetupNeeded, setupMapMyCells, setupPipeline } from "../local/convert.ts";
 import {
   askForMetadata,
   describeMetadata,
@@ -235,8 +235,14 @@ Examples: "what does my store say about itself" -> path="/data/out"; "it's adult
     {
       title: "Set up MERFISHEYES's converter (one-time download)",
       description: `The one-time setup that lets meyes_open_local convert raw data (.h5ad, Xenium, MERSCOPE, molecule tables) and runs the analysis tools (meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_save_analysis) and meyes_raw_check: downloads Python 3.12 and MERFISHEYES's pipeline packages (about 1.3 GB) into MERFISHEYES's own folder, plus uv (about 15 MB, from its official release, checksum verified) if the computer has none. Nothing is installed system-wide. Takes a minute or two.
-Call it ONLY after the person has agreed to the download (meyes_open_local says when it is needed and what it downloads). Does nothing if the setup is already done.`,
-      inputSchema: z.strictObject({}),
+Call it ONLY after the person has agreed to the download (meyes_open_local says when it is needed and what it downloads). Does nothing if the setup is already done.
+mapmycells=true sets up MapMyCells' own Python instead (Python 3.11 and the Allen Institute's cell_type_mapper, about 900 MB) — only after the person agreed to that (meyes_mapmycells says when it is needed).`,
+      inputSchema: z.strictObject({
+        mapmycells: z
+          .boolean()
+          .default(false)
+          .describe("Set up MapMyCells' environment (not the pipeline's)"),
+      }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -244,10 +250,18 @@ Call it ONLY after the person has agreed to the download (meyes_open_local says 
         openWorldHint: true,
       },
     },
-    async () => {
+    async ({ mapmycells }) => {
       try {
         const lines: string[] = [];
         const started = Date.now();
+
+        if (mapmycells) {
+          const py = await setupMapMyCells((l) => lines.push(l));
+
+          return text(
+            `MapMyCells is ready (${Math.round((Date.now() - started) / 1000)} s; Python at ${py}). Call meyes_mapmycells again.`,
+          );
+        }
         const python = await setupPipeline((l) => lines.push(l));
 
         return text(

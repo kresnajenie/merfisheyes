@@ -26,7 +26,8 @@ export type Step =
   | "save"
   | "raw_check"
   | "convert"
-  | "metadata";
+  | "metadata"
+  | "mapmycells";
 
 export interface Job {
   id: string;
@@ -311,6 +312,9 @@ async function showInView(job: Job): Promise<string[]> {
       obs.push(c.column);
     obsm.push(String(r.embedding));
   }
+  if (job.step === "mapmycells")
+    for (const c of (r.columns ?? []) as string[])
+      if (c.endsWith("_name")) obs.push(c);
   if (!obs.length && !obsm.length) return [];
   if (!local.viewOpen)
     return [
@@ -334,7 +338,7 @@ async function showInView(job: Job): Promise<string[]> {
       });
     await local.command(
       "add_column",
-      { columns, replace: true, color_by: job.step === "niche" },
+      { columns, replace: true, color_by: job.step === "niche" || job.step === "mapmycells" },
       120_000,
     );
     shown.push(...obs);

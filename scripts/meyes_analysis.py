@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import time
@@ -506,7 +507,78 @@ def save(table: Table, ws: Workspace, a: dict) -> dict:
     return {"path": str(dest), "format": fmt, "columns": names_obs, "embeddings": names_obsm}
 
 
-STEPS = {"profile": profile, "niche": niche, "recluster": recluster, "markers": markers, "save": save}
+def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
+    """MapMyCells (the Allen Institute's cell_type_mapper) on the cells, against the reference the
+    person points to — a folder with the taxonomy's precomputed stats, markers and gene table
+    (scripts/map_my_cell.py TAXONOMY_CONFIG; nothing is downloaded). It runs in its own Python
+    (MERFISHEYES_MMC_PYTHON: its packages cannot share this one). Each level's name and the
+    bootstrapping probability become label columns in the view; markers and save work on them
+    as on any label."""
+    import subprocess
+
+    import anndata as ad
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import map_my_cell
+
+    python = os.environ.get("MERFISHEYES_MMC_PYTHON")
+    if not python:
+        raise SystemExit("MapMyCells needs its own environment, which is not set up (meyes_setup_converter with mapmycells).")
+    species = a.get("species", "mouse")
+    if species not in map_my_cell.TAXONOMY_CONFIG:
+        raise SystemExit(f"No taxonomy for {species!r}: {', '.join(map_my_cell.TAXONOMY_CONFIG)}")
+    ref = Path(a["reference"]).expanduser()
+    need = {k: ref / v for k, v in map_my_cell.TAXONOMY_CONFIG[species].items()
+            if k in ("precomputed_stats", "markers", "gene_mapping")}
+    missing = [f"{k}: {p}" for k, p in need.items() if not p.exists()]
+    if missing:
+        raise SystemExit(f"The reference folder {ref} lacks what MapMyCells needs for {species} — " + "; ".join(missing)
+                         + f". It must hold {', '.join(str(v.relative_to(ref)) for v in need.values())}.")
+    mask = pick(table, ws, a.get("cells"))
+    n = int(mask.sum())
+    work = ws.dir / "mapmycells"
+    work.mkdir(parents=True, exist_ok=True)
+    query = work / "query.h5ad"
+    names = table.obs.index.to_numpy()[mask]
+    ad.AnnData(X=table.counts()[mask], obs=pd.DataFrame(index=pd.Index(names.astype(str))),
+               var=pd.DataFrame(index=pd.Index(table.genes))).write_h5ad(query)
+    say(f"{n:,} cells × {len(table.genes)} genes to MapMyCells ({species}, {a.get('method', 'hierarchical')})")
+    out = work / "out"
+    cmd = [python, "-I", str(Path(map_my_cell.__file__)), str(query), str(out), "--reference_dir", str(ref),
+           "--species", species, "--method", a.get("method", "hierarchical"),
+           "--n_processors", str(int(a.get("workers") or max(1, (os.cpu_count() or 2) // 2)))]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail, overlap = [], None
+    for line in proc.stdout:
+        line = line.rstrip()
+        tail = (tail + [line])[-12:]
+        if line.startswith("Gene overlap"):
+            overlap = line
+        if any(k in line for k in ("Gene overlap", "Total cells mapped", "mapping", "Mapping", "chunk")):
+            say(line[-200:])
+    if proc.wait() != 0 or not (out / "mapping_output.csv").exists():
+        raise SystemExit("MapMyCells failed:\n" + "\n".join(tail))
+    res = pd.read_csv(out / "mapping_output.csv", comment="#")
+    res["cell_id"] = res["cell_id"].astype(str)
+    res = res.set_index("cell_id").reindex(table.obs.index.astype(str))
+    have = set(table.obs.columns)
+    prefix = a.get("prefix") or ("mmc_" if "class_name" in have or "subclass_name" in have else "")
+    written = []
+    for col in [c for c in res.columns if c.endswith("_name")]:
+        vals = res[col].fillna("").astype(str).to_numpy(dtype=object)
+        ws.put_obs(prefix + col, vals, {"step": "mapmycells", "reference": str(ref), "species": species})
+        written.append(prefix + col)
+    for col in [c for c in res.columns if c.endswith("_bootstrapping_probability")][:2]:
+        ws.put_obs(prefix + col, res[col].to_numpy(dtype=float), {"step": "mapmycells"})
+        written.append(prefix + col)
+    top = res[[c for c in res.columns if c.endswith("_name")][0]].value_counts().head(12)
+    return {"cells": n, "columns": written, "gene_overlap": overlap,
+            "top_" + [c for c in res.columns if c.endswith("_name")][0]: {str(k): int(v) for k, v in top.items()},
+            "note": "Labels are a reference mapping, not ground truth: check them against marker genes (meyes_markers)."}
+
+
+STEPS = {"profile": profile, "niche": niche, "recluster": recluster, "markers": markers, "save": save,
+         "mapmycells": mapmycells}
 
 
 def main() -> None:

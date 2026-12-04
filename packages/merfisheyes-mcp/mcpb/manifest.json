@@ -91,6 +91,10 @@
       "description": "Re-cluster a subset with its own UMAP and Leiden labels, shown in the open view"
     },
     {
+      "name": "meyes_mapmycells",
+      "description": "Cell types with MapMyCells against a taxonomy reference on this computer that you point to (the Allen whole mouse brain, or human); labels shown in the view at once"
+    },
+    {
       "name": "meyes_markers",
       "description": "Top genes per label, and a heatmap of chosen genes"
     },

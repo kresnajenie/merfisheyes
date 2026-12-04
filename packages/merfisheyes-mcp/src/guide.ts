@@ -49,6 +49,13 @@ From "here is my run folder" to a viewed store, in this order:
 
 Long steps run as jobs: a tool answers within about a minute; if it hands back a job id, tell the person it is running and call meyes_job(id).
 
+## Cell types
+A store without cell types (a raw run, a new dataset) can get them three ways — ask which, in one message, before doing any:
+- MapMyCells (meyes_mapmycells) against a taxonomy reference ON THIS COMPUTER the person points to (the Allen whole mouse brain, or human). Ask for the folder; most labs keep their own — do not offer to download one unless they ask. The first use sets up MapMyCells' own Python (about 900 MB, on their yes: meyes_setup_converter with mapmycells=true).
+- Leiden clusters (meyes_recluster on all cells, or a conversion with clusters): numbered groups by expression, no reference; name them from their marker genes (meyes_markers).
+- Labels from their own .h5ad or CSV (meyes_open_local labels_from for a raw run; meyes_view_add_column for any table).
+Labels from a reference are a mapping, not ground truth: check them against marker genes before naming anything, and save them into a copy (meyes_save_analysis).
+
 ## Knowledge you need but do not have
 Use web search and the literature (cite them) for marker genes of a lineage, the names in a taxonomy, what a region is made of. Then check them against the data (meyes_profile genes=…, meyes_markers genes=…). Allen/ABC atlas labels (MapMyCells) look like "045 OB-STR-CTX Inh IMN": number, region, type; "IMN" = immature neurons; levels class > subclass > supertype > cluster. Markers are not drivers: say "marked by", not "driven by", unless a source shows it.
 

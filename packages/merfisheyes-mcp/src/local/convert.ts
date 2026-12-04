@@ -285,6 +285,72 @@ function managedEnv(requirements: string) {
   return { env, python, ready: existsSync(join(env, ".merfisheyes-ready")) };
 }
 
+/** MapMyCells' own environment: cell_type_mapper pins packages the pipeline has moved past
+ * (scipy<1.15 …), so it cannot share MERFISHEYES's Python. Built from
+ * requirements-mapmycells.txt (+ its overrides) beside prepare.py, only when the person
+ * asks for MapMyCells and agrees. */
+function mapmycellsEnv() {
+  const prepare = findPrepare();
+
+  if (!prepare) throw new Error(PIPELINE_MISSING);
+  const dir = dirname(prepare);
+  const req = join(dir, "requirements-mapmycells.txt");
+  const over = join(dir, "requirements-mapmycells-overrides.txt");
+  const pins = createHash("sha256")
+    .update(readFileSync(req))
+    .update(existsSync(over) ? readFileSync(over) : "")
+    .digest("hex")
+    .slice(0, 10);
+  const env = join(toolsRoot(), `mapmycells-${pins}`);
+  const python =
+    process.platform === "win32"
+      ? join(env, "Scripts", "python.exe")
+      : join(env, "bin", "python");
+
+  return { env, python, req, over, ready: existsSync(join(env, ".merfisheyes-ready")) };
+}
+
+export const MAPMYCELLS_SETUP =
+  "MapMyCells (the Allen Institute's cell_type_mapper) runs in its own Python, set up once: Python 3.11 and its packages (about 900 MB, from PyPI and the Allen Institute's GitHub), into MERFISHEYES's own folder; nothing is installed system-wide. Ask the person, then call meyes_setup_converter with mapmycells=true.";
+
+/** MapMyCells' Python, or SetupNeeded. */
+export function mapmycellsPython(): string {
+  const e = mapmycellsEnv();
+
+  if (!e.ready) throw new SetupNeeded(MAPMYCELLS_SETUP);
+
+  return e.python;
+}
+
+/** Set up MapMyCells' environment (the person agreed). */
+export async function setupMapMyCells(onLine?: (line: string) => void): Promise<string> {
+  const e = mapmycellsEnv();
+
+  if (e.ready) return e.python;
+  const uv = (await findUv()) ?? (await downloadUv(onLine));
+
+  onLine?.("Setting up MapMyCells (Python 3.11 and cell_type_mapper, about 900 MB)…");
+  rmSync(e.env, { recursive: true, force: true });
+  mkdirSync(toolsRoot(), { recursive: true });
+  const venv = await run(uv, ["venv", "--quiet", "--python", "3.11", e.env], onLine);
+
+  if (venv.code !== 0)
+    throw new Error(`Could not create MapMyCells' environment with uv:\n${venv.output.slice(-6).join("\n")}`);
+  const pip = await run(
+    uv,
+    ["pip", "install", "--quiet", "--python", e.python, "-r", e.req, ...(existsSync(e.over) ? ["--override", e.over] : [])],
+    onLine,
+  );
+
+  if (pip.code !== 0) {
+    rmSync(e.env, { recursive: true, force: true });
+    throw new Error(`Could not install MapMyCells with uv:\n${pip.output.slice(-8).join("\n")}`);
+  }
+  writeFileSync(join(e.env, ".merfisheyes-ready"), e.req);
+
+  return e.python;
+}
+
 /** What the one-time setup downloads, in words for the person. */
 export function setupDescription(requirements: string): string {
   return `MERFISHEYES needs a one-time setup of its own Python, to convert raw data (.h5ad, Xenium, MERSCOPE, molecule tables) and to run its analysis tools (meyes_profile … meyes_save_analysis, meyes_raw_check): it downloads Python 3.12 and its pipeline's packages (about 1.3 GB) into ${managedEnv(requirements).env}, plus uv (about 15 MB, the tool that installs them) if this computer has none. Nothing is installed system-wide; viewing data that is already a .zarr store needs none of it. Ask the person, then call meyes_setup_converter.`;

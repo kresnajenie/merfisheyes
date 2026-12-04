@@ -23,6 +23,7 @@ the cells: of several images the viewer draws only the finest.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
@@ -39,8 +40,12 @@ sys.path.insert(0, str(HERE))
 import raw_merfish as rm  # noqa: E402
 
 MOSAICS_DIR = "mosaics"
-MOSAIC = re.compile(r"(?:^|_)set(?P<set>[0-9]+)_frame(?P<frame>[^_]+)_col(?P<col>[0-9]+)\.tiff?$", re.I)
-UNSET = re.compile(r"(?:^|_)frame(?P<frame>[^_]+)_col(?P<col>[0-9]+)\.tiff?$", re.I)  # a one-set run
+# names differ from lab to lab: a set number, a frame tag (all, middle5 — not one plane) and a
+# colour (col0, col-1: the last) anywhere in the name
+MOSAIC = re.compile(r"set[_-]?(?P<set>[0-9]+)(?!\d).*?(?:frame(?P<frame>[a-z]*\d*)|(?P<mid>middle\d*)).*?"
+                    r"col[_-]?(?P<col>-?[0-9]+)\.tiff?$", re.I)
+UNSET = re.compile(r"(?:frame(?P<frame>[a-z]*\d*)|(?P<mid>middle\d*)).*?col[_-]?(?P<col>-?[0-9]+)\.tiff?$", re.I)
+PLACEMENT = "placement.json"   # beside mosaics already in their set's frame (raw_merfish_fields.py)
 RESC_GUESS = 5        # the notebook takes every 5th pixel
 SEARCH_UM = 10.0      # the global search's grid
 SCALES = np.linspace(0.97, 1.05, 9)
@@ -63,34 +68,52 @@ class Mosaic:
     folder: Path
     channels: list[str]
     files: dict[str, dict[str, Path]] = field(default_factory=dict)
+    placement: dict = field(default_factory=dict)   # set → {um_per_px, labels}: already placed
 
     @property
     def gb(self) -> float:
         return sum(p.stat().st_size for d in self.files.values() for p in d.values()) / 1e9
 
 
+def _many_planes(m) -> bool:
+    """A mosaic of many planes (frameall, middle5), not a single plane (frame20)."""
+    tag = (m["frame"] or m["mid"] or "").lower()
+    return tag == "all" or tag.startswith("middle") or tag == ""
+
+
 def find_mosaics(run: rm.Run) -> list[Mosaic]:
-    """`mosaics/` folders in the run or one level down — looked up by name, never listed
-    around (a run folder holds tens of thousands of fit files)."""
+    """Folders of mosaics: any folder whose name says mosaic, in the run up to three levels
+    down — folders are walked, a folder of thousands of files is not (a run holds tens of
+    thousands of fit files)."""
     ids = {s.id for s in run.sets}
-    where = [run.root / MOSAICS_DIR] + [d / MOSAICS_DIR for d in sorted(run.root.iterdir())
-                                         if d.is_dir() and not d.name.startswith(".")]
-    out = []
-    for folder in where:
-        if not folder.is_dir():
+    folders, stack = [], [(run.root, 0)]
+    while stack:
+        d, depth = stack.pop()
+        try:
+            subs = [e for e in os.scandir(d) if e.is_dir() and not e.name.startswith(".")]
+        except OSError:
             continue
+        for e in subs:
+            if "mosaic" in e.name.lower():
+                folders.append(Path(e.path))
+            elif depth < 3 and len(subs) < 2000:
+                stack.append((Path(e.path), depth + 1))
+    out = []
+    for folder in sorted(folders):
         files: dict[str, dict[str, Path]] = {}
         for p in sorted(folder.iterdir()):
             m = MOSAIC.search(p.name)
-            sid = m and m["set"]
+            sid = m and str(int(m["set"]))
             if not m and len(ids) == 1 and (m := UNSET.search(p.name)):
                 sid = next(iter(ids))
-            if m and m["frame"].lower() == "all" and sid in ids:
+            if m and _many_planes(m) and sid in ids:
                 files.setdefault(sid, {})[f"col{m['col']}"] = p
         if files:
             channels = sorted({c for d in files.values() for c in d}, key=lambda c: int(c[3:]))
-            name = folder.parent.name if folder.parent != run.root else MOSAICS_DIR
-            out.append(Mosaic(name, folder, channels, files))
+            name = folder.parent.name if folder.name.lower() == MOSAICS_DIR else folder.name
+            placed = folder / PLACEMENT
+            out.append(Mosaic(name, folder, channels, files,
+                              json.loads(placed.read_text()) if placed.exists() else {}))
     return out
 
 
@@ -357,7 +380,11 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
     y1 = max(sh["dy"] - b[1] for b, sh in boxes)
     step = round(float(sets[0].xy_um * RESC_GUESS), 4)  # the mosaics' own resolution, about
     grid = {"x0": x0, "y0": y0, "step": step, "nx": int(np.ceil((x1 - x0) / step)), "ny": int(np.ceil((y1 - y0) / step))}
-    channels = [f"{m.name} {c}" for m in mosaics for c in m.channels]
+    def label(m, c):
+        named = next((p["labels"][c] for p in m.placement.values() if c in p.get("labels", {})), None)
+        return f"{m.name} {named or c}"
+
+    channels = [label(m, c) for m in mosaics for c in m.channels]
     name = mosaics[0].name if len(mosaics) == 1 else MOSAICS_DIR
     log(f"images/{name}: {len(mosaics)} folder(s) of mosaics ({', '.join(m.name for m in mosaics)};"
         f" {sum(m.gb for m in mosaics):.1f} GB), {len(channels)} channels → {grid['nx']:,} × {grid['ny']:,} px"
@@ -376,7 +403,11 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
     for m in mosaics:
         for s in sets:
             if s.id in m.files and s.id in cells:
+                given = m.placement.get(s.id)
                 tasks.append({"set": s, "folder": m.name, "first": first,
+                              **({"mapping": {"folder": "the raw stacks (exact)", "flip": [0, 0], "own": True,
+                                              "a": [[1 / given["um_per_px"], 0, -0.5], [0, 1 / given["um_per_px"], -0.5]],
+                                              "corr": np.zeros((len(s.fovs), 2)).tolist()}} if given else {}),
                               "files": {c: m.files[s.id][c] for c in m.channels if c in m.files[s.id]},
                               "all_channels": m.channels, **cells[s.id], "grid": grid, "shift": shifts[s.id]})
         first += len(m.channels)

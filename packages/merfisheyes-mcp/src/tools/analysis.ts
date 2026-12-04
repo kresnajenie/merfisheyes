@@ -16,7 +16,7 @@ import {
   waitFor,
   workspaceFor,
 } from "../local/analysis.ts";
-import { SetupNeeded } from "../local/convert.ts";
+import { mapmycellsPython, SetupNeeded } from "../local/convert.ts";
 import { local } from "../local/serve.ts";
 import { FIELD_NAMES, FIELDS } from "../local/metadata.ts";
 import { openedResult } from "./local.ts";
@@ -262,6 +262,44 @@ Name clusters from that evidence (and the literature), mark uncertain names with
       annotations: ACT,
     },
     async ({ path: p, ...a }) => runStep("recluster", a, p),
+  );
+
+  server.registerTool(
+    "meyes_mapmycells",
+    {
+      title: "Cell types with MapMyCells, against a reference the person points to",
+      description: `Cell types for the open dataset's cells with MapMyCells (the Allen Institute's cell_type_mapper), against a taxonomy reference ON THIS COMPUTER that the person points to: a folder with, for mouse (the Allen whole mouse brain taxonomy), mouse/precomputed_stats_ABC_revision_230821.h5, mouse/mouse_markers_230821.json and mouse/gene.csv; for human, human/precomputed_stats.siletti.training.h5, human/query_markers.n10.20240221800.json and human/gene.csv. Writes the levels' names (class_name, subclass_name, supertype_name, cluster_name; mmc_… if the store already has them) and their bootstrapping probabilities as label columns, shown in the view at once; meyes_markers checks them, meyes_save_analysis keeps them.
+Before calling, ask the person (one message): which reference folder (MapMyCells needs one; do not offer to download it unless they ask — most labs keep their own), the species, all cells or a subset (cells=…), and the method: hierarchical (default, Allen's bootstrapped markers) or correlation (faster, coarser). The first use needs MapMyCells' own environment (about 900 MB, set up once): this tool then says so — ask, and only on their yes call meyes_setup_converter with mapmycells=true. Mapping runs as a job (about 30 s per 3,000 cells plus loading the reference; meyes_job). Say the labels are a reference mapping: check them against marker genes before naming anything.`,
+      inputSchema: z.strictObject({
+        path,
+        reference: z
+          .string()
+          .min(1)
+          .max(4096)
+          .describe("The reference folder the person points to (holding mouse/ or human/)"),
+        species: z.enum(["mouse", "human"]).default("mouse"),
+        method: z.enum(["hierarchical", "correlation"]).default("hierarchical"),
+        cells: cellsSpec.optional().describe("Only these cells (default: all)"),
+      }),
+      annotations: ACT,
+    },
+    async ({ path: p, reference, ...a }) => {
+      try {
+        process.env.MERFISHEYES_MMC_PYTHON = mapmycellsPython();
+      } catch (e) {
+        if (e instanceof SetupNeeded)
+          return text(
+            [
+              `Not run: ${e.message}`,
+              "",
+              "Ask the person whether that setup is OK. Only if they agree, call meyes_setup_converter with mapmycells=true, then try again.",
+            ].join("\n"),
+          );
+        throw e;
+      }
+
+      return runStep("mapmycells", { reference: resolve(reference.replace(/^~(?=$|\/)/, homedir())), ...a }, p);
+    },
   );
 
   server.registerTool(

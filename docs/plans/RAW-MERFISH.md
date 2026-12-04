@@ -22,6 +22,13 @@ in the same commit.
 > MouseA54 Sample3. §4 is
 > answered: Jess's processed runs are the baseline — the shape a run must
 > have before conversion.
+>
+> **2026-12-03:** step 4b built — field-by-field runs (Sam's PVT3_7 sets 1–2,
+> Mahsa's ABI set 1) stitched from the camera flags and the overlaps, and
+> converted through the same `prepare_merfish_run.py`; cell cutoff, Leiden
+> clusters and MapMyCells (`meyes_mapmycells`) added. Not yet wired into
+> `meyes_raw_check` / `prepare.py`'s recognition; Sam's other 22 sets wait on
+> the user.
 
 ## 1. Facts
 
@@ -401,6 +408,57 @@ user's run of the rebuilt extension.
   `prepare.py`'s metadata step only warned and wrote nothing in the
   extension; `bundle-python.mjs` now copies `build_metadata.py` and
   `matrix_hash.py`, and a test keeps it so.
+
+**4b. Field-by-field runs → the baseline — `scripts/raw_merfish_fields.py`
+(built 2026-12-03).** For runs that were never stitched: storm-control/HAL
+image folders (`H<round>/H<round>_<lib>_set<K>/Conv_zscan<K>_<NNN>.{xml,zarr}`,
+or Mahsa's `H1_MER_set1/` with `<field>/data` stacks), one decoded file per
+field (`decodedNew_*.npz`: `X3d`, `icodesN`, `gns_names`, `scoreA`) and,
+when present, Cellpose masks (`*dapi_segm.npz`, 3× downsampled). The adapter
+writes the baseline (`final_spots/`, `final_mats/`, `Segmentation2d/`,
+`mosaics/` + `placement.json`) into a work folder; `prepare_merfish_run.py`
+does the rest. The run is only read; pickles are never opened.
+- *Placement.* Each field's xml gives the stage position and the camera's
+  `flip_horizontal` / `flip_vertical` / `transpose` (the user, 2026-12-01:
+  baseline all False). The flags predict the field orientation (none →
+  swap; flipH → swap+flipY; flipV → swap+flipX; both → swap+rot180;
+  transpose → searched); the prediction is **confirmed** on ~16 neighbour
+  pairs from the displacement histogram of same-gene molecules in the
+  overlaps (sharpness = peak / tallest bin > 2 µm away, ≥ 3), and all eight
+  orientations are searched if it does not line up. The overlaps also fit
+  the camera angle and pixel size (shift = (C⁻¹ − I)·Δstage): Sam −0.525°,
+  0.10723 µm/px; Mahsa −0.039°, 0.10741 µm/px — the xml's objective entry
+  is stale. Rotation of the whole section is skipped (the user).
+- *Molecules.* A score cutoff the person chooses (−0.5 in the tests); the
+  decoder's repeats of one molecule (same gene within 0.25 µm in 3-D) merged,
+  best score kept — 6–6.7× fewer rows.
+- *Finished parts are used* (the user, 2026-12-01): masks, a decode folder,
+  mosaics found in the run are taken as they are; anything ambiguous is a
+  question. Names are matched fuzzily (`zscan`, `set…fov`, `fov…set`) and
+  files are checked by the members they hold — Mahsa's `decoded_BsV2` holds
+  barcode fits, not molecules, and is passed over.
+- *Cells.* Counts come from decoded molecules and the masks (in, or within
+  2.5 µm of, a mask voxel), built by the pipeline — not taken from anyone's
+  tables. A cell cutoff is offered before converting (`--min-molecules`):
+  a two-Gaussian mixture on log10(n+1), suggested only when a fragment mode
+  (≤ 10 molecules) separates — Sam 27 (40 % of cells, 1.4 % of molecules),
+  Mahsa none.
+- *Images.* DAPI (the last colour) from the raw stacks: middle 5 planes,
+  5× down, oriented and placed with the fields — no registration.
+- *Cell types.* Leiden clusters with DE (`--cluster`) by default; MapMyCells
+  only when asked, against a reference folder the person points to — no
+  download offered (the user, 2026-12-02). `meyes_mapmycells` runs it in its
+  own uv environment (`requirements-mapmycells*.txt`, ~900 MB, set up on a
+  yes: it pins scipy < 1.15).
+- *Measured.* Sam PVT3_7 sets 1–2: 620,026 cells (371,109 ≥ 27), 125.8 M
+  molecules, 26 clusters; against Sam's own h5ad 99.9 % of cells matched,
+  1.7 µm median offset, counts r = 0.985. Mahsa ABI set 1: 226,940 cells,
+  74.4 M molecules; against her stitch 99.4 % matched, one similarity
+  (scale 1.0000, −90°, no mirror), 0.85 µm median.
+- *Open.* Recognised by `prepare.py` and asked through `meyes_raw_check`
+  (score histogram, decode folder, masks, library, cell cutoff, cell
+  typing); the blank fraction reported before the cutoff (Mahsa's decoder
+  scores blanks low: 1.9 % of candidates, ~0 % pass −0.5).
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

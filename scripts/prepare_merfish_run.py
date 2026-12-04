@@ -100,7 +100,8 @@ def layout(sets: list[rm.SpotSet], padding: float = PADDING_UM) -> dict[str, dic
 
 # ── cells ────────────────────────────────────────────────────────────────
 
-def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: Path | None, log):
+def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: Path | None, log,
+                min_molecules: int = 0):
     """The cells as an AnnData: every field's cells after the overlap rule."""
     import anndata as ad
     import pandas as pd
@@ -159,9 +160,42 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     log(f"cells: {adata.n_obs:,} after the overlap rule (of {sum(len(f.cells) for f in fields):,} in the mats),"
         f" {int((~blank).sum())} genes + {int(blank.sum())} blanks counted as n_blank"
         + (f", gfp_count from {run.gfp_fields} fields" if any_gfp else ""))
+    if min_molecules > 0:
+        # a mask label with (almost) nothing in it is a fragment, not a cell: the person's cutoff
+        small = adata.obs["n_molecules"].to_numpy() < min_molecules
+        log(f"cells: {int(small.sum()):,} with fewer than {min_molecules} molecules left out"
+            f" ({small.mean():.1%} of cells, {adata.obs['n_molecules'][small].sum() / max(adata.obs['n_molecules'].sum(), 1):.2%}"
+            f" of the molecules in cells)")
+        adata = adata[~small].copy()
+        adata.uns["merfisheyes_source"] = json.dumps({**json.loads(adata.uns["merfisheyes_source"]),
+                                                      "min_molecules": int(min_molecules),
+                                                      "cells_left_out": int(small.sum())})
     if labels_from:
         add_labels(adata, labels_from, log)
     return adata
+
+
+def map_my_cells(store: Path, reference: Path, folder: Path, workers: int, log) -> Path:
+    """MapMyCells on the store's table, against the reference the person points to (a folder
+    of the Allen taxonomy's precomputed stats and markers, as scripts/map_my_cell.py reads):
+    returns the labels CSV, joined like any other. Nothing is downloaded."""
+    import subprocess
+
+    import anndata as ad
+
+    work = folder / ".mapmycells"
+    work.mkdir(exist_ok=True)
+    query = work / "cells.h5ad"
+    table = ad.read_zarr(store / "tables" / "table")
+    ad.AnnData(X=table.X, obs=table.obs[[]], var=table.var[[]]).write_h5ad(query)
+    log(f"cell types: MapMyCells on {table.n_obs:,} cells against {reference} …")
+    r = subprocess.run([sys.executable, str(Path(__file__).with_name("map_my_cell.py")), str(query), str(work),
+                        "--reference_dir", str(reference), "--n_processors", str(max(1, workers))],
+                       capture_output=True, text=True)
+    out = work / "mapping_output.csv"
+    if r.returncode != 0 or not out.exists():
+        raise SystemExit(f"MapMyCells failed ({r.returncode}): {(r.stderr or r.stdout)[-600:]}")
+    return out
 
 
 def add_labels(adata, h5ad: Path, log) -> None:
@@ -416,7 +450,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         sets: list[str] | None = None, labels_from: Path | None = None,
                         keep_z: bool = False, workers: int = 4, cluster: bool = False,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
-                        mosaics: list[str] | None = None, log=print):
+                        mosaics: list[str] | None = None, min_molecules: int = 0,
+                        mapmycells: Path | None = None, log=print):
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -450,7 +485,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
     if not table_done:
         if store.exists():
             shutil.rmtree(store)
-        adata = build_table(run, chosen, shifts, labels_from, log)
+        adata = build_table(run, chosen, shifts, labels_from, log, min_molecules=min_molecules)
         if adata is None:
             raise SystemExit(f"{run.root.name}: no cell mats for these sets — molecules alone are"
                              " not converted yet")
@@ -479,6 +514,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
 
         if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
             zarr.consolidate_metadata(str(store))
+    if mapmycells:
+        label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), folder, workers, log)]
     return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
 
 
@@ -494,12 +531,16 @@ def main(argv=None) -> int:
     ap.add_argument("--resume", action="store_true", help="keep what an interrupted run wrote")
     ap.add_argument("--no-outlines", action="store_true", help="leave the cells' outlines (Segmentation2d) out")
     ap.add_argument("--no-images", action="store_true", help="leave the run's mosaics out")
+    ap.add_argument("--min-molecules", type=int, default=0, help="leave out cells with fewer molecules (ask the person)")
+    ap.add_argument("--mapmycells", type=Path, help="type the cells with MapMyCells against this reference folder")
+    ap.add_argument("--cluster", action="store_true", help="Leiden clusters (and their DE stats) in the table")
     ap.add_argument("--mosaics", help="only these folders of mosaics, e.g. H0_final,Cre_mk (default: all)")
     a = ap.parse_args(argv)
     r = prepare_merfish_run(a.run, a.folder, name=a.name, sets=a.sets.split(",") if a.sets else None,
                             labels_from=a.labels_from, keep_z=a.keep_z, workers=a.workers, resume=a.resume,
                             outlines=not a.no_outlines, images=not a.no_images,
-                            mosaics=a.mosaics.split(",") if a.mosaics else None)
+                            mosaics=a.mosaics.split(",") if a.mosaics else None, min_molecules=a.min_molecules,
+                            mapmycells=a.mapmycells, cluster=a.cluster)
     return 1 if r.failed else 0
 
 

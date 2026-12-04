@@ -716,11 +716,17 @@ def merge_labels(table, csv: Path, log) -> None:
     group.attrs["column-order"] = order
 
 
+# columns that say where a cell is, not what it is: a run's sections and fields are categorical
+# but are no cell types (Sam PVT3_7: --cluster was skipped because of `section`)
+LAYOUT_COLUMNS = ("section", "_sample_id", "field", "fov")
+
+
 def has_categorical_column(table) -> bool:
     """A column the viewer would offer as cell types: categorical, with more
     than one category, and not the join keys (`region`, the instance key)."""
     obs = table["obs"]
-    skip = {obs.attrs.get("_index", "_index"), table.attrs.get("region_key"), table.attrs.get("instance_key")}
+    skip = {obs.attrs.get("_index", "_index"), table.attrs.get("region_key"), table.attrs.get("instance_key"),
+            *LAYOUT_COLUMNS}
     for k in obs:
         if k in skip or not hasattr(obs[k], "attrs") or obs[k].attrs.get("encoding-type") != "categorical":
             continue

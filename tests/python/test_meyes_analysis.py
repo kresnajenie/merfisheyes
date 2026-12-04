@@ -119,3 +119,52 @@ def test_the_command_line(env, tmp_path):
     run = subprocess.run([sys.executable, str(SCRIPTS / "meyes_analysis.py"), "niche", "--store", str(store),
                           "--work", str(tmp_path / "w"), "--args", str(args), "--out", str(out)], capture_output=True, text=True)
     assert run.returncode != 0 and 'ERROR: No column "nope"' in run.stdout
+
+
+def test_mapmycells_labels_the_cells(env, tmp_path, monkeypatch):
+    """MapMyCells runs in its own Python (MERFISHEYES_MMC_PYTHON) against the reference the
+    person points to; a stand-in for that Python writes the mapping as cell_type_mapper does,
+    and the levels' names become label columns on the right cells."""
+    store, table, ws = env
+    ref = tmp_path / "ref"
+    (ref / "mouse").mkdir(parents=True)
+    for f in ("precomputed_stats_ABC_revision_230821.h5", "mouse_markers_230821.json", "gene.csv"):
+        (ref / "mouse" / f).write_text("x")
+    fake = tmp_path / "mmc_python"
+    fake.write_text(f"""#!{sys.executable}
+import sys, anndata as ad, pandas as pd
+from pathlib import Path
+args = sys.argv[1:]
+args = args[1:] if args[0] == "-I" else args
+query, out = Path(args[1]), Path(args[2])
+names = ad.read_h5ad(query).obs_names
+out.mkdir(parents=True, exist_ok=True)
+pd.DataFrame({{"cell_id": names, "class_name": ["31 OPC-Oligo" if i % 2 else "30 Astro-Epen" for i in range(len(names))],
+               "class_bootstrapping_probability": 0.9, "subclass_name": "327 Oligo NN",
+               "subclass_bootstrapping_probability": 0.8}}).to_csv(out / "mapping_output.csv", index=False)
+print("Gene overlap: 3/3 (100.0%)")
+""")
+    fake.chmod(0o755)
+    monkeypatch.setenv("MERFISHEYES_MMC_PYTHON", str(fake))
+    r = m.mapmycells(table, ws, {"reference": str(ref), "species": "mouse"})
+    assert {"class_name", "subclass_name", "class_bootstrapping_probability"} <= set(r["columns"])
+    labels = ws.obs("class_name") if "class_name" in r["columns"] else ws.obs("mmc_class_name")
+    assert set(labels) == {"31 OPC-Oligo", "30 Astro-Epen"} and r["gene_overlap"].startswith("Gene overlap")
+    # a reference folder without the taxonomy's files: said, not crashed
+    (ref / "mouse" / "gene.csv").unlink()
+    with pytest.raises(SystemExit, match="lacks what MapMyCells needs"):
+        m.mapmycells(table, ws, {"reference": str(ref), "species": "mouse"})
+
+
+def test_mapmycells_reference_needs_only_its_species(tmp_path):
+    """A lab that keeps only the mouse taxonomy can map mouse cells: the reference check
+    looks for the asked species' files, not every species'."""
+    import map_my_cell
+
+    for f in map_my_cell.TAXONOMY_CONFIG["mouse"].values():
+        if "/" in str(f):
+            (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / f).write_text("")
+    assert map_my_cell.resolve_reference_dir(str(tmp_path), "mouse") == tmp_path
+    with pytest.raises(FileNotFoundError):
+        map_my_cell.resolve_reference_dir(str(tmp_path), "human")

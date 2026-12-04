@@ -16,11 +16,11 @@ export const SCRIPTS = [
   "combine_slices_v3.py", "de_stats.py", "image_to_ome_zarr.py", "legacy_to_points.py",
   "map_my_cell.py", "meyes_analysis.py", "meyes_common.py", "points_zarr.py", "prepare.py", "prepare_folder.py",
   "prepare_merscope.py", "prepare_visium.py", "prepare_xenium.py", "process_single_molecule.py",
-  "prepare_merfish_run.py", "raw_merfish.py", "raw_merfish_images.py",
+  "prepare_merfish_run.py", "raw_merfish.py", "raw_merfish_images.py", "raw_merfish_fields.py",
   "metadata/build_metadata.py", "metadata/matrix_hash.py",
   "process_spatial_data.py", "slices_to_points.py", "spatialdata_cluster.py",
   "spatialdata_points_to_sm.py", "transcripts_to_points.py", "validate_store.py",
-  "requirements.txt",
+  "requirements.txt", "requirements-mapmycells.txt", "requirements-mapmycells-overrides.txt",
 ];
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -229,6 +229,8 @@ def prepare(
     sets: list[str] | None = None,
     labels_from: Path | None = None,
     mosaics: list[str] | None = None,
+    min_molecules: int = 0,
+    mapmycells: Path | None = None,
     resume: bool = False,
     log=print,
 ) -> int:
@@ -274,7 +276,7 @@ def prepare(
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
                 workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
-                mosaics=mosaics, log=log,
+                mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, log=log,
             )
         elif kind == "transcripts":
             write_transcripts(source, out, name, molecule_columns, log, keep_z=keep_z)
@@ -367,6 +369,9 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--sets", help="a raw MERFISH run: only these sets, e.g. 1,2,9")
     ap.add_argument("--mosaics", help="a raw MERFISH run: only these folders of mosaics (e.g. H0_final,Cre_mk)")
+    ap.add_argument("--min-molecules", type=int, default=0,
+                    help="a raw MERFISH run: leave out cells with fewer molecules (the check shows where the knee is)")
+    ap.add_argument("--mapmycells", type=Path, help="a raw MERFISH run: type the cells with MapMyCells against this reference folder")
     ap.add_argument("--labels-from", type=Path,
                     help="a raw MERFISH run: an .h5ad of the same run whose labels and embeddings join by cell name")
     ap.add_argument("--resume", action="store_true",
@@ -395,6 +400,8 @@ def main(argv=None) -> int:
         metadata=metadata,
         sets=args.sets.split(",") if args.sets else None,
         mosaics=args.mosaics.split(",") if args.mosaics else None,
+        min_molecules=args.min_molecules,
+        mapmycells=args.mapmycells,
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         resume=args.resume,
     )
