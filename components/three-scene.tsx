@@ -363,6 +363,10 @@ export function ThreeScene({
   const unselectedShapesAlphaRef = useRef(unselectedShapesAlpha);
 
   unselectedShapesAlphaRef.current = unselectedShapesAlpha;
+  // The slider changes nothing the scene draws by itself: ask for a frame
+  useEffect(() => {
+    invalidateRef.current();
+  }, [unselectedShapesAlpha]);
 
   savedCameraRef.current = savedCamera;
   const previousGeneRef = useRef<string | null>(null);
