@@ -34,6 +34,7 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -47,6 +48,8 @@ export function AdvancedVizPanel({
     whiteBackground,
     setWhiteBackground,
     setHideZeroExpression,
+    selectAcrossColumns,
+    setSelectAcrossColumns,
   } = usePanelVisualizationStore();
 
   // Handle click outside to close panel
@@ -71,6 +74,7 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -87,6 +91,7 @@ export function AdvancedVizPanel({
       greyedOutSizeMultiplier,
       greyedOutAlpha,
       unselectedFadeZoom,
+      unselectedShapesAlpha,
       expressionAlphaMin,
       expressionAlphaMax,
       pointSizeMultiplierMin,
@@ -100,6 +105,7 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -233,6 +239,26 @@ export function AdvancedVizPanel({
             R.unselectedFadeZoom.max,
             R.unselectedFadeZoom.step,
           )}
+          {/* The cells' outlines (a shapes layer): 0 hides those of the
+              cells outside the selection */}
+          {sliderRow(
+            "Unselected shapes alpha",
+            "unselectedShapesAlpha",
+            local.unselectedShapesAlpha,
+            R.unselectedShapesAlpha.min,
+            R.unselectedShapesAlpha.max,
+            R.unselectedShapesAlpha.step,
+          )}
+          {/* Off, opening another column starts a new selection */}
+          <Switch
+            className="mt-2"
+            data-testid="select-across-columns"
+            isSelected={selectAcrossColumns}
+            size="sm"
+            onValueChange={setSelectAcrossColumns}
+          >
+            <span className="text-xs">Keep selection across columns</span>
+          </Switch>
         </div>
 
         {/* Gene Expression Mode */}
@@ -323,6 +349,7 @@ export function AdvancedVizPanel({
               "unselectedFadeZoom",
               VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
             );
+            setAdvancedViz("unselectedShapesAlpha", 1);
             setAdvancedViz(
               "expressionAlphaMin",
               VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
