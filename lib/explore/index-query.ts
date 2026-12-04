@@ -12,8 +12,9 @@
  *   disease=Alzheimer disease
  *   sex=male | female
  *   age_min_days=56&age_max_days=365
- *   gene=Gad2          the dataset measures Gad2
- *   gene=Gad2:5        Gad2 detected in at least 5 % of its cells
+ *   with_gene=Gad2     the dataset measures Gad2 (not `gene`: the page
+ *                      keeps today's typed gene text there)
+ *   with_gene=Gad2:5   Gad2 detected in at least 5 % of its cells
  *   metadata_from=store | sddb | explore
  *
  * Values are spelled as the index spells them (the facets endpoint lists
@@ -105,7 +106,7 @@ export function parseSidebar(params: URLSearchParams): SidebarFilters {
 
   if (lo !== undefined) f.ageMinDays = lo;
   if (hi !== undefined) f.ageMaxDays = hi;
-  const genes = (list(params, "gene") ?? [])
+  const genes = (list(params, "with_gene") ?? [])
     .map(parseGene)
     .filter((g): g is GeneCondition => g !== null);
 
@@ -126,7 +127,7 @@ export function sidebarParams(f: SidebarFilters): URLSearchParams {
   if (f.sex) p.set("sex", f.sex);
   if (f.ageMinDays !== undefined) p.set("age_min_days", String(f.ageMinDays));
   if (f.ageMaxDays !== undefined) p.set("age_max_days", String(f.ageMaxDays));
-  for (const g of f.genes ?? []) p.append("gene", formatGene(g));
+  for (const g of f.genes ?? []) p.append("with_gene", formatGene(g));
 
   return p;
 }

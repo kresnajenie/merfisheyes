@@ -25,7 +25,7 @@ describe("sidebar parameters", () => {
     const f = parseSidebar(
       new URLSearchParams(
         "organism=mouse&organism=human&within_tissue=brain&disease=cerebral%20arteriopathy%2C%20type%201" +
-          "&sex=Male&age_min_days=56&age_max_days=&gene=Gad2&gene=Rab3b:5&metadata_from=store",
+          "&sex=Male&age_min_days=56&age_max_days=&with_gene=Gad2&with_gene=Rab3b:5&metadata_from=store",
       ),
     );
 
@@ -52,7 +52,7 @@ describe("sidebar parameters", () => {
 
   it("drops what it cannot read", () => {
     const f = parseSidebar(
-      new URLSearchParams("sex=other&age_min_days=-3&gene=Gad1:150&gene=:5&organism="),
+      new URLSearchParams("sex=other&age_min_days=-3&with_gene=Gad1:150&with_gene=:5&organism="),
     );
 
     expect(f).toEqual({});
@@ -61,7 +61,7 @@ describe("sidebar parameters", () => {
 
   it("writes what it reads", () => {
     const q =
-      "organism=mouse&organism=human&within_tissue=brain&technology=vizgen_merscope&sex=female&age_min_days=56&gene=Gad2&gene=Rab3b%3A12.5";
+      "organism=mouse&organism=human&within_tissue=brain&technology=vizgen_merscope&sex=female&age_min_days=56&with_gene=Gad2&with_gene=Rab3b%3A12.5";
 
     expect(sidebarParams(parseSidebar(new URLSearchParams(q))).toString()).toBe(q);
   });
@@ -155,9 +155,14 @@ describe("sidebar counts", () => {
   });
 
   it("puts a row with no tissue aside and one with only a technology under other tissues", () => {
-    const t = tissueTree([ROWS.f, { tissue: "blood" }]);
+    const t = tissueTree([
+      ROWS.f,
+      { tissue: "blood" },
+      { tissue: "unknown", tissue_organ: "unknown", tissue_system: "unknown" },
+    ]);
 
-    expect(t.unrecorded).toBe(1);
+    // "unknown" everywhere is not recorded, not a system called "unknown"
+    expect(t.unrecorded).toBe(2);
     expect(t.tree).toEqual([
       { name: "other tissues", count: 1, children: [{ name: "blood", count: 1, children: [] }] },
     ]);

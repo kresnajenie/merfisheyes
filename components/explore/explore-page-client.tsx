@@ -13,6 +13,14 @@ import { useSession } from "next-auth/react";
 import { FeaturedDatasets } from "./featured-datasets";
 import { ExploreSearchBar } from "./explore-search-bar";
 import { ExploreDatasetGrid } from "./explore-dataset-grid";
+import { IndexSidebar } from "./index-sidebar";
+
+import {
+  type SidebarFilters,
+  hasSidebar,
+  parseSidebar,
+  sidebarParams,
+} from "@/lib/explore/index-query";
 
 // One page of the explore grid. Exported so other entry points that seed
 // ExplorePageClient (e.g. the in-viewer explore modal) fetch exactly one
@@ -109,6 +117,14 @@ export function ExplorePageClient({
   );
   const initialPage = Number(sp.get("page")) || 1;
   const [page, setPage] = useState(initialPage);
+  // The index sidebar's filters (lib/explore/index-query.ts), in the URL by
+  // their own names; shown only on the page, not in the in-viewer modal.
+  const [sidebar, setSidebar] = useState<SidebarFilters>(() =>
+    parseSidebar(sp),
+  );
+  const [sidebarOn, setSidebarOn] = useState(false);
+  // What the index's filters left out ("1,328 datasets record no age …")
+  const [notes, setNotes] = useState<string[]>([]);
 
   // Whether the very first render is the clean default view. The SSR seed is
   // always page 1 of "All", so when the URL asks for a different page/category/
@@ -123,7 +139,8 @@ export function ExplorePageClient({
       sp.get("tissue") ||
       sp.get("platform") ||
       sp.get("gene") ||
-      sp.get("geneExact")
+      sp.get("geneExact") ||
+      hasSidebar(parseSidebar(sp))
     );
 
   const [items, setItems] = useState(initialIsDefault ? initialItems : []);
@@ -146,7 +163,8 @@ export function ExplorePageClient({
       tissue ||
       platform ||
       debouncedGeneSearch ||
-      geneChips.length > 0,
+      geneChips.length > 0 ||
+      hasSidebar(sidebar),
   );
 
   // The clean default view (All, no filters, first page) is served straight
@@ -172,6 +190,7 @@ export function ExplorePageClient({
     if (platform) params.set("platform", platform);
     if (debouncedGeneSearch) params.set("gene", debouncedGeneSearch);
     if (geneChips.length > 0) params.set("geneExact", geneChips.join(","));
+    for (const [k, v] of sidebarParams(sidebar)) params.append(k, v);
     if (page > 1) params.set("page", String(page));
 
     const qs = params.toString();
@@ -185,6 +204,7 @@ export function ExplorePageClient({
     platform,
     debouncedGeneSearch,
     geneChips,
+    sidebar,
     page,
     router,
     disableUrlSync,
@@ -210,6 +230,7 @@ export function ExplorePageClient({
     if (platform) params.set("platform", platform);
     if (debouncedGeneSearch) params.set("genes", debouncedGeneSearch);
     if (geneChips.length > 0) params.set("genesExact", geneChips.join(","));
+    for (const [k, v] of sidebarParams(sidebar)) params.append(k, v);
     params.set("page", String(page));
     params.set("limit", String(PAGE_LIMIT));
     if (category) params.set("tab", category);
@@ -222,6 +243,7 @@ export function ExplorePageClient({
 
       setItems(data.items);
       setTotal(data.total);
+      setNotes(data.notes ?? []);
       setLoading(false);
     } catch (err) {
       // Superseded by a newer request — leave state to that request.
@@ -234,6 +256,7 @@ export function ExplorePageClient({
     platform,
     debouncedGeneSearch,
     geneChips,
+    sidebar,
     page,
     category,
   ]);
@@ -264,6 +287,7 @@ export function ExplorePageClient({
       } else {
         setItems(initialItems);
         setTotal(initialTotal);
+        setNotes([]);
         setLoading(false);
       }
 
@@ -283,6 +307,7 @@ export function ExplorePageClient({
       platform,
       debouncedGeneSearch,
       geneChips,
+      sidebar,
       category,
     ]);
 
@@ -302,6 +327,7 @@ export function ExplorePageClient({
     platform,
     debouncedGeneSearch,
     geneChips,
+    sidebar,
     category,
   ]);
 
@@ -319,35 +345,58 @@ export function ExplorePageClient({
         </div>
       )}
 
-      <ExploreSearchBar
-        category={category}
-        categoryOptions={categoryOptions}
-        filters={filters}
-        geneChips={geneChips}
-        geneSearch={geneSearch}
-        platform={platform}
-        search={search}
-        species={species}
-        tissue={tissue}
-        onCategoryChange={setCategory}
-        onGeneChipsChange={setGeneChips}
-        onGeneSearchChange={setGeneSearch}
-        onPlatformChange={setPlatform}
-        onSearchChange={setSearch}
-        onSpeciesChange={setSpecies}
-        onTissueChange={setTissue}
-      />
+      <div className="flex flex-col lg:flex-row lg:gap-6">
+        {!disableUrlSync && (
+          <IndexSidebar
+            value={sidebar}
+            onChange={setSidebar}
+            onEnabled={setSidebarOn}
+          />
+        )}
+        <div className="flex-1 min-w-0">
+          <ExploreSearchBar
+            category={category}
+            categoryOptions={categoryOptions}
+            filters={filters}
+            geneChips={geneChips}
+            geneSearch={geneSearch}
+            hideFacetPills={sidebarOn && !disableUrlSync}
+            platform={platform}
+            search={search}
+            species={species}
+            tissue={tissue}
+            onCategoryChange={setCategory}
+            onGeneChipsChange={setGeneChips}
+            onGeneSearchChange={setGeneSearch}
+            onPlatformChange={setPlatform}
+            onSearchChange={setSearch}
+            onSpeciesChange={setSpecies}
+            onTissueChange={setTissue}
+          />
 
-      <ExploreDatasetGrid
-        datasets={items}
-        geneHighlight={geneSearch}
-        limit={PAGE_LIMIT}
-        loading={loading}
-        page={page}
-        total={total}
-        onCardClick={onCardClick}
-        onPageChange={setPage}
-      />
+          {notes.length > 0 && (
+            <ul className="m-0 mb-4 flex flex-col gap-1 rounded-medium bg-default-100 px-4 py-3 text-sm text-default-600">
+              {notes.map((n) => (
+                <li key={n} className="list-none">
+                  {n}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <ExploreDatasetGrid
+            datasets={items}
+            geneHighlight={geneSearch}
+            limit={PAGE_LIMIT}
+            loading={loading}
+            narrow={sidebarOn && !disableUrlSync}
+            page={page}
+            total={total}
+            onCardClick={onCardClick}
+            onPageChange={setPage}
+          />
+        </div>
+      </div>
     </>
   );
 }

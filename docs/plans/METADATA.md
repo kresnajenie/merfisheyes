@@ -594,7 +594,7 @@ metadata source; counts per value).
 - Filters as URL parameters, one module for every route
   (`lib/explore/index-query.ts`): `organism`, `within_tissue`,
   `technology`, `disease`, `metadata_from` (each repeatable), `sex`,
-  `age_min_days` / `age_max_days`, `gene` (`Gad2` measured, `Gad2:5` in
+  `age_min_days` / `age_max_days`, `with_gene` (`Gad2` measured, `Gad2:5` in
   ≥ 5 % of cells). `within_tissue`, not `tissue` (today's dropdown) nor
   `in_tissue` (a producer's column, `conventions.json`).
 - `/api/explore` and the agent API's catalog search take them; answered
@@ -627,6 +627,23 @@ metadata source; counts per value).
   → 151 (the mockup's); all facet counts in 72 ms; "ntrk" in mouse brain →
   ntrk3 944, ntrk2 702, ntrk1 645. Unit tests:
   `tests/unit/explore-index-sidebar.test.ts`, `explore-index-filter.test.ts`.
+
+*Sidebar built 2026-12-03* (uncommitted at the time of writing):
+`components/explore/index-sidebar.tsx` beside today's grid on wide
+screens, a "Filters" button opening the same panel in a drawer on narrow
+ones; absent while `/api/explore/facets` answers 404 (switch off) and in the
+in-viewer Explore modal. Sections: organism, tissue tree (expand/collapse,
+several tissues allowed), genes (prefix suggestions with counts; measured
+or expressed in ≥ x % of cells, one share for all), age (from/to in days,
+weeks, months or years), technology, disease, sex, where the metadata comes
+from; each value with its count over the other filters. The page keeps the
+sidebar in the URL (`organism=…&within_tissue=…&with_gene=Gad2:5`), sends
+it to `/api/explore`, shows the returned notes above the grid, and the grid
+drops one column beside it (`narrow`). Today's search box, gene box,
+Category / Species / Tissue / Platform pills, cards and paging are
+unchanged. Seen on a local dev server against the 11-23 index (desktop,
+phone, drawer); the result grid needs the production database, so results
+are to be checked on dev.
 
 **Gate:** a person finds "mouse hippocampus, 1–12 months, measures Gad1"
 in under the BUDGETS.md interaction budget; an upload with a free-text

@@ -28,6 +28,10 @@ interface ExploreSearchBarProps {
   onCategoryChange: (value: string) => void;
   /** Available category values (excludes "All"); Internal only for admins. */
   categoryOptions: string[];
+  /** The index sidebar is showing: hide the Species / Tissue / Platform
+   * pills it replaces, except one already holding a value (an old link), so
+   * nothing filters out of sight. */
+  hideFacetPills?: boolean;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -55,6 +59,7 @@ export function ExploreSearchBar({
   category,
   onCategoryChange,
   categoryOptions,
+  hideFacetPills = false,
 }: ExploreSearchBarProps) {
   return (
     <div className="flex flex-col gap-3 mb-6">
@@ -112,7 +117,7 @@ export function ExploreSearchBar({
           value={category}
           onChange={onCategoryChange}
         />
-        {filters.species.length > 0 && (
+        {filters.species.length > 0 && (!hideFacetPills || species) && (
           <FilterPill
             label="Species"
             options={filters.species}
@@ -120,7 +125,7 @@ export function ExploreSearchBar({
             onChange={onSpeciesChange}
           />
         )}
-        {filters.tissues.length > 0 && (
+        {filters.tissues.length > 0 && (!hideFacetPills || tissue) && (
           <FilterPill
             label="Tissue"
             options={filters.tissues}
@@ -128,7 +133,7 @@ export function ExploreSearchBar({
             onChange={onTissueChange}
           />
         )}
-        {filters.platforms.length > 0 && (
+        {filters.platforms.length > 0 && (!hideFacetPills || platform) && (
           <FilterPill
             label="Platform"
             options={filters.platforms}

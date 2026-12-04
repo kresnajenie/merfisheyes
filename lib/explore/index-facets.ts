@@ -142,9 +142,15 @@ export function tissueTree(rows: FacetRow[]): {
   };
 
   for (const r of rows) {
-    const t = text(r.tissue);
-    const org = text(r.tissue_organ);
-    const sys = text(r.tissue_system);
+    // "unknown" is the index's word for not recorded, not a tissue
+    const known = (v: unknown) => {
+      const x = text(v);
+
+      return x === "unknown" ? null : x;
+    };
+    const t = known(r.tissue);
+    const org = known(r.tissue_organ);
+    const sys = known(r.tissue_system);
 
     if (!t && !org && !sys) {
       unrecorded++;
