@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 
 import { LayerHost } from "@/lib/scene/LayerHost";
-import { ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
+import { asDrawn, ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
 
 /**
  * The cells' shapes follow the selection: a cell outside it has its shape at
@@ -79,7 +79,15 @@ describe("shapes and the selection", () => {
     expect(outline.length).toBe(2 * 4 * 2 * 4);
     expect(outline.slice(0, 4)).toEqual([1, 0, 0, 1]);
     // The unselected cell: its own grey, at the unselected opacity
-    expect(outline.slice(32, 36)).toEqual([0.5, 0.5, 0.5, 0.25]);
+    // (a mid value is stored so that the screen shows it as the dot's: three
+    // encodes a vertex colour for the screen, which made shapes lighter)
+    const grey = asDrawn(0.5);
+
+    expect(grey).toBeCloseTo(0.214, 3);
+    outline
+      .slice(32, 35)
+      .forEach((v) => expect(v).toBeCloseTo(grey, 5));
+    expect(outline[35]).toBe(0.25);
   });
 
   it("at 0, the shapes of unselected cells are not drawn", async () => {

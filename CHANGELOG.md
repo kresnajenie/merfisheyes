@@ -35,6 +35,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   `mapping.json` names the store as `shapes`. The dialog's three sections
   have icons.
 
+### Fixed
+
+- **Cell outlines are drawn in the cells' own colours.** A shape was lighter
+  than its dot and its legend chip unless the colour was fully saturated (a
+  mid green came out teal): the colour was encoded for the screen a second
+  time.
+
 ## [0.17.2] - 2026-12-02
 
 ### Added
