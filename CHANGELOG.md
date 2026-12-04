@@ -8,6 +8,8 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-04
+
 ### Added
 
 - **A white background for the cell viewer.** "White background" in Advanced
@@ -1238,7 +1240,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.1...v0.16.0
