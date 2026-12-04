@@ -275,3 +275,35 @@ it("answers through the MCP tools", async () => {
   );
   await client.close();
 });
+
+it("matchIds: search()'s rows as ids, re-releases kept, an unknown value said not thrown", async () => {
+  const { matchIds } = await import("../src/library/search.ts");
+  const index = await libraryIndex(FIXTURE);
+  const all = await search(index, { collapse_rereleases: false });
+  const m = await matchIds(index, {});
+
+  expect(m.ids).toEqual(new Set(all.rows.map((r) => String(r.meyes_id))));
+  const gad1 = await matchIds(index, { genes: [{ gene: "Gad1", min_fraction: 0 }] });
+  const viaSearch = await search(index, { collapse_rereleases: false, genes: [{ gene: "Gad1", min_fraction: 0 }] });
+
+  expect(gad1.ids).toEqual(new Set(viaSearch.rows.map((r) => String(r.meyes_id))));
+  expect(gad1.ids.size).toBeGreaterThan(0);
+  const bad = await matchIds(index, { organism: ["no-such-organism"] });
+
+  expect(bad.ids.size).toBe(0);
+  expect(bad.unknown).toBeTruthy();
+});
+
+it("measuredPrefix: every gene starting so, its datasets as measured() gives them", async () => {
+  const index = await libraryIndex(FIXTURE);
+  const r = await index.measuredPrefix("GA");
+
+  expect(r.truncated).toBe(false);
+  expect(r.symbols.map((s) => s.symbol)).toEqual(["gad1"]);
+  expect(r.symbols[0].rows).toEqual((await index.measured("Gad1")).rows);
+  expect((await index.measuredPrefix("sl")).symbols.map((s) => s.symbol)).toEqual(["slc17a7"]);
+  expect((await index.measuredPrefix("zz")).symbols).toEqual([]);
+  // one letter is too short to look up; a limit says when more matched
+  expect(await index.measuredPrefix("g")).toEqual({ symbols: [], truncated: false });
+  expect(await index.measuredPrefix("gad", { limit: 0 })).toEqual({ symbols: [], truncated: true });
+});

@@ -136,6 +136,25 @@ export interface LibraryIndex {
   /** The datasets that measure a gene, over every live row: one range read
    * of `gene_lookup.parquet`. */
   measured(symbol: string): Promise<Measured>;
+  /** The genes whose symbol starts with `prefix` (case ignored; at least
+   * PREFIX_MIN characters), each with the datasets measuring it — for a
+   * search box that suggests as one types. At most `limit` symbols (default
+   * PREFIX_LIMIT), alphabetical; `truncated` says more matched. Only the
+   * row groups of `gene_lookup.parquet` whose range covers the prefix are
+   * read. */
+  measuredPrefix(prefix: string, opts?: { limit?: number }): Promise<MeasuredPrefix>;
+}
+
+/** Shortest prefix measuredPrefix looks up: one letter matches a large part
+ * of every panel. */
+export const PREFIX_MIN = 2;
+export const PREFIX_LIMIT = 50;
+
+export interface MeasuredPrefix {
+  /** One per symbol (lower case, as the index keys them), its catalog row
+   * positions (`Row.row`) the union over its entities. */
+  symbols: { symbol: string; rows: Set<number> }[];
+  truncated: boolean;
 }
 
 export interface Measured {
@@ -275,6 +294,43 @@ async function loadIndex(
         return out;
       }).catch((e) => fail(index, e));
     },
+    async measuredPrefix(prefix: string, opts: { limit?: number } = {}) {
+      const p = prefix.toLowerCase().trim();
+      const limit = opts.limit ?? PREFIX_LIMIT;
+
+      if (p.length < PREFIX_MIN) return { symbols: [], truncated: false };
+      try {
+        lookup ??= openLookup();
+        lookup.catch(() => (lookup = null));
+        const recs = (await readGroupsWhere(
+          await lookup,
+          "symbol",
+          p,
+          `${p}\uffff`,
+          (v) => typeof v === "string" && v.startsWith(p),
+          ["symbol", "bitset"],
+        )) as { symbol: string; bitset: Uint8Array }[];
+        const by = new Map<string, Set<number>>();
+
+        for (const r of recs) {
+          const rows = by.get(r.symbol) ?? new Set<number>();
+
+          r.bitset.forEach((byte, i) => {
+            for (let b = 0; byte && b < 8; b++, byte >>= 1)
+              if (byte & 1) rows.add(i * 8 + b);
+          });
+          by.set(r.symbol, rows);
+        }
+        const names = [...by.keys()].sort();
+
+        return {
+          symbols: names.slice(0, limit).map((symbol) => ({ symbol, rows: by.get(symbol)! })),
+          truncated: names.length > limit,
+        };
+      } catch (e) {
+        return fail(index, e);
+      }
+    },
     expression(symbol: string) {
       return memo(expressionCache, symbol, async (q) => {
         expressionFile ??= openRanged(base, "gene_expression.parquet");
@@ -330,9 +386,22 @@ async function openRanged(base: string, name: string): Promise<Ranged> {
  * (`utf8: false`).
  */
 async function readGroupsFor(
-  { file, metadata }: Ranged,
+  ranged: Ranged,
   column: string,
   q: string,
+  columns?: string[],
+): Promise<Record<string, unknown>[]> {
+  return readGroupsWhere(ranged, column, q, q, (v) => v === q, columns);
+}
+
+/** The rows whose `column` passes `keep`, reading only the row groups whose
+ * min/max statistics overlap [from, to] (a file sorted by that column). */
+async function readGroupsWhere(
+  { file, metadata }: Ranged,
+  column: string,
+  from: string,
+  to: string,
+  keep: (v: unknown) => boolean,
   columns?: string[],
 ): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
@@ -346,7 +415,7 @@ async function readGroupsFor(
     const lo = st?.min_value as string | undefined;
     const hi = st?.max_value as string | undefined;
 
-    if (lo === undefined || hi === undefined || (lo <= q && q <= hi))
+    if (lo === undefined || hi === undefined || (lo <= to && from <= hi))
       // A group is up to 131,072 rows: appended one by one, never spread
       // as arguments (the call stack would overflow).
       for (const r of (await parquetReadObjects({
@@ -358,7 +427,7 @@ async function readGroupsFor(
         rowStart: start,
         rowEnd: start + n,
       })) as Record<string, unknown>[])
-        if (r[column] === q) out.push(r);
+        if (keep(r[column])) out.push(r);
     start += n;
   }
 
