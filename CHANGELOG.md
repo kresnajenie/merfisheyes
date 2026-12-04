@@ -10,6 +10,23 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Added
 
+- **A white background for the cell viewer.** "White background" in Advanced
+  settings draws the scene on white instead of black, for figures; the scale
+  bar turns dark with it. The browser remembers the choice across datasets.
+  The image and molecule viewers stay black for now.
+- **A selection across several cluster columns.** With **Keep selection
+  across columns** switched on in Advanced settings (it is off by default, and
+  remembered per browser), what is ticked in one
+  column is kept when another is opened, so cell types and, say, regions can
+  be selected together. The legend lists the kept selections and switches
+  between **Any** (cells in either: the union) and **All** (cells in every
+  one: the intersection). Cells are filled in the open column's colours with a
+  border in the first other column's, and the link carries the selection.
+  Re-picking the open column still clears its selection.
+- **Cell outlines follow the selection.** A shapes layer draws a cell's
+  outline in its border colour when it has one, and "Unselected shapes alpha"
+  in Advanced settings fades the outlines of cells outside the selection; 0
+  hides them.
 - **Cell outlines as an overlay.** The Overlays dialog has a third section,
   Shapes: paste the link of a public SpatialData store (or of the folder
   holding it) and its cell outlines are drawn with your cells when you zoom

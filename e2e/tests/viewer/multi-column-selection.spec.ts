@@ -1,0 +1,88 @@
+import {
+  expect,
+  SELECTORS,
+  startSpatialDataServer,
+  storeUrl,
+  test,
+} from "../../fixtures/merfish-fixtures";
+import { type FixtureServer } from "../../helpers/fixture-server";
+
+/**
+ * A selection can span cluster columns: what is picked in one column is
+ * kept when another is opened, the legend lists it, "Any" / "All" choose
+ * the union or the intersection, and the link carries it. Tagged @quick.
+ */
+
+let server: FixtureServer;
+
+test.beforeAll(async () => {
+  server = await startSpatialDataServer();
+});
+test.afterAll(() => server.close());
+
+test("@quick A selection spans columns, as a union or an intersection", async ({
+  page,
+}) => {
+  const state = () => {
+    const v = new URL(page.url()).searchParams.get("v");
+
+    return v ? Buffer.from(v, "base64url").toString() : "";
+  };
+  const kept = page.getByTestId("other-selection-chip");
+
+  await page.goto(
+    `/spatialdata-viewer/from-s3?url=${encodeURIComponent(
+      storeUrl(server, { cells: true }),
+    )}`,
+  );
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+
+  // Switched on in the advanced settings; off, a column starts afresh
+  await page.getByRole("button", { name: "Advanced settings" }).click();
+  await page.getByTestId("select-across-columns").click();
+  await page.keyboard.press("Escape");
+
+  // One cell type, then another column: the cell type is kept
+  await page.locator('button:text-is("Celltype")').click();
+  await page.getByRole("checkbox", { name: "microglia" }).check();
+  await expect(page.getByTestId("celltype-chip")).toHaveCount(1);
+
+  const column = page.getByRole("combobox", { name: "Cluster Column" });
+
+  // The store's other column is a number per cell, read here as categories
+  await column.fill("area");
+  await page.getByRole("option", { name: "area", exact: true }).click();
+  await page.getByRole("button", { name: "Treat as Categorical" }).click();
+  await expect(kept).toHaveCount(1);
+  await expect(kept).toHaveText("microglia");
+  await expect(page.getByTestId("celltype-chip")).toHaveCount(0);
+  // One of its values too: a selection in two columns
+  await page.getByRole("checkbox").first().check();
+  await expect(page.getByTestId("celltype-chip")).toHaveCount(1);
+  await expect.poll(state).toContain('"os":{"celltype":["microglia"]}');
+
+  // Union by default; the intersection is in the link when chosen
+  const all = page.getByRole("button", { name: "All", exact: true });
+
+  await expect(
+    page.getByRole("button", { name: "Any", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await all.click();
+  await expect.poll(state).toContain('"sc":"all"');
+
+  // The link opens with it
+  await page.reload();
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(kept).toHaveText("microglia");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+
+  // Its chip opens the column it belongs to, selection and all
+  await kept.click();
+  await expect(page.getByTestId("celltype-chip")).toHaveText(/microglia/);
+  await expect(kept).toHaveCount(1);
+  await expect(kept).not.toHaveText("microglia");
+});

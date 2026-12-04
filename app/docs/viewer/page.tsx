@@ -85,7 +85,7 @@ const CONTROLS: { x: number; y: number; name: string; what: string }[] = [
     x: 1304,
     y: 72,
     name: "Advanced settings",
-    what: "Further display options.",
+    what: "Further display options, among them a white background for figures.",
   },
   {
     x: 1368,
@@ -217,6 +217,15 @@ export default function ViewerPage() {
               <b>Colour by a column</b> — cell types, clusters or any metadata.
               Columns with up to 100 values get one colour each and can be
               filtered; columns with more are shown as a gradient.
+            </li>
+            <li>
+              <b>A selection across columns</b> — switch on{" "}
+              <b>Keep selection across columns</b> in Advanced settings, and
+              what you tick in one column stays when you open another, so you
+              can select microglia and a region together. <b>Any</b> shows the
+              cells in either, <b>All</b> only the cells in both. The cells are
+              filled in the open column&apos;s colours with a border in the
+              other&apos;s.
             </li>
             <li>
               <b>Both at once</b> — select a gene and some cell types to see the
