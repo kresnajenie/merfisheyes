@@ -582,6 +582,52 @@ files (the same reader as the MCP's, hyparquet, by range), its facets the
 list above, its results the catalog rows; Postgres stays the source of
 what is live and of private datasets (M7, M14).
 
+*Scope set 2026-12-01 (user):* minor accommodations, not an Explore
+overhaul — a filter sidebar beside today's page; cards, header, search box
+and tabs stay. Step 6's backend and this sidebar go to `develop` in one PR,
+opened only when the sidebar is ready (PR #229 was closed for that).
+Mockup: the "Explore index filters" canvas (organism, tissue tree, genes
+by prefix with measured / expressed in ≥ x %, age, technology, disease,
+metadata source; counts per value).
+
+*Backend built 2026-12-03* (uncommitted at the time of writing):
+- Filters as URL parameters, one module for every route
+  (`lib/explore/index-query.ts`): `organism`, `within_tissue`,
+  `technology`, `disease`, `metadata_from` (each repeatable), `sex`,
+  `age_min_days` / `age_max_days`, `gene` (`Gad2` measured, `Gad2:5` in
+  ≥ 5 % of cells). `within_tissue`, not `tissue` (today's dropdown) nor
+  `in_tissue` (a producer's column, `conventions.json`).
+- `/api/explore` and the agent API's catalog search take them; answered
+  by the index (`matchIds`), intersected with the dropdowns, `notes` in
+  the response. Rows newer than the build pass through by name only when
+  every filter is one Postgres can judge (organism, tissue, technology,
+  measured genes); disease, sex, age, expression and metadata source are
+  the index's alone.
+- `/api/explore/facets`: per facet, the datasets matching every *other*
+  filter per value (`lib/explore/index-facets.ts`); tissue as a
+  system → organ → tissue tree; how many record an age.
+- `/api/explore/genes?prefix=`: symbols by prefix (the package's
+  `measuredPrefix`, from the MCP session's patch), each with how many
+  datasets matching the other filters measure it. Symbols are lower case,
+  as the index keys them.
+- Both endpoints answer 404 while the switch is off, so the page shows no
+  sidebar; `/api/explore?include=meta` says `indexSearch`.
+- Waits: 3 s where Postgres can answer the same filters (then it does),
+  10 s where only the index can (the gene files take ~2.5 s to open in a
+  fresh process, then a gene is 50–130 ms; they are opened in the
+  background as soon as the index loads). Of the 2.5 s, 1.95 s is parsing
+  `gene_expression.parquet`'s 613 KB footer (1,055 groups); the lookup
+  opens in 190 ms. If a cold Vercel function proves slow: rebuild it with
+  262,144-row groups (footer ≈ half, a gene read ≈ 3.2 MB), same name and
+  schema — readers pick groups by `symbol_key` statistics, not size
+  (agreed with the MCP session) — recorded in the layout notes and
+  BUDGETS.md. A `warm()` on the package's index (the MCP session) replaces
+  Explore's warm-up once its library code is committed.
+- Checked on the 11-23 index: mouse + brain + Gad2 in ≥ 5 % + age ≥ 56 days
+  → 151 (the mockup's); all facet counts in 72 ms; "ntrk" in mouse brain →
+  ntrk3 944, ntrk2 702, ntrk1 645. Unit tests:
+  `tests/unit/explore-index-sidebar.test.ts`, `explore-index-filter.test.ts`.
+
 **Gate:** a person finds "mouse hippocampus, 1–12 months, measures Gad1"
 in under the BUDGETS.md interaction budget; an upload with a free-text
 tissue is turned into a term or held for review.

@@ -9,12 +9,21 @@ import {
   parseGeneTokens,
 } from "@/lib/explore/query";
 import {
-  type IndexFilterResult,
   type IndexQuery,
   filterThroughIndex,
   hasIndexFilters,
 } from "@/lib/explore/index-filter";
-import { indexSide, postgresSide } from "@/lib/explore/index-source";
+import {
+  type SidebarFilters,
+  hasSidebar,
+  indexOnly,
+} from "@/lib/explore/index-query";
+import {
+  indexSide,
+  postgresSide,
+  sidebarIds,
+  sidebarPostgres,
+} from "@/lib/explore/index-source";
 import {
   type ExploreCategory,
   catalogFacetWhere,
@@ -44,6 +53,9 @@ export interface CatalogSearch {
   genesExact?: string;
   datasetType?: string;
   category?: ExploreCategory;
+  /** The sidebar's filters (lib/explore/index-query.ts), answered by the
+   * index when EXPLORE_SEARCH=index. */
+  sidebar?: SidebarFilters;
   skip: number;
   take: number;
 }
@@ -98,19 +110,50 @@ export async function searchCatalog(q: CatalogSearch, isAdmin: boolean) {
 
   // Through the index when switched on; null when not switched on, nothing
   // for it to filter, or it failed — then today's Postgres rules.
+  const indexOn = indexSearchOn();
+  const pills: IndexQuery = {
+    species: q.species,
+    tissue: q.tissue,
+    platform: q.platform,
+    genes: geneTokens,
+    genesExact: geneList,
+  };
   const viaIndex =
-    process.env.EXPLORE_SEARCH === "index"
-      ? await indexFilters({
-          species: q.species,
-          tissue: q.tissue,
-          platform: q.platform,
-          genes: geneTokens,
-          genesExact: geneList,
-        })
+    indexOn && hasIndexFilters(pills)
+      ? await withIndex((signal) =>
+          (async () =>
+            filterThroughIndex(pills, await indexSide(signal), postgresSide))(),
+        )
       : null;
+  const notes: string[] = [...(viaIndex?.notes ?? [])];
 
   if (viaIndex) conditions.push({ id: { in: [...viaIndex.ids] } });
   else await pushPostgresFilters(conditions, q, geneTokens, geneList);
+
+  // The sidebar's filters (organism, tissue tree, technology, disease, sex,
+  // age, genes measured or expressed, metadata source) — the index's alone.
+  const sidebar = q.sidebar && hasSidebar(q.sidebar) ? q.sidebar : null;
+
+  if (sidebar && !indexOn) {
+    notes.push(
+      "The index search is not switched on here: the organism, tissue, technology, disease, sex, age, gene and metadata filters were not applied.",
+    );
+  } else if (sidebar) {
+    const s = await withIndex(
+      (signal) => sidebarIds(sidebar, signal),
+      indexOnly(sidebar) ? INDEX_ONLY_TIMEOUT_MS : INDEX_TIMEOUT_MS,
+    );
+
+    if (s) {
+      conditions.push({ id: { in: [...s.ids] } });
+      notes.push(...s.notes);
+    } else {
+      conditions.push({ id: { in: [...(await sidebarPostgres(sidebar))] } });
+      notes.push(
+        "The index could not be read just now: organism, tissue, technology and measured genes were matched by name; disease, sex, age, expression and metadata filters were not applied.",
+      );
+    }
+  }
 
   const where: Prisma.CatalogDatasetWhereInput = { AND: conditions };
 
@@ -126,27 +169,37 @@ export async function searchCatalog(q: CatalogSearch, isAdmin: boolean) {
   ]);
 
   // Which genes actually matched, per card, for the current page only. The
-  // exact chips are included so their hits show up too. Rows the index
-  // answered carry the symbols it matched; the rest ask Postgres.
+  // exact chips are included so their hits show up too. Postgres names them
+  // as the dataset spells them; where its list lacks them, the symbols the
+  // index matched (lower case, as the index keys them).
   const highlightTokens = [...geneTokens, ...geneList];
   const fromIndex = viaIndex?.matchedGenes ?? new Map<string, string[]>();
-  const rest = items.map((i) => i.id).filter((id) => !fromIndex.has(id));
-  const matchedByItem: Record<string, string[]> =
-    highlightTokens.length > 0
-      ? {
-          ...(rest.length > 0
-            ? await findMatchedGenes(rest, highlightTokens)
-            : {}),
-          ...Object.fromEntries(fromIndex),
-        }
+  const fromPostgres =
+    highlightTokens.length > 0 && items.length > 0
+      ? await findMatchedGenes(
+          items.map((i) => i.id),
+          highlightTokens,
+        )
       : {};
   const itemsOut = items.map((i) =>
     highlightTokens.length > 0
-      ? { ...i, matchedGenes: matchedByItem[i.id] ?? [] }
+      ? {
+          ...i,
+          matchedGenes: fromPostgres[i.id]?.length
+            ? fromPostgres[i.id]
+            : (fromIndex.get(i.id) ?? []),
+        }
       : i,
   );
 
-  return { items: itemsOut, total };
+  return notes.length
+    ? { items: itemsOut, total, notes }
+    : { items: itemsOut, total };
+}
+
+/** Is the index search switched on (METADATA.md step 6, M16)? */
+export function indexSearchOn(): boolean {
+  return process.env.EXPLORE_SEARCH === "index";
 }
 
 /** Today's Postgres rules for species / tissue / platform and genes. */
@@ -188,28 +241,34 @@ async function pushPostgresFilters(
   }
 }
 
-/** How long a search waits on the index before using Postgres (M16: a cold
- * load is ~1.1 s and crosses regions to S3). */
-const INDEX_TIMEOUT_MS = 3000;
+/** How long a search waits on the index before using Postgres, when
+ * Postgres can answer the same filters (today's dropdowns; M16: a cold load
+ * is ~1.1 s and crosses regions to S3). */
+export const INDEX_TIMEOUT_MS = 3000;
 
-async function indexFilters(q: IndexQuery): Promise<IndexFilterResult | null> {
-  if (!hasIndexFilters(q)) return null;
+/** How long it waits when only the index can answer (disease, sex, age,
+ * expression, metadata source; the sidebar's counts and gene box): the gene
+ * files take ~2.5 s to open in a fresh process (2026-12-03, local disk),
+ * after which a gene is 50–130 ms. */
+export const INDEX_ONLY_TIMEOUT_MS = 10_000;
+
+/** Run `work` against the index; null if it fails or takes over `ms` (the
+ * caller then uses Postgres, or says it cannot answer). */
+export async function withIndex<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  ms: number = INDEX_TIMEOUT_MS,
+): Promise<T | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     return await Promise.race([
-      (async () =>
-        filterThroughIndex(
-          q,
-          await indexSide(controller.signal),
-          postgresSide,
-        ))(),
+      work(controller.signal),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort();
-          reject(new Error(`the index took over ${INDEX_TIMEOUT_MS} ms`));
-        }, INDEX_TIMEOUT_MS);
+          reject(new Error(`the index took over ${ms} ms`));
+        }, ms);
       }),
     ]);
   } catch (e) {

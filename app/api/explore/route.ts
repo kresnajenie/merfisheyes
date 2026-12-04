@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { parseSidebar } from "@/lib/explore/index-query";
 import {
   catalogFacets,
   featuredCatalog,
+  indexSearchOn,
   searchCatalog,
 } from "@/lib/explore/search";
 import { type ExploreCategory } from "@/lib/explore/visibility";
@@ -32,8 +34,11 @@ export async function GET(req: NextRequest) {
   // Category filter (was tabs): "all" | "featured" | "bil" | "sddb" |
   // "community" | "internal". "all" includes approved community submissions
   // alongside curated content.
-  const { items, total } = await searchCatalog(
+  const { items, total, ...rest } = await searchCatalog(
     {
+      // The sidebar's filters (organism, within_tissue, technology, disease, sex,
+      // age, gene, metadata_from), answered by the index when it is on
+      sidebar: parseSidebar(url.searchParams),
       search: url.searchParams.get("search") ?? "",
       species: url.searchParams.get("species") ?? "",
       tissue: url.searchParams.get("tissue") ?? "",
@@ -48,8 +53,10 @@ export async function GET(req: NextRequest) {
     isAdmin,
   );
 
+  // `notes`: what the index's filters did ("brain" includes …, datasets with
+  // no age left out), present only when there are any
   if (url.searchParams.get("include") !== "meta") {
-    return NextResponse.json({ items, total, page, limit });
+    return NextResponse.json({ items, total, page, limit, ...rest });
   }
 
   const [featured, filters] = await Promise.all([
@@ -57,5 +64,16 @@ export async function GET(req: NextRequest) {
     catalogFacets(isAdmin),
   ]);
 
-  return NextResponse.json({ items, total, page, limit, featured, filters });
+  // `indexSearch`: whether the sidebar (its facets from /api/explore/facets)
+  // can be shown
+  return NextResponse.json({
+    items,
+    total,
+    page,
+    limit,
+    ...rest,
+    featured,
+    filters,
+    indexSearch: indexSearchOn(),
+  });
 }
