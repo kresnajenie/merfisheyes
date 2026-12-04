@@ -1,16 +1,19 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, release } from "node:os";
+import { cpus, homedir, loadavg, release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -122,6 +125,146 @@ export function run(
     child.on("error", fail);
     child.on("close", (c) => done({ code: c ?? 1, output }));
   });
+}
+
+/** A long step's state, written by scripts/meyes_job.py in its job folder. */
+export interface RunnerStatus {
+  state: "running" | "done" | "failed" | "stopped";
+  pid: number;
+  child?: number;
+  started: number;
+  ended?: number;
+  code?: number;
+}
+
+export function readStatus(dir: string): RunnerStatus | null {
+  try {
+    return JSON.parse(readFileSync(join(dir, "status.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a process is still there (EPERM: there, another user's). */
+export function alive(pid: number | undefined): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** A runner's state as it is now: running only while its process is (a
+ * machine restart leaves "running" behind). */
+export function runnerState(dir: string): RunnerStatus | null {
+  const st = readStatus(dir);
+
+  return st?.state === "running" && !alive(st.pid) ? { ...st, state: "stopped" } : st;
+}
+
+/**
+ * Start a long step apart from this server (scripts/meyes_job.py): its own
+ * session, its output to `dir`/log.txt, its state to `dir`/status.json — so
+ * it outlives this server, the app and the session (MCP-PROTOCOL §3.6), and
+ * a later session follows it from the folder. `nice` lowers its priority on
+ * a shared computer.
+ */
+export function startDetached(
+  dir: string,
+  python: string,
+  args: string[],
+  nice = 0,
+): void {
+  const prepare = findPrepare();
+  const runner = prepare ? join(dirname(prepare), "meyes_job.py") : null;
+
+  if (!runner || !existsSync(runner)) throw new Error(PIPELINE_MISSING);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const child = spawn(
+    python,
+    [runner, dir, ...(nice ? ["--nice", String(nice)] : []), "--", python, ...args],
+    {
+      detached: true,
+      stdio: "ignore",
+      // one listing per raw run for every check and conversion (raw_merfish_fields._shared)
+      env: { ...process.env, MERFISHEYES_RUN_CACHE: process.env.MERFISHEYES_RUN_CACHE ?? join(dirname(cacheRoot()), "runs") },
+      windowsHide: true,
+    },
+  );
+
+  child.on("error", () => {});
+  child.unref();
+}
+
+/**
+ * Follow a step started with startDetached: every new line of its log to
+ * `onLine`, until it ends (or its process is gone). Resolves like run().
+ */
+export async function follow(
+  dir: string,
+  onLine?: (line: string) => void,
+): Promise<{ code: number; output: string[]; state: RunnerStatus["state"] }> {
+  const log = join(dir, "log.txt");
+  const output: string[] = [];
+  const t0 = Date.now();
+  let offset = 0;
+  let rest = "";
+  const take = () => {
+    if (!existsSync(log)) return;
+    const size = statSync(log).size;
+
+    if (size <= offset) return;
+    const fd = openSync(log, "r");
+    const buf = Buffer.alloc(size - offset);
+
+    readSync(fd, buf, 0, buf.length, offset);
+    closeSync(fd);
+    offset = size;
+    const lines = (rest + buf.toString()).split("\n");
+
+    rest = lines.pop() ?? "";
+    for (const l of lines.filter(Boolean)) {
+      output.push(l);
+      if (output.length > 400) output.splice(0, 200);
+      onLine?.(l);
+    }
+  };
+
+  for (;;) {
+    take();
+    const st = runnerState(dir);
+
+    if (st && st.state !== "running") {
+      take();
+      if (rest) {
+        output.push(rest);
+        onLine?.(rest);
+      }
+
+      return { code: st.state === "stopped" ? -1 : (st.code ?? 1), output, state: st.state };
+    }
+    if (!st && Date.now() - t0 > 30_000)
+      return { code: 1, output: [...output, "ERROR: the step did not start"], state: "failed" };
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/** Stop a detached step (it says "stopped"; a conversion resumes when asked again). */
+export function stopDetached(dir: string): boolean {
+  const st = runnerState(dir);
+
+  if (st?.state !== "running") return false;
+  try {
+    process.kill(st.pid, "SIGTERM");
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The uv MERFISHEYES downloads when there is none (pinned; checksummed). */
@@ -465,30 +608,71 @@ const EXIT: Record<number, string> = {
 
 export interface ConvertOptions {
   onLine?: (line: string) => void;
+  /** Called with the folder of the detached step, once it runs (to find it again). */
+  onRunner?: (dir: string) => void;
   /** Where the converted folder goes (default: the cache). Must be new or
    * empty, or hold an earlier conversion of the same input. */
   out?: string;
-  /** A raw MERFISH run: only these sets. */
+  /** A raw MERFISH run: only these sets ("1,2", "3-24" or a list). */
   sets?: string[];
   /** A raw MERFISH run: an .h5ad whose labels join by cell name. */
   labelsFrom?: string;
   /** A raw MERFISH run: the folders of mosaics placed under the cells
    * (undefined: all; []: none). */
   mosaics?: string[];
+  /** A run saved field by field: the decoder's score cutoff. */
+  score?: number;
+  /** … where a set was decoded twice: set → folder (relative to analysis/). */
+  decoded?: Record<string, string>;
+  /** … the masks folder (relative to analysis/), or "none". */
+  masks?: string;
+  /** … the library, when the run has several. */
+  library?: string;
+  /** … colours of the raw stacks to image ([-1]: the last, DAPI; []: none). */
+  rawImages?: number[];
+  /** A raw run: leave out cells with fewer molecules. */
+  minMolecules?: number;
+  /** Leiden clusters and their DE stats in the table. */
+  cluster?: boolean;
+  /** Cell types with MapMyCells against this reference folder. */
+  mapmycells?: { reference: string; species?: "mouse" | "human" };
 }
 
-/** A raw MERFISH run (docs/specs/raw-merfish-profile.md): its conversion
- * can resume where an interrupted one stopped. */
-function isRawRun(path: string): boolean {
-  return existsSync(join(path, "final_spots"));
+/** What a store in `folder` records of its conversion from a raw run
+ * (meyes_conversion: the run, the sets, every answer, its work folder). */
+export function readConversion(folder: string): Record<string, unknown> | null {
+  try {
+    const stores = folder.endsWith(".zarr")
+      ? [folder]
+      : readdirSync(folder).filter((n) => n.endsWith(".zarr")).map((n) => join(folder, n));
+
+    for (const s of stores) {
+      const attrs = JSON.parse(readFileSync(join(s, "zarr.json"), "utf8")).attributes ?? {};
+
+      if (attrs.meyes_conversion && typeof attrs.meyes_conversion === "object")
+        return attrs.meyes_conversion as Record<string, unknown>;
+    }
+  } catch {
+    /* no store, or not readable */
+  }
+
+  return null;
+}
+
+/** Workers for a long step on this computer as loaded now: half the idle
+ * cores, 1–8 (a shared server keeps room for its people). */
+export function idleWorkers(): number {
+  return Math.max(1, Math.min(8, Math.floor((cpus().length - loadavg()[0]) / 2)));
 }
 
 /**
  * Convert `input` into a store (in the cache unless `out` says where), or
  * reuse the last conversion of the same, unchanged input with the same
- * options. A raw MERFISH run that was interrupted (the server stopped)
- * resumes from its `.partial` folder. Throws an Error saying what to do when
- * Python or its packages are missing, or the input is not spatial data.
+ * options. The conversion runs apart from this server (startDetached): a
+ * later call with the same options follows it if it still runs, finishes it
+ * if it ended while no one watched, and resumes a raw run that was stopped.
+ * Throws an Error saying what to do when Python or its packages are missing,
+ * or the input is not spatial data.
  */
 export async function convert(
   input: string,
@@ -501,8 +685,18 @@ export async function convert(
     sets: opts.sets?.length ? opts.sets.map(String) : undefined,
     labelsFrom: opts.labelsFrom ? resolve(opts.labelsFrom) : undefined,
     mosaics: opts.mosaics ? [...opts.mosaics].sort() : undefined,
+    score: opts.score,
+    decoded: opts.decoded && Object.keys(opts.decoded).length ? opts.decoded : undefined,
+    masks: opts.masks,
+    library: opts.library,
+    rawImages: opts.rawImages,
+    minMolecules: opts.minMolecules || undefined,
+    cluster: opts.cluster,
+    mapmycells: opts.mapmycells
+      ? { reference: resolve(opts.mapmycells.reference), species: opts.mapmycells.species ?? "mouse" }
+      : undefined,
   };
-  const keyed = options.sets || options.labelsFrom || options.mosaics;
+  const keyed = Object.values(options).some((v) => v !== undefined);
   const id = createHash("sha256")
     .update(keyed ? `${abs}|${JSON.stringify(options)}` : abs)
     .digest("hex")
@@ -526,15 +720,17 @@ export async function convert(
       return false;
     }
   };
+  // a folder converted from this run before (by this tool, or by prepare.py
+  // by hand: its store records the run) may be converted again, e.g. with
+  // more sets; the work folder of that conversion is used again
+  const before = opts.out && existsSync(folder) ? readConversion(folder) : null;
+  const ours =
+    existsSync(stamp) ||
+    (before !== null && (String(before.run) === abs || abs.startsWith(`${String(before.run)}/`)));
 
   if (existsSync(stamp) && same(stamp))
     return { folder, reused: true, seconds: 0 };
-  if (
-    opts.out &&
-    existsSync(folder) &&
-    readdirSync(folder).length &&
-    !existsSync(stamp)
-  )
+  if (opts.out && existsSync(folder) && readdirSync(folder).length && !ours)
     throw new Error(
       `${folder} is not empty and holds no earlier conversion of ${abs}: give a new or empty folder.`,
     );
@@ -547,43 +743,85 @@ export async function convert(
     );
   const requirements = join(prepare, "..", "requirements.txt");
   const { python, managed } = await pipelinePython(requirements);
+
+  if (options.mapmycells) process.env.MERFISHEYES_MMC_PYTHON = mapmycellsPython(); // SetupNeeded when not set up
   // One work folder per output, kept when the server stops mid-way: a raw
-  // run resumes there; anything else starts again
+  // run resumes there; anything else starts again. A run saved field by
+  // field keeps its baseline shape in <output>.work (or where its store
+  // says), so a later conversion with more sets builds only those.
   const work = `${folder}.partial`;
   const marker = `${work}.json`; // beside it: prepare.py wants the folder empty
-  const resume = isRawRun(abs) && existsSync(marker) && same(marker);
-
-  if (!resume) rmSync(work, { recursive: true, force: true });
-  mkdirSync(dirname(work), { recursive: true });
-  writeFileSync(
-    marker,
-    JSON.stringify({ input: abs, fingerprint: print, options }, null, 2),
-  );
-  if (resume) opts.onLine?.(`Resuming the conversion in ${work}`);
+  const runner = `${work}.job`;
+  const baseline =
+    before && typeof before.work === "string" && existsSync(before.work) ? before.work : `${folder}.work`;
+  const was = existsSync(marker) && same(marker) ? runnerState(runner) : null;
+  let result: { code: number; output: string[]; state?: string };
   const started = Date.now();
-  const args = [
-    prepare,
-    abs,
-    work,
-    ...(options.sets ? ["--sets", options.sets.join(",")] : []),
-    ...(options.labelsFrom ? ["--labels-from", options.labelsFrom] : []),
-    ...(options.mosaics
-      ? options.mosaics.length
-        ? ["--mosaics", options.mosaics.join(",")]
-        : ["--no-images"]
-      : []),
-    ...(resume ? ["--resume"] : []),
-  ];
-  const { code, output } = await run(python, args, opts.onLine).catch(
-    (e: NodeJS.ErrnoException) => {
-      throw e.code === "ENOENT"
+
+  if (was?.state === "running") {
+    opts.onLine?.(`Already converting since ${new Date(was.started * 1000).toLocaleString()}: following it`);
+    opts.onRunner?.(runner);
+    result = await follow(runner, opts.onLine);
+  } else if (was?.state === "done" && was.code === 0 && existsSync(work)) {
+    result = { code: 0, output: [] }; // it ended while no one watched: finish it
+  } else {
+    const resume = was !== null && statSync(abs).isDirectory();
+
+    if (!resume) rmSync(work, { recursive: true, force: true });
+    mkdirSync(dirname(work), { recursive: true });
+    writeFileSync(
+      marker,
+      JSON.stringify({ input: abs, fingerprint: print, options }, null, 2),
+    );
+    if (resume) opts.onLine?.(`Resuming the conversion in ${work}`);
+    const args = [
+      prepare,
+      abs,
+      work,
+      "--work",
+      baseline,
+      "--workers",
+      String(idleWorkers()),
+      ...(options.sets ? ["--sets", options.sets.join(",")] : []),
+      ...(options.labelsFrom ? ["--labels-from", options.labelsFrom] : []),
+      ...(options.mosaics
+        ? options.mosaics.length
+          ? ["--mosaics", options.mosaics.join(",")]
+          : ["--no-images"]
+        : []),
+      ...(options.score !== undefined ? ["--score", String(options.score)] : []),
+      ...Object.entries(options.decoded ?? {}).flatMap(([k, v]) => ["--decoded", `${k}=${v}`]),
+      ...(options.masks ? ["--masks", options.masks] : []),
+      ...(options.library ? ["--library", options.library] : []),
+      ...(options.rawImages
+        ? ["--raw-images", options.rawImages.length ? options.rawImages.join(",") : "none"]
+        : []),
+      ...(options.minMolecules ? ["--min-molecules", String(options.minMolecules)] : []),
+      ...(options.cluster ? ["--cluster"] : []),
+      ...(options.mapmycells
+        ? ["--mapmycells", options.mapmycells.reference, "--species", options.mapmycells.species]
+        : []),
+      ...(resume ? ["--resume"] : []),
+    ];
+
+    try {
+      startDetached(runner, python, args, 10);
+    } catch (e) {
+      throw (e as NodeJS.ErrnoException).code === "ENOENT"
         ? new Error(
             `No Python found at "${python}" (MERFISHEYES_PYTHON). Unset it to let MERFISHEYES set up its own, or point it at a Python 3.12 with the pipeline's packages (pip install -r ${requirements}).`,
           )
         : e;
-    },
-  );
+    }
+    opts.onRunner?.(runner);
+    result = await follow(runner, opts.onLine);
+  }
+  const { code, output } = result;
 
+  if (code === -1)
+    throw new Error(
+      `The conversion of ${abs} was stopped (or the computer restarted) before it ended. What it wrote is kept in ${work}: call this again with the same options to resume.`,
+    );
   if (code !== 0) {
     rmSync(work, { recursive: true, force: true });
     rmSync(marker, { force: true });

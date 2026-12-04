@@ -14,7 +14,7 @@ const out = join(dirname(fileURLToPath(import.meta.url)), "..", "python");
 // metadata/ (prepare.py writes the store's metadata; meyes_set_metadata)
 export const SCRIPTS = [
   "combine_slices_v3.py", "de_stats.py", "image_to_ome_zarr.py", "legacy_to_points.py",
-  "map_my_cell.py", "meyes_analysis.py", "meyes_common.py", "points_zarr.py", "prepare.py", "prepare_folder.py",
+  "map_my_cell.py", "meyes_analysis.py", "meyes_common.py", "meyes_job.py", "points_zarr.py", "prepare.py", "prepare_folder.py",
   "prepare_merscope.py", "prepare_visium.py", "prepare_xenium.py", "process_single_molecule.py",
   "prepare_merfish_run.py", "raw_merfish.py", "raw_merfish_images.py", "raw_merfish_fields.py",
   "metadata/build_metadata.py", "metadata/matrix_hash.py",

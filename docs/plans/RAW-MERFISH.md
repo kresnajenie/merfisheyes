@@ -29,6 +29,13 @@ in the same commit.
 > clusters and MapMyCells (`meyes_mapmycells`) added. Not yet wired into
 > `meyes_raw_check` / `prepare.py`'s recognition; Sam's other 22 sets wait on
 > the user.
+>
+> **2026-12-04:** step 4c built (0.5.0) — a field-by-field run is recognised
+> from any folder inside it, its ambiguities are questions with suggestions,
+> the store records the run and the answers (`meyes_conversion`) so "the
+> remaining sets" grows the same store, long steps run detached and outlive
+> the session, and MapMyCells writes into the person's own store. Measured on
+> Sam's sets 1–4. The other 20 sets wait on the user.
 
 ## 1. Facts
 
@@ -455,10 +462,76 @@ does the rest. The run is only read; pickles are never opened.
   1.7 µm median offset, counts r = 0.985. Mahsa ABI set 1: 226,940 cells,
   74.4 M molecules; against her stitch 99.4 % matched, one similarity
   (scale 1.0000, −90°, no mirror), 0.85 µm median.
-- *Open.* Recognised by `prepare.py` and asked through `meyes_raw_check`
-  (score histogram, decode folder, masks, library, cell cutoff, cell
-  typing); the blank fraction reported before the cutoff (Mahsa's decoder
-  scores blanks low: 1.9 % of candidates, ~0 % pass −0.5).
+- *Open.* (Wired in by 4c.) The blank fraction is reported before the
+  cutoff (Mahsa's decoder scores blanks low: 1.9 % of candidates, ~0 % pass
+  −0.5).
+
+**4c. The use cases a test session failed on (built 2026-12-04, 0.5.0).**
+A session asked to "process the remaining sets from Sam's folder", pointing
+at the decode folder; the check answered "not a raw MERFISH run in the
+baseline shape". The user's decisions (2026-12-04): **one store** for the
+whole run; **MapMyCells straight into the store**; hours are expected, the
+work runs **on the computer, detached**, and the agent only starts it and
+monitors.
+- *A: from any folder inside the run.* `find_root` walks up (≤ 6 levels) to a
+  folder holding an image and an analysis folder or `H<r>_<lib>_set<K>`
+  folders; `prepare.py` recognises it as `merfish_fields`, and
+  `meyes_raw_check` checks it before the baseline shape is looked for (that
+  glob hung in an uninterruptible read on `/audit`).
+- *Questions, with a suggestion each* (`decoded:<set>`, `masks`, `library`,
+  `score`): two decodes for one set (n > 1 and ≥ half the larger) are asked;
+  the suggestion prefers the folder the person named exactly, then a name
+  not marked old, then one marked new, then one inside the folder named,
+  then the most fields; each option shows when its files were written and
+  their size a field. Sam's run, as found: set 11 has `…/…_set11` (431
+  fields, files of 2026-09-26, ~32 MB) and `…_set11new` beside it (431,
+  2026-11-03, ~64 MB: the redo, suggested); set 20 `XXXXdecode_…set20old`
+  (313) and `…/…_set20` (392, suggested); sets 6 and 7 are small sections
+  (167 and 231 positions, all decoded), not incomplete; the one-field
+  `decode_BRBB_PVT3_7_set{1,2,3,4,15}` siblings are fragments, not asked.
+- *Placement in the check is a confirmation, not a search.* Fields are
+  placed from molecules scoring ≥ −0.5 whatever cutoff is kept (at −1.0 the
+  overlap search ran 15+ min on one core), and the camera flags' orientation
+  is tried first at the listed pixel size that overlaps least (PVT3_7 lists
+  0.108 and 0.16 µm/px; both tile, so all 16 pairs were searched: 9.5 min).
+  The check of Sam's run from its decode folder: 2.5 min, 1.8 GB (listing
+  remembered; first listing 78 s). Its estimate at −0.5 for all 24 sets:
+  1.22 B molecules, 4.8 h, 49 GB memory, 68 GB work + 23 GB store — for
+  sets 1–2 it says 157 M molecules against 125.8 M converted (25 % high).
+- *The listing is slow and remembered.* The first listing of a decode folder
+  on `/audit` takes ~36 s cold; the walk (`walk`) is cached in the work
+  folder and in a shared run cache keyed by the run's path, and the answers
+  (`decide`) are applied to it without walking again. Sets other than the
+  sampled one are sized from ~20 files and the field count.
+- *B: "the remaining sets".* The store's root attribute `meyes_conversion`
+  records the layout, run, library, sets, score, decode folders, masks,
+  images, work folder, cell cutoff, clusters and MapMyCells.
+  `meyes_raw_check` on a store answers what it holds and what is left, with
+  the call that converts the rest; the conversion keeps sets already built
+  in the work folder (`<store>.work`) and rebuilds one only when its answers
+  changed. One store, all sets, `sample_id` = the run.
+- *D: long jobs.* `scripts/meyes_job.py` runs a step apart from the server
+  (`status.json`, `log.txt`, `nice 10`, SIGHUP ignored); conversions and
+  analysis jobs are recorded on disk, so `meyes_job` finds them after the
+  server, the app or the session restarts, a later call finishes or resumes
+  one, and `meyes_job` with `stop` stops one. Before starting, the check
+  gives time, memory and disk against the computer's free cores, memory and
+  disk.
+- *MapMyCells into the store.* `meyes_mapmycells` writes its labels (with
+  DE for label columns of ≤ 500 values) and probabilities into a store the
+  extension converted (`into_store`, default on); other stores get a copy.
+  The reference is checked only for the species asked.
+- *Measured (Sam sets 1–4, 2026-12-04, this server).* Build sets 3–4:
+  385 M candidates → 54.1 M molecules in 343 s, 293 M → 40.8 M in 278 s
+  (~0.9 s per million candidates over the cutoff, 8 workers; images ~139 s
+  a set); 15 min, 1.0 GB RSS. Conversion of sets 1–4 (220.7 M molecules,
+  217.7 M written; 1,244,785 cells, 726,669 ≥ 27): 18 min (4.9 s per million
+  molecules, at nice 10), 12.3 GB peak RSS (4 GB + 40 B a molecule predicts
+  12.8), work folder 14 GB (~63 B a molecule), store 4.4 GB (20 B a
+  molecule); 26 Leiden clusters, validated.
+- *Claude Code.* The same tools; the viewer link is on 127.0.0.1, so a
+  session over SSH needs the port forwarded. npm 0.4.0 lacks all of this —
+  publish 0.5.0 on the user's OK.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

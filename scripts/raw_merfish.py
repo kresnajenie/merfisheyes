@@ -31,6 +31,8 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its neighbours, also under python -I
+
 # The producer's names, in one place (the profile is their spec).
 SPOTS_DIR = "final_spots"
 MATS_DIRS = ("final_matsWithGFP", "final_mats")  # first found per field wins
@@ -963,6 +965,16 @@ def plot_molecules(s: SpotSet, full: dict, codes: GeneCodes, chosen: list[int],
 # -------------------------------------------------------------------- CLI
 
 
+def _fields_root(path: Path):
+    """The field-by-field run `path` is or is inside, or None."""
+    import raw_merfish_fields as rf
+
+    try:
+        return rf.find_root(path)[0]
+    except rf.NotFields:
+        return None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -980,7 +992,28 @@ def main(argv=None) -> int:
             return 0
         started = time.time()
         opts = json.loads(Path(a.args).read_text()) if a.args else {}
-        run = detect(a.run)
+        say = lambda m: print(f"[{time.time() - started:5.1f} s] {m}", flush=True)   # noqa: E731
+        import raw_merfish_fields as rf
+
+        converted = rf.read_conversion(Path(a.run))
+        if converted and converted[1].get("layout") == "baseline":
+            # a store converted from a run in the baseline shape: that run, and what the store holds
+            say(f"{converted[0].name} was converted from {converted[1]['run']} (sets {', '.join(converted[1]['sets'])})")
+            a.run = converted[1]["run"]
+        if not (Path(a.run) / SPOTS_DIR).is_dir() and (converted or _fields_root(Path(a.run))):
+            # a run saved field by field, a folder inside one, or a store converted from one
+            result = rf.check(Path(a.run), Path(a.work), opts, progress=say)
+            text = json.dumps(result, indent=1, default=float)
+            if a.out:
+                Path(a.out).write_text(text)
+            else:
+                print(text)
+            return 0
+        try:
+            run = detect(a.run)
+        except NotARun as e:
+            raise NotARun(f"{e} Nor is it a run saved field by field (image/ + analysis/ with decoded fields,"
+                          " or H<round>_<library>_set<K>/ folders), or a folder inside one.") from None
         print(f"run: {len(run.sets)} sets, {sum(s.n for s in run.sets):,} molecules,"
               f" {len(run.mats)} cell mats", flush=True)
         metric = opts.get("field_metric", "molecules_per_cell")
@@ -988,7 +1021,11 @@ def main(argv=None) -> int:
             raise NotARun(f"field_metric must be molecules_per_cell, blank_fraction or cells, not {metric}")
         result = check(run, Path(a.work), list(opts.get("genes") or []),
                        None if opts.get("set") in (None, "") else str(opts["set"]), metric,
-                       progress=lambda m: print(f"[{time.time() - started:5.1f} s] {m}", flush=True))
+                       progress=say)
+        if converted:
+            have = [str(x) for x in converted[1].get("sets", [])]
+            result["converted"] = {"store": str(converted[0]), "sets": have, "answers": converted[1]}
+            result["new_sets"] = [s.id for s in run.sets if s.id not in have]
         text = json.dumps(result, indent=1)
         if a.out:
             Path(a.out).write_text(text)

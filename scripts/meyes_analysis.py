@@ -571,10 +571,47 @@ def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
     for col in [c for c in res.columns if c.endswith("_bootstrapping_probability")][:2]:
         ws.put_obs(prefix + col, res[col].to_numpy(dtype=float), {"step": "mapmycells"})
         written.append(prefix + col)
+    stored = into_store(table, ws, written, {"reference": str(ref), "species": species,
+                                             "method": a.get("method", "hierarchical")}) if a.get("into_store") else None
     top = res[[c for c in res.columns if c.endswith("_name")][0]].value_counts().head(12)
-    return {"cells": n, "columns": written, "gene_overlap": overlap,
+    return {"cells": n, "columns": written, "gene_overlap": overlap, "into_store": stored,
             "top_" + [c for c in res.columns if c.endswith("_name")][0]: {str(k): int(v) for k, v in top.items()},
             "note": "Labels are a reference mapping, not ground truth: check them against marker genes (meyes_markers)."}
+
+
+def into_store(table: Table, ws: Workspace, names: list[str], mapmycells: dict | None = None) -> dict:
+    """Workspace columns written into the store itself (a store MERFISHEYES's pipeline made on
+    this computer, the person's own: the agent checks that before asking for this), with DE
+    stats for those of at most 500 labels, as a saved copy has them; consolidated again so the
+    viewer sees them. MapMyCells' answers are recorded in the store's conversion record, so a
+    conversion with more sets types its cells again."""
+    import zarr
+    from spatialdata_cluster import write_column
+
+    store = table.store
+    labels = []
+    for n in names:
+        v = ws.obs(n)
+        cats = v.cat.categories if isinstance(v.dtype, pd.CategoricalDtype) else None
+        if pd.api.types.is_numeric_dtype(cats.dtype if cats is not None else v.dtype):
+            write_column(store, table.name, n, v.astype(float).to_numpy())   # a probability: a number
+        else:
+            write_column(store, table.name, n, pd.Categorical(v.astype(str)))
+            labels.append(n)
+    group = zarr.open_group(str(store), mode="r+", use_consolidated=False)[f"tables/{table.name}"]
+    de_cols = [n for n in labels if ws.obs(n).nunique() <= 500]
+    if de_cols:
+        import de_stats
+
+        de_stats.write_de_stats(group, say, columns=de_cols)
+    if mapmycells is not None:
+        import raw_merfish_fields
+
+        if raw_merfish_fields.read_conversion(store) is not None:
+            raw_merfish_fields.record_conversion(store, {"mapmycells": mapmycells})
+    zarr.consolidate_metadata(str(store))
+    say(f"written into {store.name}: {', '.join(names)}")
+    return {"store": str(store), "columns": names, "de": de_cols}
 
 
 STEPS = {"profile": profile, "niche": niche, "recluster": recluster, "markers": markers, "save": save,

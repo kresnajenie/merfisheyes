@@ -297,6 +297,18 @@ The root `zarr.json` `attributes` of a store we write, beside `spatialdata_attrs
   `agent` confirmed by a person, `sddb`), what bionty checked it against, and
   `matrix_hash`: how `meyes_matrix_hash` was computed (version, the matrix and
   gene names hashed, cells, non-zeros) and its 64-entry sketch (§7.7).
+- **`meyes_conversion`** (a store converted from a raw MERFISH run, 2026-12-04):
+  what it was converted from and every answer given — `layout` (`fields`:
+  saved field by field; `baseline`: the lab pipeline's `final_spots/`), `run`
+  (the run's folder), `sets`, and per layout `library`, `score`, `decoded`
+  (set → the decode folder used, relative to `analysis/`), `masks`, `images`
+  (raw-stack colours), `work` (where its baseline shape is kept) or `mosaics`,
+  `labels_from`; then `min_molecules`, `cluster`, `mapmycells`
+  (`{reference, species, method}`, also written when MapMyCells types the cells
+  of the person's own store later), `pipeline`, `converted_at`. Written by
+  `prepare.py` (`raw_merfish_fields.record_conversion`); read by the raw check
+  so "the remaining sets" is asked of the store alone and converted with the
+  same answers. Not index metadata: `build_metadata.py` leaves it alone.
 - We never write `sddb_provenance` or `sddb`: those say SpatialData-DB
   converted the store.
 

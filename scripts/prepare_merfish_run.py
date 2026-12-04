@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -101,7 +102,7 @@ def layout(sets: list[rm.SpotSet], padding: float = PADDING_UM) -> dict[str, dic
 # ── cells ────────────────────────────────────────────────────────────────
 
 def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: Path | None, log,
-                min_molecules: int = 0):
+                min_molecules: int = 0, source: Path | None = None):
     """The cells as an AnnData: every field's cells after the overlap rule."""
     import anndata as ad
     import pandas as pd
@@ -148,7 +149,10 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     )
     adata.uns["merfisheyes_sections"] = json.dumps(list(shifts.values()))
     adata.uns["merfisheyes_source"] = json.dumps({
-        "kind": "merfish_run", "run": str(run.root),
+        # the run as the person knows it (a run saved field by field: its folder, not the
+        # baseline shape built from it, which is kept beside the output)
+        "kind": "merfish_run", "run": str(source or run.root),
+        **({"baseline": str(run.root)} if source else {}),
         "cells_in_mats": int(sum(len(f.cells) for f in fields)),
         # what the run says about how it was imaged (the store's metadata reads them)
         "um_per_pixel": float(sets[0].xy_um), "um_per_plane": float(sets[0].pix[0]),
@@ -175,7 +179,7 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     return adata
 
 
-def map_my_cells(store: Path, reference: Path, folder: Path, workers: int, log) -> Path:
+def map_my_cells(store: Path, reference: Path, folder: Path, workers: int, log, species: str = "mouse") -> Path:
     """MapMyCells on the store's table, against the reference the person points to (a folder
     of the Allen taxonomy's precomputed stats and markers, as scripts/map_my_cell.py reads):
     returns the labels CSV, joined like any other. Nothing is downloaded."""
@@ -189,8 +193,11 @@ def map_my_cells(store: Path, reference: Path, folder: Path, workers: int, log) 
     table = ad.read_zarr(store / "tables" / "table")
     ad.AnnData(X=table.X, obs=table.obs[[]], var=table.var[[]]).write_h5ad(query)
     log(f"cell types: MapMyCells on {table.n_obs:,} cells against {reference} …")
-    r = subprocess.run([sys.executable, str(Path(__file__).with_name("map_my_cell.py")), str(query), str(work),
-                        "--reference_dir", str(reference), "--n_processors", str(max(1, workers))],
+    # MapMyCells' own Python when it has one (its packages cannot share the pipeline's: MCP-PROTOCOL §3.6)
+    python = os.environ.get("MERFISHEYES_MMC_PYTHON") or sys.executable
+    r = subprocess.run([python, str(Path(__file__).with_name("map_my_cell.py")), str(query), str(work),
+                        "--reference_dir", str(reference), "--species", species,
+                        "--n_processors", str(max(1, workers))],
                        capture_output=True, text=True)
     out = work / "mapping_output.csv"
     if r.returncode != 0 or not out.exists():
@@ -451,7 +458,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         keep_z: bool = False, workers: int = 4, cluster: bool = False,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
-                        mapmycells: Path | None = None, log=print):
+                        mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
+                        log=print):
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -485,7 +493,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
     if not table_done:
         if store.exists():
             shutil.rmtree(store)
-        adata = build_table(run, chosen, shifts, labels_from, log, min_molecules=min_molecules)
+        adata = build_table(run, chosen, shifts, labels_from, log, min_molecules=min_molecules, source=run_folder)
         if adata is None:
             raise SystemExit(f"{run.root.name}: no cell mats for these sets — molecules alone are"
                              " not converted yet")
@@ -515,7 +523,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
         if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
             zarr.consolidate_metadata(str(store))
     if mapmycells:
-        label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), folder, workers, log)]
+        label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), folder, workers, log, species)]
     return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
 
 

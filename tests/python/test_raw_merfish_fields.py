@@ -240,3 +240,109 @@ def test_the_camera_flags_predict_the_orientation(tmp_path):
     rep = rmf.build(rmf.detect(tmp_path / "run"), tmp_path / "work", cut=-0.5, workers=2, log=said.append)["sets"]["1"]
     assert rep["orientation"] == TURN and rep["next_best"] is None          # confirmed, not searched
     assert any("camera flags') lines up" in m for m in said)
+
+
+def add_set(root: Path, k: int = 2) -> None:
+    """A second set of the same fields (its files named for set k), as a run's next section."""
+    import shutil
+
+    src = root / "image" / "LIB" / "H1" / "H1_LIB_set1"
+    dst = root / "image" / "LIB" / "H1" / f"H1_LIB_set{k}"
+    dst.mkdir()
+    for p in src.glob("*.xml"):
+        shutil.copy(p, dst / p.name.replace("zscan1_", f"zscan{k}_"))
+    dec = root / "analysis" / "decode_LIB_run"
+    (dec / f"decode_LIB_run_set{k}").mkdir()
+    for p in (dec / "decode_LIB_run_set1").glob("*.npz"):
+        shutil.copy(p, dec / f"decode_LIB_run_set{k}" / p.name.replace("zscan1_", f"zscan{k}_"))
+    seg = root / "analysis" / "preprocessing" / "SegmentationCellpose4"
+    for p in list(seg.glob("Conv_zscan1_*")):
+        shutil.copy(p, seg / p.name.replace("zscan1_", f"zscan{k}_").replace("_set1", f"_set{k}"))
+
+
+def test_a_folder_inside_the_run_converts_the_run_and_the_store_remembers(tmp_path):
+    """People point at the folder they work in (Sam's decode folder): the run above it is
+    found, converted, and the store records the run and every answer."""
+    import prepare
+
+    make_fields_run(tmp_path / "run")
+    inside = tmp_path / "run" / "analysis" / "decode_LIB_run"
+    root, pointed = rmf.find_root(inside)
+    assert root == (tmp_path / "run").resolve() and pointed == inside.resolve()
+    assert prepare.recognise(inside) == "merfish_fields"
+    lines = []
+    assert prepare.prepare(inside, tmp_path / "out", fields={"score": -0.5}, workers=2, log=lines.append) == 0, lines
+    store = tmp_path / "out" / "run.zarr"            # named for the run, not the folder pointed at
+    conv = rmf.read_conversion(tmp_path / "out")[1]
+    assert conv["run"] == str(root) and conv["sets"] == ["1"] and conv["score"] == -0.5
+    assert conv["decoded"] == {"1": "decode_LIB_run/decode_LIB_run_set1"}
+    assert conv["masks"] == "preprocessing/SegmentationCellpose4" and conv["layout"] == "fields"
+    assert Path(conv["work"]) == (tmp_path / "out.work").resolve()
+    assert json.loads((tmp_path / "out" / "stats.json").read_text())["input"] == "merfish_fields"
+    # the run as the person knows it, not the work folder its baseline shape was built in
+    meta = json.loads((store / "zarr.json").read_text())["attributes"]["meyes_metadata"]
+    assert meta["sample_id"] == "run"
+
+
+def test_a_second_decode_is_a_question_and_the_answer_needs_no_new_walk(tmp_path, monkeypatch):
+    import shutil
+
+    import prepare
+
+    make_fields_run(tmp_path / "run")
+    dec = tmp_path / "run" / "analysis" / "decode_LIB_run"
+    shutil.copytree(dec / "decode_LIB_run_set1", dec / "XXXXdecode_LIB_run_set1old")
+    work = tmp_path / "out.work"
+    run = rmf.detect_cached(tmp_path / "run", work)
+    q = next(q for q in run.questions if q["key"] == "decoded:1")
+    assert set(q["options"]) == {"decode_LIB_run/decode_LIB_run_set1", "decode_LIB_run/XXXXdecode_LIB_run_set1old"}
+    assert q["suggest"] == "decode_LIB_run/decode_LIB_run_set1"         # the old one marked so is not suggested
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", fields={"score": -0.5}, log=lines.append) == 3
+    assert any("unanswered" in l and "decoded more than once" in l for l in lines)
+    # answering decides again on what was found: the run is not walked a second time
+    monkeypatch.setattr(rmf, "walk", lambda *a, **k: (_ for _ in ()).throw(AssertionError("walked again")))
+    run = rmf.detect_cached(tmp_path / "run", work, decoded={"1": q["suggest"]})
+    assert run.questions == [] and run.sets[0].decode_dir.name == "decode_LIB_run_set1"
+
+
+def test_the_check_asks_and_estimates_and_a_store_asks_only_for_the_rest(tmp_path):
+    """Use case B: "process the remaining sets" — the store says what it holds and how it was
+    made; the check offers the rest with the same answers; converting again builds only the
+    new set's baseline."""
+    import prepare
+
+    make_fields_run(tmp_path / "run")
+    add_set(tmp_path / "run")
+    res = rmf.check(tmp_path / "run", tmp_path / "check", {}, progress=lambda *_: None)
+    assert res["layout"] == "fields" and [p["set"] for p in res["per_set"]] == ["1", "2"]
+    assert res["score"]["suggested"] in rmf.SCORE_CUTS and res["score"]["blank_share"] > 0
+    assert res["frame"]["orientation"] == TURN and res["images"]["raw_stacks"] is False
+    assert res["estimate"]["molecules"] > 0 and res["estimate"]["hours"] >= 0
+    assert Path(res["plots"]["scores"]).exists() and res["questions"] == []
+
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", sets="1", fields={"score": -0.5}, workers=2,
+                           log=lines.append) == 0, lines
+    later = rmf.check(tmp_path / "out", tmp_path / "check2", {}, progress=lambda *_: None)
+    assert later["converted"]["sets"] == ["1"] and later["new_sets"] == ["2"]
+    assert later["sets_estimated"] == ["2"] and later["score"]["cut"] == -0.5      # the answer given before
+
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out2", sets="1-2", workers=2, log=lines.append,
+                           fields={"score": -0.5, "work": tmp_path / "out.work"}) == 0, lines
+    assert any(l == "set 1: written before" for l in lines)
+    assert rmf.read_conversion(tmp_path / "out2")[1]["sets"] == ["1", "2"]
+    one, two = (json.loads((tmp_path / o / "stats.json").read_text())["cells"] for o in ("out", "out2"))
+    assert two == 2 * one                       # set 2 is set 1's fields again: twice the cells
+
+
+def test_a_redo_beside_the_folder_named_is_suggested_over_the_one_inside_it():
+    """Sam's run: the person names the folder holding every set's decodes; set 11 was decoded
+    again beside it (`…_set11new`). Naming the umbrella says nothing about set 11 — the redo
+    is suggested; naming one decode exactly still wins."""
+    opts = {"decode_X/decode_X_set11": 431, "decode_X_set11new": 431}
+    assert rmf._suggest(opts, "decode_X") == "decode_X_set11new"
+    assert rmf._suggest(opts, "decode_X/decode_X_set11") == "decode_X/decode_X_set11"
+    old = {"decode_X/XXXXdecode_X_set20old": 313, "decode_X/decode_X_set20": 392}
+    assert rmf._suggest(old, "decode_X") == "decode_X/decode_X_set20"

@@ -176,7 +176,44 @@ The server instructions, `meyes_guide` and the error texts say this;
 checkouts, environment variables and `pip`. A raw run's check
 answers with the questions to ask before converting, built from the run
 (sets, the `.h5ad` files beside it, disk and time, mosaic folders,
-metadata), so a session with no guide has them ready.
+metadata; for a run saved field by field also a set decoded twice, the score
+and cell cutoffs with their tables, cell types, images and memory), so a
+session with no guide has them ready.
+
+**Long steps outlive the session (2026-12-04).** A conversion, a raw check
+and the analysis steps run apart from the package's server
+(`scripts/meyes_job.py`, started in its own session; a conversion at low
+priority with half the idle cores, 1–8): its output goes to a job folder
+(`log.txt`) and its state to `status.json` (`running | done | failed |
+stopped`; a runner whose process is gone was stopped by a restart). Each job
+has a record, `jobs/<id>/job.json`, beside the cache. So closing the app, the
+session or the server stops nothing, and a later session — Claude Desktop or
+Claude Code — finds the job: `meyes_job` without an id lists the jobs on this
+computer; `meyes_job(id)` follows one, finishes a conversion that ended while
+no one watched (the move into place, the link), or resumes one a restart
+stopped (a raw run keeps its work: a field-by-field run's baseline shape in
+`<output>.work`, built per set); `meyes_job(id, stop=true)` stops one. The
+same `meyes_open_local` call does the same. The agent says how long a
+conversion takes (the raw check estimates hours, disk and memory against what
+the computer has free), then monitors; a client that can wait in the
+background reports each set as it finishes. A computer with a scheduler
+(SLURM) is not used yet: the job folder is the same either way.
+
+**Raw runs: from any folder, and the rest later.** A raw check takes the run,
+any folder inside a run saved field by field (people name their decode
+folder), or a store converted from one. A converted store records the run and
+every answer (`meyes_conversion`, [metadata.md](metadata.md) §4): the check of
+a store says which sets remain, the answers it was made with, and asks only
+the new questions; converting again into the same folder rebuilds one store
+with all the sets, reusing the sets already built.
+
+**Cell types into the person's own store.** `meyes_mapmycells` writes its
+labels (names as labels with DE stats for those of ≤ 500 values,
+probabilities as numbers) into the store itself when MERFISHEYES prepared it
+on this computer (the `meyes_set_metadata` rule: `stats.json` beside it) and
+records the reference in `meyes_conversion`, so a rebuild with more sets types
+the cells again. Anyone else's store is left alone: the labels stay in the
+workspace and the view, and `meyes_save_analysis` writes a copy.
 
 **Metadata a person gives.**
 

@@ -1,11 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { parquetReadObjects } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 
-import { cacheRoot, findPrepare, PIPELINE_MISSING, pipelinePython, run } from "./convert.ts";
+import {
+  cacheRoot,
+  findPrepare,
+  follow,
+  PIPELINE_MISSING,
+  pipelinePython,
+  runnerState,
+  startDetached,
+  stopDetached,
+} from "./convert.ts";
 import { local, type OpenedDataset } from "./serve.ts";
 
 /**
@@ -45,10 +54,63 @@ export interface Job {
   want?: string[] | null;
   /** What the job is for (an input and its options): one at a time. */
   key?: string;
+  /** The folder of its detached step (scripts/meyes_job.py): status and log. */
+  runner?: string;
   done: Promise<void>;
 }
 
 const jobs = new Map<string, Job>();
+
+/**
+ * Jobs outlive this server (MCP-PROTOCOL §3.6): each has a record on disk,
+ * jobs/<id>/job.json, and its step runs apart (startDetached), so a later
+ * session — after the app, the server or the computer restarted — finds it
+ * by id, follows it, finishes it or resumes it.
+ */
+export function jobsRoot(): string {
+  return join(dirname(cacheRoot()), "jobs");
+}
+
+interface JobRecord {
+  id: string;
+  step: Step;
+  key?: string;
+  started: number;
+  runner?: string;
+  /** An analysis step's result file. */
+  out?: string;
+  want?: string[] | null;
+  /** What a tool needs to pick the job up again (a conversion's arguments). */
+  tool?: Record<string, unknown>;
+  /** What it works on, for the list. */
+  what?: string;
+}
+
+function saveRecord(r: JobRecord): void {
+  const dir = join(jobsRoot(), r.id);
+
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "job.json"), JSON.stringify(r, null, 1));
+}
+
+function readRecord(id: string): JobRecord | null {
+  try {
+    return JSON.parse(readFileSync(join(jobsRoot(), id, "job.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** How a step's job is picked up again from its record (conversions: the tool
+ * calls convert() again, which follows, finishes or resumes it). */
+const resumers = new Map<Step, (tool: Record<string, unknown>, onLine: (l: string) => void, onRunner: (d: string) => void) => Promise<Record<string, unknown>>>();
+
+export function resumeWith(
+  step: Step,
+  fn: (tool: Record<string, unknown>, onLine: (l: string) => void, onRunner: (d: string) => void) => Promise<Record<string, unknown>>,
+): void {
+  resumers.set(step, fn);
+}
 
 /** How long a tool waits for its step before handing back the job (a
  * client may cut a tool call off after a few minutes). */
@@ -143,11 +205,14 @@ async function startJob(
     join(dirname(script()), "requirements.txt"),
   );
   const id = `${step}-${randomBytes(4).toString("hex")}`;
+  const dir = join(jobsRoot(), id);
 
-  mkdirSync(join(work, "jobs"), { recursive: true });
-  const argsFile = join(work, "jobs", `${id}.args.json`);
-  const outFile = join(work, "jobs", `${id}.out.json`);
+  mkdirSync(work, { recursive: true });
+  const runner = join(dir, "run");
+  const argsFile = join(dir, "args.json");
+  const outFile = join(dir, "out.json");
 
+  mkdirSync(dir, { recursive: true });
   writeFileSync(argsFile, JSON.stringify(args));
   const job = {
     id,
@@ -156,14 +221,25 @@ async function startJob(
     status: "running",
     started: Date.now(),
     lines: [],
+    runner,
   } as unknown as Job;
 
-  job.done = run(python, argv(argsFile, outFile), (l) => {
+  startDetached(runner, python, argv(argsFile, outFile));
+  saveRecord({ id, step, started: job.started, runner, out: outFile, what: dataset?.store ?? String(args.run ?? "") });
+  job.done = settle(job, outFile);
+  jobs.set(id, job);
+
+  return job;
+}
+
+/** Follow a detached analysis step to its end and take its result. */
+function settle(job: Job, outFile: string): Promise<void> {
+  return follow(job.runner!, (l) => {
     if (/warning|warn\(/i.test(l)) return;
     job.lines.push(l);
     if (job.lines.length > 200) job.lines.splice(0, 100);
   }).then(
-    async ({ code }) => {
+    async ({ code, state }) => {
       if (code === 0 && existsSync(outFile)) {
         job.result = JSON.parse(readFileSync(outFile, "utf8"));
         job.status = "done";
@@ -175,11 +251,13 @@ async function startJob(
       } else {
         job.status = "failed";
         job.error =
-          job.lines
-            .filter((l) => l.startsWith("ERROR: "))
-            .map((l) => l.slice(7))
-            .join(" ") ||
-          `The step stopped (exit ${code}): ${job.lines.slice(-6).join(" | ")}`;
+          state === "stopped"
+            ? "The step was stopped (or the computer restarted) before it ended: run it again."
+            : job.lines
+                .filter((l) => l.startsWith("ERROR: "))
+                .map((l) => l.slice(7))
+                .join(" ") ||
+              `The step stopped (exit ${code}): ${job.lines.slice(-6).join(" | ")}`;
       }
     },
     (e) => {
@@ -187,9 +265,6 @@ async function startJob(
       job.error = (e as Error).message;
     },
   );
-  jobs.set(id, job);
-
-  return job;
 }
 
 /**
@@ -200,7 +275,9 @@ async function startJob(
 export function trackJob(
   step: Step,
   key: string,
-  work: (onLine: (l: string) => void) => Promise<Record<string, unknown>>,
+  work: (onLine: (l: string) => void, onRunner: (dir: string) => void) => Promise<Record<string, unknown>>,
+  tool?: Record<string, unknown>,
+  id?: string,
 ): Job {
   const running = [...jobs.values()].find(
     (j) => j.key === key && j.status === "running",
@@ -208,20 +285,34 @@ export function trackJob(
 
   if (running) return running;
   const job = {
-    id: `${step}-${randomBytes(4).toString("hex")}`,
+    id: id ?? `${step}-${randomBytes(4).toString("hex")}`,
     step,
     key,
     status: "running",
     started: Date.now(),
     lines: [],
   } as unknown as Job;
+  const record: JobRecord = {
+    id: job.id,
+    step,
+    key,
+    started: job.started,
+    tool,
+    what: typeof tool?.path === "string" ? tool.path : undefined,
+  };
+
+  if (tool) saveRecord(record);
   const onLine = (l: string) => {
     if (/warning|warn\(/i.test(l)) return;
     job.lines.push(l);
     if (job.lines.length > 200) job.lines.splice(0, 100);
   };
+  const onRunner = (dir: string) => {
+    job.runner = dir;
+    if (tool) saveRecord({ ...record, runner: dir });
+  };
 
-  job.done = work(onLine).then(
+  job.done = work(onLine, onRunner).then(
     (result) => {
       job.result = result;
       job.status = "done";
@@ -243,15 +334,85 @@ export async function waitFor(job: Job, ms = WAIT_MS): Promise<Job> {
   return job;
 }
 
+/** A job by id: this server's, else one a server before it started (from its
+ * record on disk: followed if it still runs, finished if it ended, resumed
+ * if it was stopped). */
 export function jobById(id: string): Job {
   const job = jobs.get(id);
 
-  if (!job)
-    throw new Error(
-      `No job "${id}" in this session (jobs last as long as the MERFISHEYES server).`,
-    );
+  if (job) return job;
+  const r = /^[\w-]+$/.test(id) ? readRecord(id) : null;
 
-  return job;
+  if (!r)
+    throw new Error(`No job "${id}" on this computer: meyes_job without an id lists them.`);
+  if (r.tool) {
+    const resume = resumers.get(r.step);
+
+    if (!resume) throw new Error(`Job "${id}" (${r.step}) cannot be picked up again: run the step again.`);
+
+    return trackJob(r.step, r.key ?? id, (onLine, onRunner) => resume(r.tool!, onLine, onRunner), r.tool, id);
+  }
+  const back = {
+    id,
+    step: r.step,
+    status: "running",
+    started: r.started,
+    lines: [],
+    runner: r.runner,
+    want: r.want,
+  } as unknown as Job;
+
+  back.done = settle(back, r.out ?? join(jobsRoot(), id, "out.json"));
+  jobs.set(id, back);
+
+  return back;
+}
+
+/** Stop a job's detached step. */
+export function stopJob(id: string): string {
+  const job = jobs.get(id);
+  const runner = job?.runner ?? readRecord(id)?.runner;
+
+  if (!runner) return `Job "${id}" has no step running apart that could be stopped.`;
+
+  return stopDetached(runner)
+    ? `Stopping job ${id}. What it wrote is kept: a conversion resumes when it is asked for again with the same options.`
+    : `Job ${id} is not running.`;
+}
+
+/** The jobs on this computer, latest first: what each works on and how it stands. */
+export function listJobs(limit = 15): string[] {
+  let ids: string[] = [];
+
+  try {
+    ids = readdirSync(jobsRoot());
+  } catch {
+    /* none yet */
+  }
+  const records = ids
+    .map((i) => readRecord(i))
+    .filter((r): r is JobRecord => r !== null)
+    .sort((a, b) => b.started - a.started)
+    .slice(0, limit);
+
+  return records.map((r) => {
+    const mem = jobs.get(r.id);
+    const st = r.runner ? runnerState(r.runner) : null;
+    const state = mem?.status ?? (st ? (st.state === "done" ? "done" : st.state) : "unknown");
+    const last = mem?.lines.at(-1) ?? (r.runner ? lastLine(r.runner) : "");
+
+    return `${r.id} — ${r.step}${r.what ? ` of ${r.what}` : ""}: ${state}, started ${new Date(r.started).toLocaleString()}${last ? `; last: ${last}` : ""}`;
+  });
+}
+
+function lastLine(runner: string): string {
+  try {
+    const t = readFileSync(join(runner, "log.txt"), "utf8").trimEnd().split("\n");
+
+    return t.at(-1)?.slice(0, 200) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 /** A float32 .npy (as numpy saves it) as rows of [x, y], NaN kept. */

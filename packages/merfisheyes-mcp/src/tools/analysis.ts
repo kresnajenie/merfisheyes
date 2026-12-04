@@ -11,14 +11,16 @@ import {
   type Job,
   type Step,
   jobById,
+  listJobs,
   startRawCheck,
   startStep,
+  stopJob,
   waitFor,
   workspaceFor,
 } from "../local/analysis.ts";
 import { mapmycellsPython, SetupNeeded } from "../local/convert.ts";
 import { local } from "../local/serve.ts";
-import { FIELD_NAMES, FIELDS } from "../local/metadata.ts";
+import { FIELD_NAMES, FIELDS, readMetadata } from "../local/metadata.ts";
 import { openedResult } from "./local.ts";
 
 /**
@@ -62,6 +64,8 @@ const compact = (v: unknown, max = 20_000) => {
  * from what the run holds (RAW-MERFISH step 4), so an agent with no guide and
  * no other knowledge has them ready. */
 export function askBeforeConverting(r: Record<string, unknown>): string[] {
+  if (r.layout === "fields") return askFieldRun(r);
+  if (r.converted) return askRemaining(r, baselineCall(r));
   const sets = Array.isArray(r.per_set) ? (r.per_set as { set: string }[]).map((p) => p.set) : [];
   const est = (r.conversion_estimate ?? {}) as { store_gb?: number; minutes?: number };
   const h5ads = (r.h5ad_files ?? []) as string[];
@@ -83,6 +87,137 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
       : []),
     `${mosaics.length ? 5 : 4}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
     `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
+  ];
+}
+
+type Est = { molecules: number; hours: number; work_gb: number; store_gb: number; memory_gb: number; workers: number };
+type Q = { key: string; text: string; options: Record<string, number> | string[]; suggest: string | null };
+
+const cost = (e?: Est | null) =>
+  e
+    ? `about ${e.hours < 1 ? `${Math.max(1, Math.round(e.hours * 60))} min` : `${e.hours} h`} with ${e.workers} workers, ${(e.molecules / 1e6).toFixed(0)} M molecules, ${e.work_gb} GB of work files + ${e.store_gb} GB store, ~${e.memory_gb} GB memory`
+    : "";
+
+/** The call that converts a run saved field by field with the given answers. */
+function fieldCall(run: string, a: Record<string, unknown>): string {
+  const keep = Object.entries(a).filter(([, v]) => v !== undefined && v !== null);
+
+  return `meyes_open_local with ${JSON.stringify({ path: run, ...Object.fromEntries(keep) })}`;
+}
+
+/** After a check of a run saved field by field (Sam's, Mahsa's layout). */
+function askFieldRun(r: Record<string, unknown>): string[] {
+  if (r.converted) return askRemaining(r, fieldCall(String(r.run), answersOf(r)));
+  const per = (r.per_set ?? []) as { set: string; positions: number; decoded: number; incomplete?: boolean }[];
+  const qs = (r.questions ?? []) as Q[];
+  const score = (r.score ?? {}) as {
+    cutoffs?: { cutoff: number; candidates_kept: number; blank_share_of_kept: number }[];
+    suggested?: number;
+    blank_share?: number;
+  };
+  const cells = (r.cells ?? {}) as {
+    suggested_cutoff?: number | null;
+    median?: number;
+    cutoffs?: { cutoff: number; cells_left_out: number; molecules_left_out: number }[];
+  };
+  const img = (r.images ?? {}) as { raw_stacks?: boolean; colours?: number };
+  const res = (r.resources ?? {}) as { disk_free_gb?: number; memory_free_gb?: number };
+  const pct = (x: number) => `${(100 * x).toFixed(x < 0.01 ? 1 : 0)}%`;
+  const lines: string[] = [];
+  let n = 0;
+  const q = (t: string) => lines.push(`${++n}. ${t}`);
+
+  q(
+    `Sets: all ${per.length} (${per.map((p) => p.set).join(", ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${per.some((p) => p.incomplete) ? ` Not fully decoded: ${per.filter((p) => p.incomplete).map((p) => `set ${p.set} (${p.decoded} of ${p.positions} fields)`).join(", ")} — convert as they are, or leave them out?` : ""}`,
+  );
+  for (const x of qs) q(x.text);
+  q(
+    `Score cutoff (the decoder's scoreA; the plot shows genes against blank codewords, which only noise decodes to; blanks are ${pct(score.blank_share ?? 0)} of all candidates): ${(score.cutoffs ?? []).map((c) => `≥ ${c.cutoff}: keeps ${pct(c.candidates_kept)} of candidates, ${pct(c.blank_share_of_kept)} of them blanks`).join("; ")}. Suggested: ${score.suggested} (the loosest that keeps blanks at or under 5%).`,
+  );
+  q(
+    cells.suggested_cutoff
+      ? `Cell cutoff: masks with few molecules are fragments, not cells (median ${cells.median} molecules per cell; the plot shows two populations). Suggested: leave out cells under ${cells.suggested_cutoff} — ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells, ${pct(c.molecules_left_out)} of their molecules`).join("; ")}. Or none.`
+      : `Cell cutoff: one population of cells (median ${cells.median ?? "?"} molecules), no fragment group to cut — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`,
+  );
+  q(
+    "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
+  );
+  if (img.raw_stacks)
+    q(
+      `Images: DAPI from the raw stacks (raw_images=[-1], the default), other colours of the ${img.colours ?? "?"} (e.g. [0, -1]), or none ([]).`,
+    );
+  q(
+    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}The work files stay in <output>.work so later sets build only themselves — the person may delete them once all sets are done.`,
+  );
+  q(
+    `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
+  );
+
+  return [
+    "",
+    ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
+    "Show the person the plots and ask in ONE message, each with your recommendation (do not convert until they answer):",
+    ...lines,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, cluster, mapmycells, raw_images, metadata.`,
+    "The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list). Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.",
+  ];
+}
+
+/** The answers a store records, as meyes_open_local's arguments. */
+function answersOf(r: Record<string, unknown>): Record<string, unknown> {
+  const a = ((r.converted as { answers?: Record<string, unknown> })?.answers ?? {}) as Record<string, unknown>;
+  const mmc = a.mapmycells as { reference?: string; species?: string } | null;
+
+  return {
+    output: dirname(String((r.converted as { store: string }).store)),
+    sets: [...((r.converted as { sets: string[] }).sets ?? []), ...((r.new_sets ?? []) as string[])],
+    score: a.score,
+    decoded: a.decoded,
+    masks: a.masks,
+    library: a.library,
+    raw_images: a.images ?? undefined,
+    min_molecules: a.min_molecules || undefined,
+    cluster: a.cluster,
+    mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
+  };
+}
+
+function baselineCall(r: Record<string, unknown>): string {
+  const a = ((r.converted as { answers?: Record<string, unknown> })?.answers ?? {}) as Record<string, unknown>;
+  const mmc = a.mapmycells as { reference?: string; species?: string } | null;
+
+  return fieldCall(String(r.run), {
+    output: dirname(String((r.converted as { store: string }).store)),
+    sets: [...((r.converted as { sets: string[] }).sets ?? []), ...((r.new_sets ?? []) as string[])],
+    mosaics: a.mosaics ?? undefined,
+    labels_from: a.labels_from ?? undefined,
+    min_molecules: a.min_molecules || undefined,
+    cluster: a.cluster,
+    mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
+  });
+}
+
+/** A store converted before: what it holds, the answers it was made with,
+ * and the remaining sets' questions only. */
+function askRemaining(r: Record<string, unknown>, call: string): string[] {
+  const c = r.converted as { store: string; sets: string[]; answers: Record<string, unknown> };
+  const fresh = (r.new_sets ?? []) as string[];
+  const qs = ((r.questions ?? []) as Q[]).map((q) => q.text);
+  const a = c.answers ?? {};
+
+  if (!fresh.length)
+    return ["", `${basename(c.store)} already holds every set of ${r.run} (${c.sets.join(", ")}): nothing remains to convert.`];
+
+  return [
+    "",
+    `${basename(c.store)} holds sets ${c.sets.join(", ")} of ${r.run}; ${fresh.length} more ${fresh.length === 1 ? "is" : "are"} there: ${fresh.join(", ")}.`,
+    `It was converted with: ${Object.entries({ score: a.score, decoded: a.decoded, masks: a.masks, "cell cutoff": a.min_molecules, clusters: a.cluster, mapmycells: a.mapmycells, images: a.images ?? a.mosaics }).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join("; ")}.`,
+    ...(((r.flags ?? []) as string[]).length ? ["Flags:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`)] : []),
+    "Ask the person in ONE message (do not convert until they answer):",
+    `1. Convert the remaining sets with the same answers? The store is rebuilt holding all sets (${cost(r.estimate as Est)} for the new ones; the sets built before are reused from the work folder). The old store stays until the new one validates; columns added to it by hand are not carried over (MapMyCells is run again when it was run before).`,
+    ...qs.map((t, i) => `${i + 2}. ${t}`),
+    `Then: ${call}${qs.length ? " — plus decoded for the sets asked about" : ""}.`,
+    "It runs apart from this conversation; follow it with meyes_job and report each set as it finishes.",
   ];
 }
 
@@ -268,7 +403,7 @@ Name clusters from that evidence (and the literature), mark uncertain names with
     "meyes_mapmycells",
     {
       title: "Cell types with MapMyCells, against a reference the person points to",
-      description: `Cell types for the open dataset's cells with MapMyCells (the Allen Institute's cell_type_mapper), against a taxonomy reference ON THIS COMPUTER that the person points to: a folder with, for mouse (the Allen whole mouse brain taxonomy), mouse/precomputed_stats_ABC_revision_230821.h5, mouse/mouse_markers_230821.json and mouse/gene.csv; for human, human/precomputed_stats.siletti.training.h5, human/query_markers.n10.20240221800.json and human/gene.csv. Writes the levels' names (class_name, subclass_name, supertype_name, cluster_name; mmc_… if the store already has them) and their bootstrapping probabilities as label columns, shown in the view at once; meyes_markers checks them, meyes_save_analysis keeps them.
+      description: `Cell types for the open dataset's cells with MapMyCells (the Allen Institute's cell_type_mapper), against a taxonomy reference ON THIS COMPUTER that the person points to: a folder with, for mouse (the Allen whole mouse brain taxonomy), mouse/precomputed_stats_ABC_revision_230821.h5, mouse/mouse_markers_230821.json and mouse/gene.csv; for human, human/precomputed_stats.siletti.training.h5, human/query_markers.n10.20240221800.json and human/gene.csv. Writes the levels' names (class_name, subclass_name, supertype_name, cluster_name; mmc_… if the store already has them) and their bootstrapping probabilities as label columns, shown in the view at once — and into the store itself when it is the person's own (one MERFISHEYES prepared on this computer: a converted folder), so they last; anyone else's store is left alone and meyes_save_analysis keeps them in a copy. meyes_markers checks them.
 Before calling, ask the person (one message): which reference folder (MapMyCells needs one; do not offer to download it unless they ask — most labs keep their own), the species, all cells or a subset (cells=…), and the method: hierarchical (default, Allen's bootstrapped markers) or correlation (faster, coarser). The first use needs MapMyCells' own environment (about 900 MB, set up once): this tool then says so — ask, and only on their yes call meyes_setup_converter with mapmycells=true. Mapping runs as a job (about 30 s per 3,000 cells plus loading the reference; meyes_job). Say the labels are a reference mapping: check them against marker genes before naming anything.`,
       inputSchema: z.strictObject({
         path,
@@ -280,10 +415,24 @@ Before calling, ask the person (one message): which reference folder (MapMyCells
         species: z.enum(["mouse", "human"]).default("mouse"),
         method: z.enum(["hierarchical", "correlation"]).default("hierarchical"),
         cells: cellsSpec.optional().describe("Only these cells (default: all)"),
+        into_store: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Write the labels into the store itself when it is the person's own (MERFISHEYES prepared it on this computer); false keeps them in the workspace only",
+          ),
       }),
       annotations: ACT,
     },
-    async ({ path: p, reference, ...a }) => {
+    async ({ path: p, reference, into_store, ...a }) => {
+      let ours = false;
+
+      try {
+        readMetadata(local.dataset(p).store); // refuses a store MERFISHEYES did not prepare here
+        ours = into_store;
+      } catch {
+        /* someone else's store, or none open: the workspace only */
+      }
       try {
         process.env.MERFISHEYES_MMC_PYTHON = mapmycellsPython();
       } catch (e) {
@@ -298,7 +447,14 @@ Before calling, ask the person (one message): which reference folder (MapMyCells
         throw e;
       }
 
-      return runStep("mapmycells", { reference: resolve(reference.replace(/^~(?=$|\/)/, homedir())), ...a }, p);
+      return runStep(
+        "mapmycells",
+        { reference: resolve(reference.replace(/^~(?=$|\/)/, homedir())), ...a, into_store: ours },
+        p,
+        ours
+          ? ["The labels are written into the store itself (with marker stats for class and subclass): they stay when MERFISHEYES restarts, and a later conversion of more sets runs MapMyCells again with the same reference."]
+          : ["The store is not one MERFISHEYES prepared on this computer, so it is left as it is: the labels are in the workspace and the view; meyes_save_analysis keeps them in a copy."],
+      );
     },
   );
 
@@ -435,7 +591,10 @@ Default place: beside the original, <name>_merfisheyes.zarr / .h5ad. open=true (
     "meyes_raw_check",
     {
       title: "Sanity-check a raw MERFISH run before converting it",
-      description: `Check a raw MERFISH run folder on this computer before it is converted: the lab pipeline's output with final_spots/ (one .npz per set: XF + genes, already stitched, de-duplicated and score-filtered) and final_mats/ or final_matsWithGFP/ (one cell × gene .npz per field). Reads only; nothing is written beside the run.
+      description: `Check a raw MERFISH run on this computer before it is converted. Reads only; nothing is written beside the run. Two layouts:
+- A run saved field by field, as the storm-control scopes leave it (image/<library>/H<round>/…_set<K>/ with one .xml per field, and analysis/ with the decoder's per-field .npz and any Cellpose masks; or H<round>_<library>_set<K>/ folders): path may be the run or ANY folder inside it (a decode folder, a set's folder) — the run is found above it. Returns its sets (and any not fully decoded), the choices its folders leave open (a set decoded twice, two mask folders) with a suggestion, the decoder's scores against the blank codewords (the score-cutoff question, plot "scores"), molecules per cell on sampled fields (the cell-cutoff question, plot "cells"), the fields' orientation and camera found from the overlaps, whether raw stacks give images, and what converting costs here (hours, disk, memory, against what this computer has free). Takes a few minutes; listing a run on a network share the first time can take 20 (remembered after).
+- A STORE converted from a raw run before (path = the store or its folder): what it holds, the answers it was made with, the sets still to convert and only their questions — "process the remaining sets".
+- The lab pipeline's stitched output with final_spots/ (one .npz per set: XF + genes, already stitched, de-duplicated and score-filtered) and final_mats/ or final_matsWithGFP/ (one cell × gene .npz per field).
 Returns a summary (sets, fields, molecules, cells before / after the field-overlap rule, blank fraction, score range, molecules per cell), flags (missing fields, fields or sets that stand out, genes no commoner than the blanks, blanks decoded too often, spots that look not de-duplicated, fields imaged twice), notes (what is normal for the lab's runs) and plots as images: overview (every set's cells, coloured by the first gene's molecules per cell), fields (each set's field grid, outliers outlined), genes (molecules per codeword against the blanks) and, when genes are given, molecules (the XF + genes plot: every molecule of each gene in one set).
 Takes about 15 s plus about 1 s per million molecules of the set drawn (runs in MERFISHEYES's own Python; the first use needs the one-time setup — ask, then meyes_setup_converter). Long runs hand back a job for meyes_job.
 Show the person the plots, read the flags out with what they mean, and ask before converting — in the same message, ask which folders of mosaics to place under the cells (the result's "mosaics"), and ask for what the run does not record (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description; each takes a value, "unknown" or "N/A") and pass every answer to meyes_open_local as metadata. A folder in another layout is refused with what it lacks.
@@ -445,7 +604,9 @@ Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in 
           .string()
           .min(1)
           .max(4096)
-          .describe("The run folder (holding final_spots/)"),
+          .describe(
+            "The run folder, any folder inside it (e.g. a decode folder), or a store converted from it (to convert the remaining sets)",
+          ),
         genes: z
           .array(z.string().min(1).max(100))
           .max(6)
@@ -463,18 +624,39 @@ Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in 
           .default("molecules_per_cell")
           .describe("What colours the field grid"),
         plots: z
-          .array(z.enum(["overview", "fields", "genes", "molecules"]))
+          .array(z.enum(["overview", "fields", "genes", "molecules", "scores", "cells"]))
           .optional()
           .describe("The plots to return as images (default: all made)"),
+        score: z
+          .number()
+          .optional()
+          .describe("A run saved field by field: check at this score cutoff (default: the suggested one)"),
+        decoded: z
+          .record(z.string().max(20), z.string().min(1).max(1000))
+          .optional()
+          .describe("A run saved field by field: answers already given (set → decode folder)"),
+        masks: z.string().max(1000).optional(),
+        library: z.string().max(200).optional(),
+        sets: z
+          .array(z.string().min(1).max(20))
+          .max(500)
+          .optional()
+          .describe("A run saved field by field: the sets to estimate (default: all, or those a store lacks)"),
+        fresh: z
+          .boolean()
+          .default(false)
+          .describe("A run saved field by field: list its folders again (sets decoded since the last listing, which the answer dates)"),
       }),
       annotations: { ...ACT, readOnlyHint: true, idempotentHint: true },
     },
-    async ({ path: p, genes, set, field_metric, plots }) => {
+    async ({ path: p, genes, set, field_metric, plots, score, decoded, masks, library, sets, fresh }) => {
       try {
         const folder = p.startsWith("~")
           ? join(homedir(), p.slice(1))
           : resolve(p);
-        const job = await startRawCheck(folder, { genes, set, field_metric });
+        const job = await startRawCheck(folder, {
+          genes, set, field_metric, score, decoded, masks, library, sets: sets?.join(","), fresh,
+        });
 
         job.want = plots ?? null;
 
@@ -500,17 +682,25 @@ Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in 
   server.registerTool(
     "meyes_job",
     {
-      title: "Wait for an analysis job",
+      title: "Follow, list or stop a long job",
       description:
-        "The result of a step that was still running (meyes_open_local's conversions, meyes_set_metadata, meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_save_analysis and meyes_raw_check hand back a job id when they take longer than a tool call): waits up to wait_seconds more, then answers with the result or that it is still running.",
+        "The result of a step that was still running (meyes_open_local's conversions, meyes_set_metadata, meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_mapmycells, meyes_save_analysis and meyes_raw_check hand back a job id when they take longer than a tool call): waits up to wait_seconds more, then answers with the result or how far it got. Jobs run apart from MERFISHEYES's server and this conversation: they go on when the app, the session or the server closes, and a job started in an earlier session is picked up by its id (a conversion that ended while no one watched is finished then; one stopped by a restart resumes). Without an id: the jobs on this computer, latest first. stop=true stops one (what it wrote is kept; a conversion resumes when asked for again).",
       inputSchema: z.strictObject({
-        id: z.string().min(1).max(100),
+        id: z.string().min(1).max(100).optional(),
         wait_seconds: z.number().int().min(0).max(50).default(45),
+        stop: z.boolean().default(false),
       }),
-      annotations: { ...ACT, readOnlyHint: true, idempotentHint: true },
+      annotations: { ...ACT, readOnlyHint: false, idempotentHint: true },
     },
-    async ({ id, wait_seconds }) => {
+    async ({ id, wait_seconds, stop }) => {
       try {
+        if (!id) {
+          const list = listJobs();
+
+          return text(list.length ? ["Jobs on this computer, latest first:", ...list].join("\n") : "No jobs on this computer yet.");
+        }
+        if (stop) return text(stopJob(id));
+
         return report(await waitFor(jobById(id), wait_seconds * 1000));
       } catch (e) {
         return {

@@ -62,6 +62,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -80,7 +81,8 @@ class Unrecognised(Exception):
 
 def recognise(path: Path, molecule_columns: str | None = None) -> str:
     """`h5ad`, `table` (AnnData Zarr), `xenium`, `merscope`, `visium`,
-    `merfish_run`, `transcripts` or `folder`."""
+    `merfish_run` (the baseline shape), `merfish_fields` (a run saved field by field, or a
+    folder inside one), `transcripts` or `folder`."""
     if path.is_file():
         kind = prepare_folder.kind_of(path, molecule_columns)
         if kind == "h5ad":
@@ -106,6 +108,10 @@ def recognise(path: Path, molecule_columns: str | None = None) -> str:
         except raw_merfish.NotARun as e:
             raise Unrecognised(str(e))
         return "merfish_run"
+    import raw_merfish_fields
+
+    if raw_merfish_fields._looks_like_root(path):
+        return "merfish_fields"
     if (path / "spatial").is_dir() and (
         any(path.glob("*feature_bc_matrix*")) or (path / "binned_outputs").is_dir()
     ):
@@ -116,6 +122,11 @@ def recognise(path: Path, molecule_columns: str | None = None) -> str:
     parts = prepare_folder.find_parts(path, molecule_columns)
     if kind == "store" or any(parts.values()):
         return "folder"
+    try:   # a folder inside a field-by-field run (its decode folder, a set's folder): the run
+        raw_merfish_fields.find_root(path)
+        return "merfish_fields"
+    except raw_merfish_fields.NotFields:
+        pass
     raise Unrecognised(
         f"{path}: not an AnnData table, a Xenium export, a MERSCOPE region, a "
         "Visium output, a molecule table nor a folder holding any of them"
@@ -231,21 +242,35 @@ def prepare(
     mosaics: list[str] | None = None,
     min_molecules: int = 0,
     mapmycells: Path | None = None,
+    species: str = "mouse",
+    fields: dict | None = None,
     resume: bool = False,
     log=print,
 ) -> int:
     source = Path(source).resolve()
     out = Path(out).resolve()
+    if isinstance(sets, str):
+        sets = [x.strip() for x in sets.split(",") if x.strip()]
     try:
         kind = recognise(source, molecule_columns)
     except Unrecognised as e:
         log(f"error: {e}")
         return 2
-    if out.exists() and any(out.iterdir()) and not (resume and kind == "merfish_run"):
-        log(f"error: {out} is not empty; give a new folder")
-        return 2
+    if out.exists() and any(out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
+        if not resume:
+            log(f"error: {out} is not empty; give a new folder")
+            return 2
+        shutil.rmtree(out)      # only a raw run resumes; anything else starts again
     out.mkdir(parents=True, exist_ok=True)
-    name = name or source.stem.removesuffix("_outs")
+    root = None
+    if kind == "merfish_fields":
+        import raw_merfish_fields
+
+        root, pointed = raw_merfish_fields.find_root(source)
+        if pointed:
+            log(f"{source} is inside the run {root}: the run is converted")
+    name = name or (root or source).stem.removesuffix("_outs")
+    conversion = None
     log(f"{source.name}: {kind} → {out}/{name}.zarr")
 
     label_csv = [Path(c).resolve() for c in ([labels] if isinstance(labels, (str, Path)) else labels or [])]
@@ -272,12 +297,23 @@ def prepare(
             )
         elif kind == "merfish_run":
             import prepare_merfish_run
+            import raw_merfish
 
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
                 workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
-                mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, log=log,
+                mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species, log=log,
             )
+            conversion = {"layout": "baseline", "run": str(source),
+                          "sets": [str(x) for x in sets] if sets else [x.id for x in raw_merfish.detect(source).sets],
+                          "mosaics": mosaics, "labels_from": str(labels_from) if labels_from else None}
+        elif kind == "merfish_fields":
+            report, conversion = prepare_fields(
+                source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=workers,
+                cluster=cluster, label_csv=label_csv, resume=resume, images=images, min_molecules=min_molecules,
+                mapmycells=mapmycells, species=species, log=log)
+            if report is None:
+                return 3
         elif kind == "transcripts":
             write_transcripts(source, out, name, molecule_columns, log, keep_z=keep_z)
             import validate_store
@@ -321,6 +357,15 @@ def prepare(
             "molecule folder or an image is only read beside a table for now"
         )
         return 3
+    if conversion is not None:
+        # what this store was converted from, with every answer: "the remaining sets" is then
+        # asked of the store alone, and converted with the same answers (raw_merfish_fields.check)
+        import raw_merfish_fields
+
+        raw_merfish_fields.record_conversion(store, {
+            **conversion, "min_molecules": min_molecules, "cluster": cluster,
+            "mapmycells": {"reference": str(mapmycells), "species": species} if mapmycells else None,
+            "pipeline": pipeline_version(), "converted_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
     stats = {
         "input": kind,
         "store": store.name,
@@ -332,6 +377,53 @@ def prepare(
     log(f"stats.json: {json.dumps({k: v for k, v in stats.items() if k != 'packages'})}")
     write_metadata(out, metadata, log)
     return 4 if report.failed else 0
+
+
+def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
+                   workers: int, cluster: bool, label_csv, resume: bool, images: bool, min_molecules: int,
+                   mapmycells, species: str, log):
+    """A run saved field by field: its baseline shape built in a work folder beside OUT (kept,
+    so a later conversion with more sets builds only those), then converted like any run.
+    Returns (report, conversion), or (None, None) when a question is unanswered."""
+    import prepare_merfish_run
+    import raw_merfish_fields as rf
+
+    work = Path(fields.get("work") or out.with_name(out.name + ".work")).expanduser().resolve()
+    run = rf.detect_cached(root, work, fields.get("library"), fields.get("decoded") or None, fields.get("masks"),
+                           None if Path(source).resolve() == root else Path(source))
+    ids = [s.id for s in run.sets]
+    chosen = rf._sets_spec(sets, ids) if sets else ids
+    wanted = rf._sets_spec(sets, [str(i) for i in range(1, 10_000)]) if sets else []
+    unknown = [x for x in wanted if x not in ids]
+    if unknown:
+        log(f"error: no decoded set {', '.join(unknown)} in {root} (sets: {', '.join(ids)})")
+        return None, None
+    open_q = [q for q in run.questions if not q["key"].startswith("decoded:") or q["key"].split(":", 1)[1] in chosen]
+    if fields.get("score") is None:
+        open_q.append(rf.question("score", "the decoder's score cutoff (scoreA): the check suggests one"))
+    if open_q:
+        for q in open_q:
+            log(f"error: unanswered: {q['text']}")
+        return None, None
+    colours = fields.get("images", [-1]) if images else None
+    log(f"{root.name}: sets {', '.join(chosen)} → the baseline shape in {work}")
+    rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None, log=log)
+    report = prepare_merfish_run.prepare_merfish_run(
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cluster=cluster, label_csv=label_csv,
+        resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
+        run_folder=root, log=log)
+    analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])
+
+    def rel(p):
+        try:
+            return str(Path(p).relative_to(analysis))
+        except ValueError:
+            return str(p)
+    chosen_sets = [s for s in run.sets if s.id in chosen]
+    masks = next((rel(s.mask_dir) for s in chosen_sets if s.mask_dir), "none")
+    return report, {"layout": "fields", "run": str(root), "library": run.library, "sets": chosen,
+                    "score": float(fields["score"]), "decoded": {s.id: rel(s.decode_dir) for s in chosen_sets},
+                    "masks": masks, "images": colours, "work": str(work)}
 
 
 def write_metadata(out: Path, metadata: dict | None, log) -> None:
@@ -374,6 +466,17 @@ def main(argv=None) -> int:
     ap.add_argument("--mapmycells", type=Path, help="a raw MERFISH run: type the cells with MapMyCells against this reference folder")
     ap.add_argument("--labels-from", type=Path,
                     help="a raw MERFISH run: an .h5ad of the same run whose labels and embeddings join by cell name")
+    ap.add_argument("--species", default="mouse", help="with --mapmycells: the reference's species (mouse, human)")
+    ap.add_argument("--score", type=float,
+                    help="a run saved field by field: keep the decoder's candidates with scoreA ≥ this (the check suggests one)")
+    ap.add_argument("--decoded", action="append", default=[],
+                    help="a run saved field by field: SET=FOLDER (relative to analysis/) where a set was decoded twice")
+    ap.add_argument("--masks", help="a run saved field by field: the masks folder (relative to analysis/), or none")
+    ap.add_argument("--library", help="a run saved field by field: the library, when it has several")
+    ap.add_argument("--raw-images", default="-1",
+                    help="a run saved field by field: colours of the raw stacks to image (-1: the last, DAPI; none)")
+    ap.add_argument("--work", type=Path,
+                    help="a run saved field by field: where its baseline shape is built and kept (default: OUT.work)")
     ap.add_argument("--resume", action="store_true",
                     help="a raw MERFISH run: keep what an interrupted conversion into OUT already wrote")
     ap.add_argument("--metadata", type=Path,
@@ -398,11 +501,15 @@ def main(argv=None) -> int:
         workers=args.workers,
         keep_z=args.keep_z,
         metadata=metadata,
-        sets=args.sets.split(",") if args.sets else None,
+        sets=args.sets,
         mosaics=args.mosaics.split(",") if args.mosaics else None,
         min_molecules=args.min_molecules,
         mapmycells=args.mapmycells,
         labels_from=args.labels_from.resolve() if args.labels_from else None,
+        species=args.species,
+        fields={"score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
+                "masks": args.masks, "library": args.library, "work": args.work,
+                "images": None if args.raw_images.lower() == "none" else [int(c) for c in args.raw_images.split(",")]},
         resume=args.resume,
     )
 

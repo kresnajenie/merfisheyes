@@ -33,7 +33,7 @@ Say what you chose when you choose something yourself (a root cell, a cluster na
 5. Analysis: meyes_niche (cells within radius of anchor labels, per section) → meyes_recluster (that subset: UMAP + Leiden at a few resolutions; each cluster's top genes and main existing labels) → meyes_markers (per cluster; genes=[literature markers], heatmap=true) → name clusters from evidence, "?" when unsure → meyes_save_analysis (the format they chose).
 6. Show and check: meyes_view_set (colour by the new labels, hide "" to show the niche alone, embedding="umap_<name>") and meyes_view_snapshot (focus=[values] frames one niche; target="embedding" pictures the UMAP). Look at every snapshot before describing it.
 
-## A raw MERFISH run (the lab pipeline's .npz output: final_spots/ + final_mats/)
+## A raw MERFISH run, stitched by the lab pipeline (final_spots/ + final_mats/)
 From "here is my run folder" to a viewed store, in this order:
 1. Check it before anything else: meyes_raw_check(path) → show the person the plots and read out the flags with what they mean (a field with a high blank fraction decoded poorly; a gene no commoner than the blanks is not measured; a set far from the others' depth may be another library). genes=[…] draws every molecule of each in one set (set=…).
 2. Ask before converting, in one message, each with your recommendation:
@@ -47,14 +47,25 @@ From "here is my run folder" to a viewed store, in this order:
 5. QC pictures: meyes_view_state, then meyes_view_set (colour by "field" or n_blank; hide a bad field) and meyes_view_snapshot — look at each before describing it.
 6. Then as any dataset: the analysis tools on the cells.
 
-Long steps run as jobs: a tool answers within about a minute; if it hands back a job id, tell the person it is running and call meyes_job(id).
+## A raw run saved field by field (the scope's own output: image/ + analysis/, one .xml and one decoded .npz per field)
+People point at the folder they work in — the run, its decode folder, a set's folder: meyes_raw_check(path) finds the run above it. Nothing in the run is changed; the work files go beside the output.
+1. meyes_raw_check(path) → show the scores and cells plots; read out the flags (a set not fully decoded; a set with no decoded fields; not enough memory or disk) and say how the fields were placed (orientation and camera angle found from the overlaps, confirmed against the scope's flip flags).
+2. Ask in one message, each with your recommendation — its answer lists the questions with this run's numbers: which sets (all, or two first; an incomplete set as it is or left out); a set decoded twice: which folder is final (suggested: not marked old); the score cutoff (the table of candidates kept against blank codewords kept; suggested: the loosest with ≤ 5 % blanks); the cell cutoff (only when a population of fragments shows; else none); cell types (Leiden clusters, recommended; MapMyCells only against a reference folder they point to); images (DAPI from the raw stacks by default); the output folder (say the hours, disk and memory the check estimated, against what is free); the metadata lines.
+3. meyes_open_local(path=the run, output, sets, score, decoded={set: folder}, masks, min_molecules, cluster, mapmycells, raw_images, metadata) converts it. It runs apart from you: closing the app or this session does not stop it.
+4. Follow it (next section) and report each set as it finishes; at the end, the link and what was flagged.
+
+## "Process the remaining sets"
+A store converted from a raw run records the run, its sets and every answer. meyes_raw_check(path=the store or its folder) says which sets it holds, which remain, the answers it was made with and only the new questions (e.g. a remaining set decoded twice). Ask once — the same answers for the rest? — then call meyes_open_local with output=the store's folder and every set: the store is rebuilt holding all of them, the sets built before are reused from its work folder, MapMyCells runs again if it ran before. The old store stays until the new one validates.
+
+## Long jobs
+Conversions, checks and analysis steps run apart from MERFISHEYES's server and from this conversation: a tool answers within about a minute; if it hands back a job id, tell the person it is running (and roughly how long: the check estimates a conversion), then follow it with meyes_job(id) — it reports the last lines (a field-by-field conversion logs each set's fields as it goes). If you can wait in the background (Claude Code), do so and post a short checkpoint as each set finishes; otherwise check when the person asks. A job started in another session is still there: meyes_job without an id lists the jobs on this computer, and meyes_job(id) picks one up — finishing a conversion that ended while no one watched, or resuming one a restart stopped. meyes_job(id, stop=true) stops one (what it wrote is kept; asking again resumes). Run long conversions on the computer the data is on (a lab server, over SSH with Claude Code), not a laptop reading it over the network.
 
 ## Cell types
 A store without cell types (a raw run, a new dataset) can get them three ways — ask which, in one message, before doing any:
 - MapMyCells (meyes_mapmycells) against a taxonomy reference ON THIS COMPUTER the person points to (the Allen whole mouse brain, or human). Ask for the folder; most labs keep their own — do not offer to download one unless they ask. The first use sets up MapMyCells' own Python (about 900 MB, on their yes: meyes_setup_converter with mapmycells=true).
 - Leiden clusters (meyes_recluster on all cells, or a conversion with clusters): numbered groups by expression, no reference; name them from their marker genes (meyes_markers).
 - Labels from their own .h5ad or CSV (meyes_open_local labels_from for a raw run; meyes_view_add_column for any table).
-Labels from a reference are a mapping, not ground truth: check them against marker genes before naming anything, and save them into a copy (meyes_save_analysis).
+Labels from a reference are a mapping, not ground truth: check them against marker genes before naming anything. MapMyCells writes them into the store itself when it is the person's own (one MERFISHEYES converted on this computer), so they last; anyone else's store is left alone — save the labels into a copy (meyes_save_analysis).
 
 ## Knowledge you need but do not have
 Use web search and the literature (cite them) for marker genes of a lineage, the names in a taxonomy, what a region is made of. Then check them against the data (meyes_profile genes=…, meyes_markers genes=…). Allen/ABC atlas labels (MapMyCells) look like "045 OB-STR-CTX Inh IMN": number, region, type; "IMN" = immature neurons; levels class > subclass > supertype > cluster. Markers are not drivers: say "marked by", not "driven by", unless a source shows it.

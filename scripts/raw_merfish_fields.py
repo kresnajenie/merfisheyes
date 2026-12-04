@@ -61,6 +61,9 @@ MERGE_UM = 0.25         # same-gene candidates closer than this are one molecule
 SEARCH_UM = 25.0        # largest stage error looked for between neighbours
 PAIRS = 16              # neighbour pairs used to fit orientation and camera
 SHARP = 3.0             # a displacement peak this many times the next tallest: the pair lines up
+PLACE_CUT = -0.5        # placement reads molecules at least this sure, whatever the cutoff kept:
+                        # bright ones line the overlaps up, and a loose cutoff (−1.0 on Sam's run)
+                        # makes the overlap search many times slower for nothing
 # Names differ from lab to lab and person to person: files are recognised by kind and by a
 # field key (the set's number and the field's) found anywhere in the name, never by an exact name.
 FIELD_KEYS = [
@@ -136,6 +139,56 @@ class NotFields(Exception):
     """Not a field-by-field raw run, or a choice only the person can make."""
 
 
+IMAGE_DIRS = ("image", "images", "raw", "data")
+ANALYSIS_DIRS = ("analysis", "analyses", "processed", "output")
+UP = 6                  # how far above the folder the person named a run's root is looked for
+
+
+def _looks_like_root(d: Path) -> bool:
+    """A run's top, from its folder names alone (nothing inside is read)."""
+    top = _dirs(d)
+    names = {p.name.lower() for p in top}
+    if names & set(IMAGE_DIRS) and names & set(ANALYSIS_DIRS):
+        image = next(p for p in top if p.name.lower() in IMAGE_DIRS)
+        return any(ROUND_DIR.match(r.name) for lib in _dirs(image) for r in _dirs(lib))
+    return any(ROUND_LIB_SET.match(p.name) for p in top)
+
+
+def find_root(path: Path) -> tuple[Path, Path | None]:
+    """The run that `path` is, or is inside (a decode folder, a set's folder, analysis/): people
+    point at the folder they work in, not at the run's top. Returns (root, the folder named when
+    it is inside the run). Raises NotFields when neither it nor a folder above it is a run."""
+    path = Path(path).expanduser().resolve()
+    for i, d in enumerate([path, *path.parents][:UP + 1]):
+        if d.is_dir() and _looks_like_root(d):
+            return d, (path if i else None)
+    raise NotFields(f"{path} is not a field-by-field raw run, nor inside one: no folder up to {UP} levels above it"
+                    " holds image/ + analysis/ (image/<library>/H<round>/…) or H<round>_<library>_set<K>/ folders")
+
+
+OLD = re.compile(r"(^x{2,}|old|bak|backup|tmp|temp|test|trash|unused)", re.I)
+NEW = re.compile(r"(new|final|redo|rerun|fixed|v\d+$)", re.I)
+
+
+def _suggest(options: dict[str, int], pointed: str | None) -> str:
+    """Which of several decodes (or mask folders) to suggest: the one the person named, then
+    not marked old, then marked new or final, then one inside the folder they named, then
+    the most fields. A folder holding every set's decodes says nothing about one set: Sam's
+    `decode_BRBB_PVT3_7/…_set11` (Sept.) sits in the folder named, `…_set11new` (Nov., the
+    redo) beside it."""
+    def rank(k: str):
+        named = bool(pointed) and k == pointed.rstrip("/")
+        inside = bool(pointed) and k.startswith(pointed.rstrip("/") + "/")
+        return (named, not OLD.search(Path(k).name), bool(NEW.search(Path(k).name)), inside, options[k], k)
+    return max(options, key=rank)
+
+
+def question(key: str, text: str, options: dict[str, int] | list[str] | None = None,
+             suggest: str | None = None) -> dict:
+    """A choice only the person can make, with what to choose from and a suggestion."""
+    return {"key": key, "text": text, "options": options or [], "suggest": suggest}
+
+
 # ── finding the layout ──────────────────────────────────────────────────
 
 @dataclass
@@ -146,6 +199,7 @@ class FieldSet:
     mask_dirs: dict[str, int]         # candidate folders → masks for this set
     decode_dir: Path | None = None    # chosen
     mask_dir: Path | None = None
+    positions: int = 0                # fields with an xml: what a complete decode covers
     _files: dict = field(default_factory=dict, repr=False)
 
     def _of(self, kind: str) -> dict[str, str]:
@@ -179,7 +233,7 @@ class FieldsRun:
     root: Path
     library: str
     sets: list[FieldSet]
-    questions: list[str] = field(default_factory=list)
+    questions: list[dict] = field(default_factory=list)   # question(): key, text, options, suggest
 
 
 def _dirs(p: Path) -> list[Path]:
@@ -189,52 +243,47 @@ def _dirs(p: Path) -> list[Path]:
         return []
 
 
-def detect(root: Path, library: str | None = None, decoded: dict[str, str] | None = None,
-           masks: str | None = None) -> FieldsRun:
-    """The run's sets and, per set, where its positions, decoded fields and masks are. A choice
-    the folder does not settle (two complete decodes of a set, two libraries, two mask folders)
-    is a question, unless given (decoded: set → folder; masks: folder; both relative to
-    analysis/ or anywhere in the run)."""
+def walk(root: Path, library: str | None = None) -> dict:
+    """What the run holds, from its folders: libraries, per set the folder of its positions
+    (xml) and how many, and every folder of decoded fields and of masks with how many fields
+    of each set it holds. Slow on a network share (PVT3_7: 20 min), so walk_cached keeps it;
+    the choices among what was found are decide()'s, made again with each answer."""
     root = Path(root)
     top = _dirs(root)
-    image = next((d for d in top if d.name.lower() in ("image", "images", "raw", "data")), None)
-    analysis = next((d for d in top if d.name.lower() in ("analysis", "analyses", "processed", "output")), None)
+    image = next((d for d in top if d.name.lower() in IMAGE_DIRS), None)
+    analysis = next((d for d in top if d.name.lower() in ANALYSIS_DIRS), None)
     flat = {d: ROUND_LIB_SET.match(d.name) for d in top if ROUND_LIB_SET.match(d.name)}
     if image and analysis:      # image/<library>/H<round>/…_set<K>/ (Sam)
         libs = [d.name for d in _dirs(image) if any(ROUND_DIR.match(r.name) for r in _dirs(d))]
     elif flat:                  # <round>_<library>_set<K>/ at the top, the rest beside them (Mahsa)
-        analysis = root
+        analysis, image = root, None
         libs = sorted({m["lib"] for m in flat.values()})
     else:
         raise NotFields(f"{root} has neither image/ + analysis/ folders nor H<round>_<library>_set<K>/ folders:"
                         " not a field-by-field raw run")
     if not libs:
         raise NotFields(f"{image} holds no library with round folders (H1/, hyb1/, round_1/ …)")
-    questions = []
-    if library is None:
-        if len(libs) > 1:
-            questions.append(f"Which library: {', '.join(libs)}?")
-        library = libs[0]
-    elif library not in libs:
-        raise NotFields(f"no library {library!r} in {image} (it has {', '.join(libs)})")
+    if library is not None and library not in libs:
+        raise NotFields(f"no library {library!r} in {image or root} (it has {', '.join(libs)})")
+    lib = library or libs[0]
 
     # positions: per set, the earliest round that holds its xml files
-    xml_dirs: dict[str, Path] = {}
+    xml_dirs: dict[str, str] = {}
+    positions: dict[str, int] = {}
     if image is not None:
-        rounds = sorted((d for d in _dirs(image / library) if ROUND_DIR.match(d.name)),
+        rounds = sorted((d for d in _dirs(image / lib) if ROUND_DIR.match(d.name)),
                         key=lambda d: int(ROUND_DIR.match(d.name)["round"]))
         candidates = [d for r in rounds for d in _dirs(r)]
     else:
-        candidates = sorted((d for d, m in flat.items() if m["lib"] == library), key=lambda d: int(flat[d]["round"]))
+        candidates = sorted((d for d, m in flat.items() if m["lib"] == lib), key=lambda d: int(flat[d]["round"]))
     for d in candidates:
         m = SET_DIR.search(d.name)
         if m and "mosaic" not in d.name.lower():
             sid = str(int(m["set"]))
-            if sid not in xml_dirs and any(is_xml(p) and field_key(p) for p in os.listdir(d)):
-                xml_dirs[sid] = d
-
-    def under(name: str) -> Path:
-        return Path(name) if Path(name).is_absolute() else analysis / name
+            if sid not in xml_dirs:
+                n = sum(1 for p in os.listdir(d) if is_xml(p) and (k := field_key(p)) and k[0] == sid)
+                if n:
+                    xml_dirs[sid], positions[sid] = str(d), n
 
     # decoded fields and masks: folders up to three levels into analysis/, counted per set by
     # the field keys of what they hold (a folder of tens of thousands of results is not walked into)
@@ -276,54 +325,136 @@ def detect(root: Path, library: str | None = None, decoded: dict[str, str] | Non
             f = _first(analysis / rel, lambda p, r=rel: is_mask(p, Path(r).name), sid)
             if f is None or not holds(f, MASK_MEMBERS):
                 del by[rel]
+    return {"version": INVENTORY_VERSION, "root": str(root), "analysis": str(analysis), "libs": libs,
+            "library": lib, "xml_dirs": xml_dirs, "positions": positions, "decoded": cands, "masks": mask_cands}
 
+
+def decide(inv: dict, library: str | None = None, decoded: dict[str, str] | None = None,
+           masks: str | None = None, pointed: Path | None = None) -> FieldsRun:
+    """The run's sets with, per set, the decode and masks used. A choice the folders do not
+    settle (two decodes of a set, two libraries, two mask folders) is a question with a
+    suggestion, unless answered (decoded: set → folder; masks: a folder, or "none"; relative
+    to analysis/ or absolute). `pointed`: the folder inside the run the person named — its
+    decodes are the ones suggested."""
+    analysis = Path(inv["analysis"])
+    questions = []
+    if library is None and len(inv["libs"]) > 1:
+        questions.append(question("library", f"Which library: {', '.join(inv['libs'])}?", inv["libs"], inv["library"]))
+
+    def under(name: str) -> Path:
+        return Path(name) if Path(name).is_absolute() else analysis / name
+
+    hint = None
+    if pointed is not None:
+        try:
+            hint = str(Path(pointed).resolve().relative_to(analysis.resolve()))
+        except ValueError:
+            hint = None
     sets = []
-    for sid in sorted(xml_dirs, key=int):
-        fs = FieldSet(sid, xml_dirs[sid], cands.get(sid, {}), mask_cands.get(sid, {}))
+    mask_q: dict[str, tuple] = {}       # one question per choice of mask folders, naming its sets
+    for sid in sorted(inv["xml_dirs"], key=int):
+        fs = FieldSet(sid, Path(inv["xml_dirs"][sid]), inv["decoded"].get(sid, {}), inv["masks"].get(sid, {}),
+                      positions=inv["positions"].get(sid, 0))
         if decoded and sid in decoded:
             fs.decode_dir = under(decoded[sid])
         elif fs.decode_dirs:
             full = max(fs.decode_dirs.values())
-            complete = [k for k, n in fs.decode_dirs.items() if n >= 0.9 * full]   # fragments aside
-            if len(complete) > 1:
-                questions.append(f"Set {sid} was decoded more than once: "
-                                 f"{', '.join(f'{k} ({fs.decode_dirs[k]} fields)' for k in complete)} — which is final?")
-            fs.decode_dir = analysis / sorted(complete)[-1]
+            # a few fields decoded again elsewhere are fragments (tests, reruns of one field);
+            # a second decode of most of the set is a choice: an old run kept, or a redo
+            alts = {k: n for k, n in fs.decode_dirs.items() if n > 1 and n >= 0.5 * full} or dict(fs.decode_dirs)
+            pick = _suggest(alts, hint)
+            if len(alts) > 1:
+                questions.append(question(
+                    f"decoded:{sid}", f"Set {sid} was decoded more than once — "
+                    + "; ".join(f"{k} ({n} of {fs.positions} fields)" for k, n in sorted(alts.items()))
+                    + f": which is final? (suggested: {pick})", alts, pick))
+            fs.decode_dir = analysis / pick
         if masks:
-            fs.mask_dir = under(masks) if fs.mask_dirs.get(masks) or Path(masks).is_absolute() else None
+            fs.mask_dir = None if masks.lower() == "none" else (
+                under(masks) if fs.mask_dirs.get(masks) or Path(masks).is_absolute() else None)
         elif fs.mask_dirs:
             full = max(fs.mask_dirs.values())
-            complete = [k for k, n in fs.mask_dirs.items() if n >= 0.9 * full]
-            if len(complete) > 1:
-                questions.append(f"Set {sid} has masks in {', '.join(complete)} — which?")
-            fs.mask_dir = analysis / complete[0]
+            alts = {k: n for k, n in fs.mask_dirs.items() if n >= 0.9 * full}
+            pick = _suggest(alts, hint)
+            if len(alts) > 1:
+                mask_q.setdefault(json.dumps([sorted(alts), pick]), (alts, pick, []))[2].append(sid)
+            fs.mask_dir = analysis / pick
         if fs.decode_dir is not None:
             sets.append(fs)
     if not sets:
-        raise NotFields(f"{analysis} holds no decoded field files (…decod…<set>_<field>.npz) for {library}")
-    return FieldsRun(root, library, sets, questions)
+        raise NotFields(f"{analysis} holds no decoded field files (…decod…<set>_<field>.npz) for {inv['library']}")
+    for alts, pick, sids in mask_q.values():
+        questions.append(question("masks", f"Masks for set{'s' if len(sids) > 1 else ''} {', '.join(sids)} are in"
+                                  f" {', '.join(sorted(alts))}: which? (suggested: {pick})", alts, pick))
+    return FieldsRun(Path(inv["root"]), inv["library"], sets, questions)
 
 
-def detect_cached(root: Path, work: Path, library=None, decoded=None, masks=None) -> FieldsRun:
-    """detect(), remembered in WORK/inventory.json: walking a run on a network share takes
-    minutes (PVT3_7: 20), and a resumed or second build should not walk it again."""
+def detect(root: Path, library: str | None = None, decoded: dict[str, str] | None = None,
+           masks: str | None = None, pointed: Path | None = None) -> FieldsRun:
+    return decide(walk(root, library), library, decoded, masks, pointed)
+
+
+INVENTORY_VERSION = 2
+
+
+def _shared(root: Path) -> Path | None:
+    """One listing per run for every check and conversion on this computer
+    (MERFISHEYES_RUN_CACHE, set by the extension): checking from the decode folder and
+    converting from the run do not walk a network share twice."""
+    base = os.environ.get("MERFISHEYES_RUN_CACHE")
+    if not base:
+        return None
+    import hashlib
+
+    return Path(base) / f"{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.json"
+
+
+def walk_cached(root: Path, work: Path, library: str | None = None, fresh: bool = False) -> dict:
+    """walk(), remembered for this run and library — in WORK/inventory.json and the shared
+    cache — so a check, the answers and a resumed or extended build decide without walking
+    the share again. `fresh`: walk again (sets decoded since). The listing says when it was made."""
     cache = Path(work) / "inventory.json"
-    key = {"root": str(Path(root).resolve()), "library": library, "decoded": decoded or {}, "masks": masks}
-    if cache.exists():
-        c = json.loads(cache.read_text())
-        if c.get("key") == key:
-            sets = [FieldSet(s["id"], Path(s["xml_dir"]), s["decode_dirs"], s["mask_dirs"],
-                             Path(s["decode_dir"]) if s["decode_dir"] else None,
-                             Path(s["mask_dir"]) if s["mask_dir"] else None) for s in c["sets"]]
-            return FieldsRun(Path(c["root"]), c["library"], sets, c["questions"])
-    run = detect(root, library, decoded, masks)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({"key": key, "root": str(run.root), "library": run.library, "questions": run.questions,
-                                 "sets": [{"id": s.id, "xml_dir": str(s.xml_dir), "decode_dirs": s.decode_dirs,
-                                           "mask_dirs": s.mask_dirs, "decode_dir": str(s.decode_dir) if s.decode_dir else None,
-                                           "mask_dir": str(s.mask_dir) if s.mask_dir else None} for s in run.sets]},
-                                indent=1))
-    return run
+    root = Path(root).resolve()
+    shared = _shared(root)
+    for c_file in ([] if fresh else [cache, shared]):
+        if c_file is None or not c_file.exists():
+            continue
+        c = json.loads(c_file.read_text())
+        if c.get("version") == INVENTORY_VERSION and c["root"] == str(root) and library in (None, c["library"]):
+            if c_file != cache:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps(c, indent=1))
+            return c
+        if "version" not in c and c.get("key", {}).get("root") == str(root) and library in (None, c["library"]):
+            # the first layout of this file (one set list, the choices made): its walk kept
+            inv = {"version": INVENTORY_VERSION, "root": c["root"], "libs": [c["library"]], "library": c["library"],
+                   "xml_dirs": {s["id"]: s["xml_dir"] for s in c["sets"]},
+                   "decoded": {s["id"]: s["decode_dirs"] for s in c["sets"]},
+                   "masks": {s["id"]: s["mask_dirs"] for s in c["sets"]},
+                   "walked_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(c_file.stat().st_mtime))}
+            top = _dirs(root)
+            inv["analysis"] = str(next((d for d in top if d.name.lower() in ANALYSIS_DIRS), root))
+            inv["positions"] = {sid: sum(1 for p in os.listdir(d) if is_xml(p) and (k := field_key(p)) and k[0] == sid)
+                                for sid, d in inv["xml_dirs"].items()}
+            _keep(inv, cache, shared)
+            return inv
+    inv = walk(root, library)
+    inv["walked_at"] = time.strftime("%Y-%m-%d %H:%M")
+    _keep(inv, cache, shared)
+    return inv
+
+
+def _keep(inv: dict, *files) -> None:
+    for f in files:
+        if f is not None:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(inv, indent=1))
+            tmp.replace(f)
+
+
+def detect_cached(root: Path, work: Path, library=None, decoded=None, masks=None, pointed=None) -> FieldsRun:
+    return decide(walk_cached(root, work, library), library, decoded, masks, pointed)
 
 
 # ── one field's xml and molecules ───────────────────────────────────────
@@ -441,6 +572,7 @@ def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: 
     overlaps of up to PAIRS neighbouring fields chosen where the tissue is (largest decoded
     files). `known` (pixel size, orientation), from another set of the run on the same scope,
     is only confirmed — every orientation is tried only when it does not line up."""
+    cut = max(cut, PLACE_CUT)
     fovs = fs.fields()
     stage = np.array([xml[f]["stage"] for f in fovs])
     step = np.median(np.abs(np.diff(np.unique(np.round(stage[:, 0], 0))))) or 1.0
@@ -522,6 +654,19 @@ def _camera(fs, best, res, pairs, stage, idx, info, w, lined, next_best, log) ->
             "z_step": info["z_step"], "planes": info["planes"], "pairs": len(pairs), "trusted_pairs": len(good), "peak": sharp,
             "next_best": next_best,
             "stage_error_um": [round(float(np.median(np.hypot(*resid.T))), 2), round(float(np.hypot(*resid.T).max()), 2)]}
+
+
+def from_flags(xml: dict, fovs: list[str]) -> tuple | None:
+    """The camera flags' guess of (µm per pixel, orientation), for the overlaps to confirm:
+    the pixel size the stage step allows among the objectives listed (fields overlap by up to
+    40 %) — when several do, the one overlapping least (PVT3_7 lists 0.108 and 0.16 µm/px, and
+    its fields are 0.108): a guess the overlaps confirm, or every pair is tried."""
+    o = predicted(xml[fovs[0]])
+    if not o:
+        return None
+    step = np.median(np.abs(np.diff(np.unique(np.round(np.array([xml[f]["stage"][0] for f in fovs]), 0))))) or 1.0
+    fits = [u for u in xml[fovs[0]]["um_per_px"] if step * 1.02 <= u * frame_w(xml, fovs) <= step / 0.6]
+    return (min(fits), o) if fits else None
 
 
 def frame_w(xml: dict, fovs: list[str]) -> int:
@@ -686,7 +831,7 @@ def survey(fs: FieldSet, xml: dict, frame: dict, work: Path, cut: float, fields:
               "out_spots": str(tmp / f"{f}.xf.npy"), "out_codes": str(tmp / f"{f}.code.npy"),
               "out_mask": str(tmp / f"{f}.mask.npz"), "out_mat": str(tmp / f"{f}.mat.npz")} for f in pick]
     with ProcessPoolExecutor(max(1, workers)) as pool:
-        list(pool.map(do_field, tasks))
+        reps = list(pool.map(do_field, tasks))
     counts = np.concatenate([np.load(t["out_mat"])["Mcounts"][:, ~blank].sum(1) for t in tasks
                              if Path(t["out_mat"]).exists()]).astype(float)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -713,12 +858,124 @@ def survey(fs: FieldSet, xml: dict, frame: dict, work: Path, cut: float, fields:
     plot = work / f"cells_per_molecules_set{fs.id}.png"
     fig.savefig(plot, dpi=80)
     plt.close(fig)
+    cand = sum(r["candidates"] for r in reps)
     out = {"cells": int(len(counts)), "fields": len(tasks), "median": float(np.median(counts)),
-           "suggested_cutoff": k, "cutoffs": rows, "plot": str(plot)}
+           "suggested_cutoff": k, "cutoffs": rows, "plot": str(plot),
+           # what becomes of the candidates on these fields: the estimate of the whole run rests on them
+           "candidates": int(cand), "merged": sum(r["molecules"] for r in reps) / max(cand, 1),
+           "kept": sum(r["kept"] for r in reps) / max(cand, 1)}
     log(f"set {fs.id}: {len(counts):,} cells in {len(tasks)} fields; median {np.median(counts):.0f} molecules;"
         f" suggested cutoff {k if k else 'none (one population)'} (" + "; ".join(f"<{r['cutoff']}: {r['cells_left_out']:.0%} of cells,"
                                                f" {r['molecules_left_out']:.1%} of molecules" for r in rows) + ")")
     return out
+
+
+# ── the check: what the run holds, what to ask, what converting it costs ─
+
+SCORE_CUTS = (-1.5, -1.0, -0.75, -0.5, -0.25, 0.0)
+BLANKS_OK = 0.05        # the loosest cutoff whose kept candidates are at most this share blanks is suggested
+# Measured on Sam's PVT3_7 (docs/plans/RAW-MERFISH.md 4b), scaled by workers and molecules: the
+# estimate before a long conversion, so the person hears the hours, the disk and the memory first.
+RATES = {
+    "build_s_per_mcand": 1.0,       # placing and counting, per million candidates over the cutoff, 8 workers (Sam sets 3–4: 0.9)
+    "image_s_per_field": 0.28,      # an image from a field's raw stack, 8 workers
+    "convert_s_per_mmol": 5.0,      # the store from the baseline (cells, outlines, molecules, images, clusters; Sam sets 1–4: 4.9)
+    "work_bytes_per_mol": 60,       # the baseline written beside the store (spots, mats, masks, mosaics)
+    "store_bytes_per_mol": 20,      # the store
+    "ram_gb_base": 4.0,             # the conversion's memory: a floor plus a share per molecule
+    "ram_bytes_per_mol": 40,         # Sam sets 1–4: 12.3 GB peak for 220.7 M molecules
+}
+
+
+def score_sample(fs: FieldSet, fields: int = 12, work: Path | None = None, cut: float | None = None) -> dict:
+    """The decoder's scores on the set's largest fields (where the tissue is): how many
+    candidates and how many blank codewords each cutoff keeps — the score question — and the
+    candidates per byte of decoded file, to estimate the whole run from file sizes."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fovs = fs.fields()
+    sizes = {f: fs.decoded(f).stat().st_size for f in fovs}
+    pick = sorted(fovs, key=lambda f: -sizes[f])[:fields]
+    scores, blanks = [], []
+    for f in pick:
+        with np.load(fs.decoded(f), allow_pickle=False) as d:
+            names = np.array([str(g).lower().startswith("blank") for g in d["gns_names"]])
+            sc = np.asarray(d["scoreA"], np.float32).ravel()
+            codes = np.asarray(d["icodesN"]).ravel().astype(np.int64)
+        scores.append(sc)
+        blanks.append(names[np.clip(codes, 0, len(names) - 1)])
+    sc, bl = np.concatenate(scores), np.concatenate(blanks)
+    fin = np.isfinite(sc)
+    sc, bl = sc[fin], bl[fin]
+    rows = []
+    for c in SCORE_CUTS:
+        keep = sc >= c
+        rows.append({"cutoff": c, "candidates_kept": float(keep.mean()),
+                     "blank_share_of_kept": float(bl[keep].mean()) if keep.any() else 0.0})
+    ok = [r for r in rows if r["blank_share_of_kept"] <= BLANKS_OK and r["candidates_kept"] > 0]
+    suggest = ok[0]["cutoff"] if ok else rows[-1]["cutoff"]
+    use = suggest if cut is None else cut
+    out = {"set": fs.id, "fields": len(pick), "candidates": int(len(sc)), "blank_share": float(bl.mean()),
+           "cutoffs": rows, "suggested": suggest, "cut": use, "over_cut": float((sc >= use).mean()),
+           "blank_share_over_cut": float(bl[sc >= use].mean()) if (sc >= use).any() else 0.0,
+           "candidates_per_byte": len(sc) / max(sum(sizes[f] for f in pick), 1)}
+    if work is not None:
+        fig, ax = plt.subplots(figsize=(7, 4))
+        lo, hi = np.percentile(sc, [0.5, 99.5])
+        bins = np.linspace(lo, hi, 120)
+        ax.hist(sc[~bl], bins=bins, color="#4a7fb5", alpha=0.8, label="genes")
+        ax.hist(sc[bl], bins=bins, color="#d0533f", alpha=0.8, label="blank codewords")
+        ax.axvline(use, color="k", ls="--", label=f"{'suggested ' if cut is None else ''}cutoff {use}")
+        ax.set_yscale("log"); ax.set_xlabel("scoreA"); ax.set_ylabel("candidates")
+        ax.set_title(f"set {fs.id}: decoder scores, {len(pick)} fields"); ax.legend()
+        fig.tight_layout()
+        plot = Path(work) / f"scores_set{fs.id}.png"
+        fig.savefig(plot, dpi=80)
+        plt.close(fig)
+        out["plot"] = str(plot)
+    return out
+
+
+def resources(where: Path) -> dict:
+    """This computer, now: cores, load, memory and the free disk where the output goes."""
+    where = Path(where)
+    while not where.exists() and where != where.parent:
+        where = where.parent
+    total = avail = None
+    try:
+        meminfo = dict(l.split(":", 1) for l in Path("/proc/meminfo").read_text().splitlines())
+        total = int(meminfo["MemTotal"].split()[0]) / 2**20
+        avail = int(meminfo["MemAvailable"].split()[0]) / 2**20
+    except (OSError, KeyError, ValueError):
+        try:
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        except (ValueError, OSError, AttributeError):
+            pass
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
+    cores = os.cpu_count() or 1
+    return {"cores": cores, "load": round(load, 1), "memory_gb": round(total, 1) if total else None,
+            "memory_free_gb": round(avail, 1) if avail else None,
+            "disk_free_gb": round(shutil.disk_usage(where).free / 2**30, 1),
+            "workers": max(1, min(8, int((cores - load) // 2)))}
+
+
+def estimate(decoded_bytes: int, cand_per_byte: float, over_cut: float, kept: float, fields: int,
+             workers: int, images: bool = True) -> dict:
+    """Hours, disk and memory of converting, from the decoded files' sizes: candidates per
+    byte and the share over the cutoff (score_sample), the share of those kept as molecules
+    (repeats merged, overlaps resolved: survey) — all measured on this run's own fields."""
+    over = decoded_bytes * cand_per_byte * over_cut
+    mol = over * kept
+    build = (RATES["build_s_per_mcand"] * over / 1e6 + (RATES["image_s_per_field"] * fields if images else 0)) \
+        * 8 / max(1, workers)
+    convert = RATES["convert_s_per_mmol"] * mol / 1e6
+    return {"molecules": int(mol), "hours": round((build + convert) / 3600, 1),
+            "work_gb": round(mol * RATES["work_bytes_per_mol"] / 2**30, 1),
+            "store_gb": round(mol * RATES["store_bytes_per_mol"] / 2**30, 1),
+            "memory_gb": round(RATES["ram_gb_base"] + mol * RATES["ram_bytes_per_mol"] / 2**30, 1),
+            "workers": workers}
 
 
 # ── images from the raw stacks ──────────────────────────────────────────
@@ -753,6 +1010,19 @@ def _field_image(task: dict) -> dict:
     return {"index": task["index"], "tiles": np.stack(out), "dropped": drop}
 
 
+def raw_stack(fs: FieldSet, f: str) -> tuple[Path | None, int]:
+    """The field's raw stack and its lead frames: <name>.zarr holding the array (fast zarr),
+    else the older storm-control layout, <field number>/data, whose first frame is dropped (as
+    the lab's read_im does)."""
+    fast = fs.xml(f).with_suffix(".zarr")
+    if (fast / ".zarray").exists() or (fast / "zarr.json").exists() and not (fast / ".zgroup").exists():
+        return fast, 0
+    old = fs.xml_dir / fs.name(f).rsplit("_", 1)[-1] / "data"
+    if old.exists():
+        return old, 1
+    return None, 0
+
+
 def raw_images(fs: FieldSet, xml: dict, frame: dict, corner: np.ndarray, px: float, centres: np.ndarray,
                work: Path, colours: list[int], workers: int, log=print) -> dict:
     """A set's image per colour, built from its fields' raw stacks and placed exactly as its
@@ -766,20 +1036,11 @@ def raw_images(fs: FieldSet, xml: dict, frame: dict, corner: np.ndarray, px: flo
     fovs = fs.fields()
     m = ROUND_LIB_SET.match(fs.xml_dir.name)
     rnd = f"H{m['round']}" if m else fs.xml_dir.parent.name      # Mahsa: H1_MER_set1 → H1; Sam: …/H1/H1_BRBB_set1 → H1
-    def stack(f: str) -> tuple[Path | None, int]:
-        """The field's raw stack: <name>.zarr holding the array (fast zarr), else the older
-        storm-control layout, <field number>/data, whose first frame is dropped (as the lab's
-        read_im does)."""
-        fast = fs.xml(f).with_suffix(".zarr")
-        if (fast / ".zarray").exists() or (fast / "zarr.json").exists() and not (fast / ".zgroup").exists():
-            return fast, 0
-        old = fs.xml_dir / fs.name(f).rsplit("_", 1)[-1] / "data"
-        if old.exists():
-            return old, 1
-        return None, 0
-
-    stacks = {f: stack(f) for f in fovs}
+    stacks = {f: raw_stack(fs, f) for f in fovs}
     missing = [f for f in fovs if stacks[f][0] is None]
+    if len(missing) == len(fovs):
+        log(f"set {fs.id}: no raw stacks beside its .xml files: no image")
+        return {"stacks": 0, "missing": len(missing)}
     info = xml[fovs[0]]
     k = IMAGE_SHRINK
     um = px * k
@@ -832,6 +1093,14 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
     chosen = [s for s in run.sets if not sets or s.id in sets]
     for fs in chosen:
         out = work / "final_spots" / f"spots_final_set{fs.id}.npz"
+        answers = {"cut": cut, "decode_dir": str(fs.decode_dir), "mask_dir": str(fs.mask_dir) if fs.mask_dir else None}
+        if out.exists() and fs.id in report["sets"]:
+            # written with other answers (another cutoff, decode or masks): built again
+            was = {k: report["sets"][fs.id].get(k, v) for k, v in answers.items()}   # older reports: no cut
+            if was != answers:
+                log(f"set {fs.id}: written before with {was}, now {answers}: built again")
+                out.unlink()
+                del report["sets"][fs.id]
         if out.exists() and fs.id in report["sets"]:
             done = report["sets"][fs.id]
             if colours is not None and "images" not in done:   # built before without its images
@@ -854,12 +1123,8 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
         xml = {f: read_xml(fs.xml(f)) for f in fovs}
         log(f"set {fs.id}: {len(fovs)} fields (decoded and positioned) from {fs.decode_dir.name},"
             f" masks {'from ' + fs.mask_dir.name if fs.mask_dir else 'none'} ({time.time() - t0:.0f} s for the xml)")
-        known = next(((r["um_per_px"], r["orientation"]) for r in report["sets"].values()), None)
-        if known is None and (o := predicted(xml[fovs[0]])):
-            px0 = xml[fovs[0]]["um_per_px"]
-            step = np.median(np.abs(np.diff(np.unique(np.round(np.array([xml[f]["stage"][0] for f in fovs]), 0))))) or 1.0
-            fits = [u for u in px0 if step * 1.02 <= u * frame_w(xml, fovs) <= step / 0.6]
-            known = (fits[0], o) if len(fits) == 1 else None      # the flags' guess, confirmed by the overlaps
+        known = next(((r["um_per_px"], r["orientation"]) for r in report["sets"].values()), None) \
+            or from_flags(xml, fovs)
         frame = fit_frame(fs, xml, cut, log, known=known)
         stage = np.array([xml[f]["stage"] for f in fovs])
         corner, px = place(frame, stage)
@@ -900,7 +1165,7 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
         cand = sum(r["candidates"] for r in reps)
         merged = sum(r["molecules"] for r in reps)
         report["sets"][fs.id] = {
-            **frame, "fields": len(fovs), "decode_dir": str(fs.decode_dir), "mask_dir": str(fs.mask_dir) if fs.mask_dir else None,
+            **frame, **answers, "fields": len(fovs), "positions": fs.positions,
             "candidates_over_cut": cand, "molecules_after_merge": merged, "molecules_kept": n,
             "cells_in_masks": sum(r["cells"] for r in reps), "seconds": round(time.time() - t0)}
         if colours is not None:
@@ -912,43 +1177,236 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
     return report
 
 
+CONVERSION = "meyes_conversion"     # a store's root attribute: the run it came from and the answers given
+
+
+def read_conversion(path: Path) -> tuple[Path, dict] | None:
+    """A store MERFISHEYES converted from a raw run (or the folder holding it), with what it
+    was converted from and the answers given — so "the remaining sets" needs no one to remember."""
+    p = Path(path).expanduser()
+    stores = [p] if p.suffix == ".zarr" else sorted(p.glob("*.zarr")) if p.is_dir() else []
+    for st in stores:
+        try:
+            attrs = json.loads((st / "zarr.json").read_text()).get("attributes", {})
+        except (OSError, ValueError):
+            continue
+        if isinstance(attrs.get(CONVERSION), dict):
+            return st, attrs[CONVERSION]
+    return None
+
+
+def record_conversion(store: Path, info: dict) -> None:
+    """Write (or update) the store's record of its conversion in its root attributes."""
+    path = Path(store) / "zarr.json"
+    root = json.loads(path.read_text())
+    attrs = root.setdefault("attributes", {})
+    attrs[CONVERSION] = {**attrs.get(CONVERSION, {}), **info}
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(root, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+
+
+def _sets_spec(spec, have: list[str]) -> list[str]:
+    """"1,2" / ["1","2"] / "3-24" → set ids, in the run's order."""
+    if not spec:
+        return list(have)
+    parts = spec.split(",") if isinstance(spec, str) else [str(x) for x in spec]
+    want = set()
+    for p in parts:
+        p = p.strip()
+        if re.fullmatch(r"\d+-\d+", p):
+            a, b = map(int, p.split("-"))
+            want |= {str(i) for i in range(a, b + 1)}
+        elif p:
+            want.add(str(int(p)) if p.isdigit() else p)
+    return [h for h in have if h in want]
+
+
+def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> dict:
+    """What a field-by-field run holds and what to ask before converting it: its sets (with
+    any not fully decoded), the choices the folders leave open, the decoder's scores (the
+    cutoff question, with the blank codewords' share), the cells' molecules (the cell-cutoff
+    question), whether its raw stacks give images, and what converting costs on this computer.
+    `path` may be the run, any folder inside it, or a store converted from it (then: what it
+    holds, the answers given, and only the remaining sets' questions). Reads only."""
+    opts = dict(opts or {})
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    done = read_conversion(path)
+    converted = None
+    pointed = None
+    if done:
+        store, conv = done
+        root = Path(conv["run"])
+        converted = {"store": str(store), "sets": [str(x) for x in conv.get("sets", [])], "answers": conv}
+        for k in ("library", "decoded", "masks", "score"):
+            if opts.get(k) is None and conv.get(k) is not None:
+                opts[k] = conv[k]
+        if conv.get("work") and Path(conv["work"]).is_dir():
+            work = Path(conv["work"])          # its walk of the run is there
+        progress(f"{store.name} was converted from {root} (sets {', '.join(converted['sets'])})")
+    else:
+        root, pointed = find_root(Path(path))
+        if pointed:
+            progress(f"{path} is inside the run {root}: the run is read from there")
+    progress(f"listing {root} (on a network share this can take minutes; it is remembered)")
+    inv = walk_cached(root, work, opts.get("library"), fresh=bool(opts.get("fresh")))
+    run = decide(inv, opts.get("library"), opts.get("decoded") or None, opts.get("masks"), pointed)
+    progress(f"{len(run.sets)} sets with decoded fields (listed {inv.get('walked_at', 'now')}; {time.time() - t0:.0f} s)")
+
+    per_set, flags = [], []
+    for sid in sorted(set(inv["xml_dirs"]) - {s.id for s in run.sets}, key=int):
+        flags.append(f"set {sid}: {inv['positions'].get(sid, 0)} fields imaged, none decoded — left out")
+    ids = [s.id for s in run.sets]
+    have = converted["sets"] if converted else []
+    new = [i for i in ids if i not in have]
+    chosen = _sets_spec(opts.get("sets"), new if converted else ids) or (new if converted else ids)
+    sample = next((s for s in run.sets if s.id == str(opts.get("set") or "")), None) \
+        or next((s for s in run.sets if s.id in chosen and s.mask_dir), None) or run.sets[0]
+    # the sampled set is listed; the others are sized from ~20 of their files, named as the
+    # sampled set names its own (a decode folder's first listing on a network share takes
+    # half a minute; a set's .xml listing and a file's size take milliseconds)
+    f0 = sample.fields()[0]
+    template = sample.decoded(f0).name.replace(sample.name(f0), "{}", 1)
+    for fs in run.sets:
+        rel = str(fs.decode_dir.relative_to(Path(inv["analysis"]))) if fs.decode_dir else None
+        n_dec = fs.decode_dirs.get(rel) or 0
+        size = None
+        if fs is not sample and "{}" in template and n_dec:
+            stems = sorted({fs.name(f) for f in fs._of("xml")})
+            picks = stems[:: max(1, len(stems) // 20)][:20]
+            sizes = []
+            for stem in picks:
+                try:
+                    sizes.append((fs.decode_dir / template.format(stem)).stat().st_size)
+                except OSError:
+                    pass
+            if len(sizes) >= min(5, len(picks)):
+                size = int(np.mean(sizes) * n_dec)
+        if size is None:
+            fovs = fs.fields()
+            n_dec = len(fovs)
+            size = sum(fs.decoded(f).stat().st_size for f in fovs)
+        n_mask = fs.mask_dirs.get(str(fs.mask_dir.relative_to(Path(inv["analysis"])))) if fs.mask_dir else 0
+        row = {"set": fs.id, "positions": fs.positions, "decoded": n_dec, "decoded_bytes": size,
+               "decode_dir": str(fs.decode_dir.relative_to(Path(inv["analysis"]))) if fs.decode_dir else None,
+               "masks": n_mask, "mask_dir": str(fs.mask_dir.relative_to(Path(inv["analysis"]))) if fs.mask_dir else None}
+        if fs.positions and n_dec < 0.9 * fs.positions:
+            flags.append(f"set {fs.id}: {n_dec} of {fs.positions} fields decoded — still being decoded, or"
+                         " fields left out on purpose? (ask: convert it as it is, or leave it out)")
+            row["incomplete"] = True
+        if fs.mask_dir and (n_mask or 0) < 0.9 * n_dec:
+            flags.append(f"set {fs.id}: masks for {n_mask} of {n_dec} decoded fields: the rest have molecules, no cells")
+        per_set.append(row)
+    # a second decode is told apart by when it was written and how large its files are: ~5 files each
+    analysis = Path(inv["analysis"])
+    for q in run.questions:
+        if not q["key"].startswith("decoded:") or "{}" not in template:
+            continue
+        fs = next(x for x in run.sets if x.id == q["key"].split(":", 1)[1])
+        stems = sorted({fs.name(f) for f in fs._of("xml")})
+        picks = stems[:: max(1, len(stems) // 5)][:5]
+        about = {}
+        for opt in q["options"]:
+            st = []
+            for stem in picks:
+                try:
+                    st.append((analysis / opt / template.format(stem)).stat())
+                except OSError:
+                    pass
+            if st:
+                about[opt] = {"written": time.strftime("%Y-%m-%d", time.localtime(max(x.st_mtime for x in st))),
+                              "mb_per_field": round(float(np.mean([x.st_size for x in st])) / 1e6, 1)}
+        if about:
+            q["about"] = about
+            q["text"] = q["text"].replace(": which is final?", " — " + "; ".join(
+                f"{k}: written {v['written']}, {v['mb_per_field']} MB a field" for k, v in sorted(about.items()))
+                + ": which is final?")
+    if converted:
+        run.questions = [q for q in run.questions
+                         if not q["key"].startswith("decoded:") or q["key"].split(":", 1)[1] in new]
+
+    progress(f"set {sample.id}: the decoder's scores on its largest fields")
+    score = score_sample(sample, work=work, cut=opts.get("score"))
+    cut = score["cut"]
+    progress(f"set {sample.id}: placing its fields from the overlaps (molecules scoring ≥ {max(cut, PLACE_CUT)})")
+    fovs = sample.fields()
+    xml = {f: read_xml(sample.xml(f)) for f in fovs}
+    res = resources(Path(opts.get("output") or work))
+    frame = fit_frame(sample, xml, cut, progress, known=from_flags(xml, fovs))
+    progress(f"set {sample.id}: molecules per cell on sampled fields")
+    cells = survey(sample, xml, frame, work, cut, workers=res["workers"], log=progress)
+    stacks = sum(1 for f in fovs[:5] if raw_stack(sample, f)[0] is not None)
+    info = xml[fovs[0]]
+
+    def cost(sel: list[str]) -> dict:
+        rows = [p for p in per_set if p["set"] in sel]
+        return estimate(sum(p["decoded_bytes"] for p in rows), score["candidates_per_byte"], score["over_cut"],
+                        cells.get("kept", 0.15) or 0.15, sum(p["decoded"] for p in rows), res["workers"],
+                        images=bool(stacks))
+    est = cost(chosen)
+    if est["memory_gb"] > (res["memory_free_gb"] or 1e9):
+        flags.append(f"the conversion may need about {est['memory_gb']} GB of memory; {res['memory_free_gb']} GB is free now")
+    if est["work_gb"] + est["store_gb"] > res["disk_free_gb"]:
+        flags.append(f"about {est['work_gb'] + est['store_gb']:.0f} GB is needed and {res['disk_free_gb']} GB is free"
+                     f" where the output goes")
+    result = {
+        "layout": "fields", "run": str(root), "pointed": str(pointed) if pointed else None,
+        "library": run.library, "libraries": inv["libs"], "listed_at": inv.get("walked_at"),
+        "per_set": per_set, "flags": flags,
+        "questions": run.questions, "converted": converted, "new_sets": new if converted else None,
+        "sets_estimated": chosen, "score": score, "cells": cells,
+        "frame": {"orientation": frame["orientation"], "um_per_px": frame["um_per_px"] * frame["scale"],
+                  "camera_deg": float(np.degrees(frame["angle_rad"]))},
+        "images": {"raw_stacks": bool(stacks), "colours": info.get("colours"),
+                   "dapi": "the last colour (storm-control scopes)" if stacks else None},
+        "estimate": est, "estimate_first_two": cost(chosen[:2]) if len(chosen) > 2 else None,
+        "resources": res,
+        "plots": {k: v for k, v in {"scores": score.get("plot"), "cells": cells.get("plot")}.items() if v},
+        "seconds": round(time.time() - t0),
+    }
+    return result
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("run", type=Path, help="the run folder (holding image/ and analysis/)")
+    ap.add_argument("run", type=Path, help="the run folder (holding image/ and analysis/), or any folder inside it")
     ap.add_argument("work", type=Path, help="where the baseline shape is written")
     ap.add_argument("--library")
-    ap.add_argument("--sets", help="e.g. 1,2")
+    ap.add_argument("--sets", help="e.g. 1,2 or 3-24")
     ap.add_argument("--score", type=float, default=None, help="keep candidates with scoreA ≥ this (ask the person)")
     ap.add_argument("--decoded", action="append", default=[], help="SET=FOLDER (relative to analysis/), e.g. 11=decode_BRBB_PVT3_7_set11new")
-    ap.add_argument("--masks", help="the masks folder (relative to analysis/)")
+    ap.add_argument("--masks", help="the masks folder (relative to analysis/), or none")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--images", default="-1",
                     help="colours of the raw stacks to make images of, e.g. -1 (the last: DAPI) or 0,3; 'none' for none")
     ap.add_argument("--inventory", action="store_true", help="only say what the run holds and what must be asked")
-    ap.add_argument("--survey", action="store_true",
-                    help="with --sets: fit the frame and count molecules per cell on sampled fields (the cutoff question)")
+    ap.add_argument("--check", action="store_true",
+                    help="what the run holds, the questions, the scores, molecules per cell and the cost, as JSON")
     a = ap.parse_args(argv)
     decoded = dict(d.split("=", 1) for d in a.decoded)
-    run = detect_cached(a.run, a.work, a.library, decoded, a.masks)
+    if a.check:
+        print(json.dumps(check(a.run, a.work, {"library": a.library, "decoded": decoded, "masks": a.masks,
+                                               "score": a.score, "sets": a.sets}, progress=lambda m: print(m, flush=True)),
+                         indent=1, default=float))
+        return 0
+    root, pointed = find_root(a.run)
+    run = detect_cached(root, a.work, a.library, decoded, a.masks, pointed)
     if a.inventory or a.score is None:
         for s in run.sets:
-            print(f"set {s.id}: positions {s.xml_dir.relative_to(run.root)}; decoded {s.decode_dirs}; masks {s.mask_dirs}")
-        for q in run.questions + ([] if a.score is not None else ["Which score cutoff (scoreA)?"]):
-            print("QUESTION:", q)
+            print(f"set {s.id}: positions {s.xml_dir.relative_to(run.root)} ({s.positions}); decoded {s.decode_dirs};"
+                  f" masks {s.mask_dirs}")
+        for q in run.questions + ([] if a.score is not None else [question("score", "Which score cutoff (scoreA)?")]):
+            print("QUESTION:", q["text"])
         return 0 if a.inventory else 2
     if run.questions:
         for q in run.questions:
-            print("QUESTION:", q)
+            print("QUESTION:", q["text"])
         return 2
-    if a.survey:
-        for fs in [s for s in run.sets if not a.sets or s.id in a.sets.split(",")][:1]:
-            xml = {f: read_xml(fs.xml(f)) for f in fs.fields()}
-            o = predicted(xml[fs.fields()[0]])
-            frame = fit_frame(fs, xml, a.score, known=None)
-            print(json.dumps(survey(fs, xml, frame, a.work, a.score, workers=a.workers), indent=1))
-        return 0
     colours = None if a.images.lower() == "none" else [int(c) for c in a.images.split(",")]
-    build(run, a.work, sets=a.sets.split(",") if a.sets else None, cut=a.score, workers=a.workers, colours=colours)
+    build(run, a.work, sets=_sets_spec(a.sets, [s.id for s in run.sets]) if a.sets else None, cut=a.score,
+          workers=a.workers, colours=colours)
     return 0
 
 

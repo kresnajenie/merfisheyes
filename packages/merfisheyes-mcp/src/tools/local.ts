@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { openBrowser } from "../auth.ts";
 import { SITE } from "../config.ts";
 import { text } from "../format.ts";
-import { trackJob, waitFor } from "../local/analysis.ts";
+import { resumeWith, trackJob, waitFor } from "../local/analysis.ts";
 import { SetupNeeded, setupMapMyCells, setupPipeline } from "../local/convert.ts";
 import {
   askForMetadata,
@@ -37,6 +37,69 @@ const metadataFields = Object.fromEntries(
  * viewer (MCP.md §0, pillar D1). The package serves it on 127.0.0.1 for as
  * long as this server runs; the browser reads it from there.
  */
+type OpenArgs = {
+  path: string;
+  open?: boolean;
+  output?: string;
+  sets?: string[];
+  labels_from?: string;
+  mosaics?: string[];
+  score?: number;
+  decoded?: Record<string, string>;
+  masks?: string;
+  library?: string;
+  raw_images?: number[];
+  min_molecules?: number;
+  cluster?: boolean;
+  mapmycells?: { reference: string; species?: "mouse" | "human" };
+  metadata?: Record<string, string>;
+};
+
+/** meyes_open_local's work: convert if needed (following, finishing or
+ * resuming a conversion already under way), share, describe. Also how a
+ * later session picks a conversion job up again (resumeWith). */
+async function openAndDescribe(
+  a: OpenArgs,
+  onLine: (l: string) => void,
+  onRunner: (dir: string) => void,
+): Promise<Record<string, unknown>> {
+  const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined;
+  const options = {
+    out: a.output,
+    sets: a.sets,
+    labelsFrom: a.labels_from,
+    mosaics: a.mosaics,
+    score: a.score,
+    decoded: a.decoded,
+    masks: a.masks,
+    library: a.library,
+    rawImages: a.raw_images,
+    minMolecules: a.min_molecules,
+    cluster: a.cluster ?? (raw ? true : undefined),
+    mapmycells: a.mapmycells,
+    onRunner,
+  };
+
+  try {
+    const { share, converted } = await local.open(a.path, onLine, options);
+    const link = openLink(share);
+    const about = await metadataLines(converted, (a.metadata ?? {}) as never, onLine);
+
+    if (a.open) openBrowser(link);
+
+    return {
+      text: [openedText(a.path, share.path, link, converted, Boolean(a.open)), ...about].join("\n"),
+    };
+  } catch (e) {
+    if (e instanceof SetupNeeded) return { setup: e.message };
+    throw e;
+  }
+}
+
+resumeWith("convert", (tool, onLine, onRunner) =>
+  openAndDescribe({ ...(tool as OpenArgs), open: false }, onLine, onRunner),
+);
+
 export function registerLocalTools(server: McpServer) {
   server.registerTool(
     "meyes_open_local",
@@ -88,6 +151,53 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           .describe(
             "A raw MERFISH run: which folders of mosaics (stitched images, listed by meyes_raw_check) to place under the cells; [] for none; leave out for all",
           ),
+        score: z
+          .number()
+          .min(-50)
+          .max(50)
+          .optional()
+          .describe(
+            "A run saved field by field: the decoder's score cutoff (scoreA) the person chose — meyes_raw_check shows the choices",
+          ),
+        decoded: z
+          .record(z.string().max(20), z.string().min(1).max(1000))
+          .optional()
+          .describe(
+            "A run saved field by field: for each set decoded more than once, the folder the person chose (set → folder, as meyes_raw_check lists them)",
+          ),
+        masks: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe("A run saved field by field: the masks folder (as listed), or \"none\" for molecules without cells"),
+        library: z.string().max(200).optional().describe("A run saved field by field: the library, when it has several"),
+        raw_images: z
+          .array(z.number().int().min(-20).max(20))
+          .max(20)
+          .optional()
+          .describe(
+            "A run saved field by field: colours of the raw stacks to make images of ([-1]: the last, DAPI — the default; [] for none)",
+          ),
+        min_molecules: z
+          .number()
+          .int()
+          .min(0)
+          .max(100000)
+          .optional()
+          .describe("A raw run: leave out cells with fewer molecules (the person's cutoff; meyes_raw_check suggests one)"),
+        cluster: z
+          .boolean()
+          .optional()
+          .describe("A raw run: Leiden clusters with their marker stats (default true for raw runs)"),
+        mapmycells: z
+          .strictObject({
+            reference: z.string().min(1).max(4096),
+            species: z.enum(["mouse", "human"]).default("mouse"),
+          })
+          .optional()
+          .describe(
+            "A raw run: cell types with MapMyCells against the reference folder the person points to (its first use needs MapMyCells' setup)",
+          ),
         metadata: z
           .strictObject(metadataFields)
           .optional()
@@ -102,42 +212,19 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
         openWorldHint: false,
       },
     },
-    async ({ path, open, output, sets, labels_from, mosaics, metadata }) => {
-      const options = { out: output, sets, labelsFrom: labels_from, mosaics };
+    async (args) => {
       const job = trackJob(
         "convert",
-        JSON.stringify([resolve(path), options]),
-        async (onLine) => {
-          try {
-            const { share, converted } = await local.open(
-              path,
-              onLine,
-              options,
-            );
-            const link = openLink(share);
-            const about = await metadataLines(converted, metadata ?? {}, onLine);
-
-            if (open) openBrowser(link);
-
-            return {
-              text: [
-                openedText(path, share.path, link, converted, open),
-                ...about,
-              ].join("\n"),
-            };
-          } catch (e) {
-            if (e instanceof SetupNeeded) return { setup: e.message };
-            throw e;
-          }
-        },
+        JSON.stringify([resolve(args.path), { ...args, open: undefined, metadata: undefined }]),
+        (onLine, onRunner) => openAndDescribe(args, onLine, onRunner),
+        args,
       );
-
       await waitFor(job);
       if (job.status === "running")
         return text(
           [
-            `Converting ${path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far). Last: ${job.lines.at(-1) ?? "starting"}.`,
-            `Tell the person it is converting, then call meyes_job with id="${job.id}" for progress; the link comes at the end.`,
+            `Converting ${args.path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far). Last: ${job.lines.at(-1) ?? "starting"}.`,
+            `It runs apart from this conversation and this app: closing them does not stop it, and any later session picks it up with meyes_job(id="${job.id}"). Tell the person it is converting and roughly how long it takes; then check with meyes_job for progress (a client that can wait in the background should do so and report each set as it finishes) — the link comes at the end.`,
           ].join("\n"),
         );
       if (job.status === "failed")

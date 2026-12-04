@@ -121,11 +121,9 @@ def test_the_command_line(env, tmp_path):
     assert run.returncode != 0 and 'ERROR: No column "nope"' in run.stdout
 
 
-def test_mapmycells_labels_the_cells(env, tmp_path, monkeypatch):
-    """MapMyCells runs in its own Python (MERFISHEYES_MMC_PYTHON) against the reference the
-    person points to; a stand-in for that Python writes the mapping as cell_type_mapper does,
-    and the levels' names become label columns on the right cells."""
-    store, table, ws = env
+def fake_mmc(tmp_path):
+    """A reference folder and a stand-in for MapMyCells' Python that writes its mapping as
+    cell_type_mapper does."""
     ref = tmp_path / "ref"
     (ref / "mouse").mkdir(parents=True)
     for f in ("precomputed_stats_ABC_revision_230821.h5", "mouse_markers_230821.json", "gene.csv"):
@@ -145,6 +143,15 @@ pd.DataFrame({{"cell_id": names, "class_name": ["31 OPC-Oligo" if i % 2 else "30
 print("Gene overlap: 3/3 (100.0%)")
 """)
     fake.chmod(0o755)
+    return ref, fake
+
+
+def test_mapmycells_labels_the_cells(env, tmp_path, monkeypatch):
+    """MapMyCells runs in its own Python (MERFISHEYES_MMC_PYTHON) against the reference the
+    person points to; a stand-in for that Python writes the mapping as cell_type_mapper does,
+    and the levels' names become label columns on the right cells."""
+    store, table, ws = env
+    ref, fake = fake_mmc(tmp_path)
     monkeypatch.setenv("MERFISHEYES_MMC_PYTHON", str(fake))
     r = m.mapmycells(table, ws, {"reference": str(ref), "species": "mouse"})
     assert {"class_name", "subclass_name", "class_bootstrapping_probability"} <= set(r["columns"])
@@ -168,3 +175,24 @@ def test_mapmycells_reference_needs_only_its_species(tmp_path):
     assert map_my_cell.resolve_reference_dir(str(tmp_path), "mouse") == tmp_path
     with pytest.raises(FileNotFoundError):
         map_my_cell.resolve_reference_dir(str(tmp_path), "human")
+
+
+def test_mapmycells_writes_into_our_own_store(env, tmp_path, monkeypatch):
+    """The person's own store (MERFISHEYES made it here): the labels go into the store itself,
+    the probabilities as numbers, the levels with DE stats, readable by anndata and the viewer."""
+    import anndata as ad
+    import zarr
+
+    store, table, ws = env
+    ref, fake = fake_mmc(tmp_path)
+    monkeypatch.setenv("MERFISHEYES_MMC_PYTHON", str(fake))
+    r = m.mapmycells(table, ws, {"reference": str(ref), "species": "mouse", "into_store": True})
+    cols = r["into_store"]["columns"]
+    obs = ad.io.read_elem(zarr.open_group(str(store), mode="r")[f"tables/{table.name}/obs"])
+    name = next(c for c in cols if c.endswith("class_name") and "sub" not in c)
+    assert set(obs[name]) == {"31 OPC-Oligo", "30 Astro-Epen"}
+    prob = next(c for c in cols if c.endswith("class_bootstrapping_probability") and "sub" not in c)
+    assert obs[prob].dtype.kind == "f" and np.allclose(obs[prob], 0.9)
+    assert name in r["into_store"]["de"] and prob not in r["into_store"]["de"]
+    meta = json.loads((store / "zarr.json").read_text())["consolidated_metadata"]["metadata"]
+    assert f"tables/{table.name}/obs/{name}" in meta          # consolidated: the viewer sees it
