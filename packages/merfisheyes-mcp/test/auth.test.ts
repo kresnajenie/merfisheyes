@@ -124,7 +124,9 @@ describe("signing in", () => {
 
     const path = process.env.MERFISHEYES_CREDENTIALS!;
 
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    // POSIX modes: Windows has none (Node reports 0o666); the file sits in the
+    // user's own profile there, which only they (and admins) can read
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(path, "utf8"))[base]).toMatchObject({
       clientId: "mcl_test",
       accessToken: "mea_1",
