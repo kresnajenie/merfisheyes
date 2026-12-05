@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 RUNNER = Path(__file__).resolve().parents[2] / "scripts" / "meyes_job.py"
 
 
@@ -37,6 +39,22 @@ def test_done_and_failed_steps_leave_their_state_and_output(tmp_path):
     assert status(bad)["state"] == "failed" and status(bad)["code"] == 3
 
 
+def alive(pid: int) -> bool:
+    """Is the process there (and not a zombie)? Portable: on Windows os.kill(pid, 0) sends Ctrl-C."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in out
+    if os.path.exists(f"/proc/{pid}"):
+        return open(f"/proc/{pid}/stat").read().split()[2] != "Z"
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(st) and not st.startswith("Z")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGHUP and SIGTERM to the runner are POSIX; Windows stops by the stop file")
 def test_a_step_outlives_who_started_it_and_stops_when_asked(tmp_path):
     d = tmp_path / "job"
     # started in its own session, as the server starts it; the starter is gone at once
@@ -54,3 +72,59 @@ def test_a_step_outlives_who_started_it_and_stops_when_asked(tmp_path):
     st = wait(d, "stopped")
     assert st["code"] != 0
     p.wait(5)
+
+
+def test_a_stop_file_stops_the_step_and_what_it_started(tmp_path):
+    """Windows has no SIGTERM for the runner to catch: a stop file works everywhere, and the
+    step's own processes (a conversion's workers) stop with it."""
+    d = tmp_path / "job"
+    pids = tmp_path / "pids"
+    code = ("import subprocess, sys, time\n"
+            f"c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({str(pids)!r}, 'w').write(str(c.pid))\n"
+            "time.sleep(60)")
+    p = subprocess.Popen([sys.executable, RUNNER, d, "--", sys.executable, "-c", code],
+                         **({} if os.name == "nt" else {"start_new_session": True}))
+    wait(d, "running")
+    t = time.time()
+    while not pids.exists() and time.time() - t < 10:
+        time.sleep(0.1)
+    grandchild = int(pids.read_text())
+    (d / "stop").write_text("")
+    wait(d, "stopped", 10)
+    p.wait(5)
+    t = time.time()
+    while alive(grandchild) and time.time() - t < 5:
+        time.sleep(0.1)
+    assert not alive(grandchild)
+
+
+def test_a_long_step_tells_the_person_it_ended(tmp_path, monkeypatch):
+    """MERFISHEYES_NOTIFY: a POST when a step that ran over the threshold ends."""
+    import http.server
+    import importlib.util
+    import threading
+
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    spec = importlib.util.spec_from_file_location("meyes_job", RUNNER)
+    mj = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mj)
+    monkeypatch.setattr(mj, "NOTIFY_AFTER", 0)
+    monkeypatch.setenv("MERFISHEYES_NOTIFY", f"http://127.0.0.1:{srv.server_address[1]}/hook")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert mj.main([str(tmp_path / "j"), "--what", "conversion of run", "--", sys.executable, "-c", "print('ok')"]) == 0
+    srv.shutdown()
+    assert got and "conversion of run finished" in got[0]["text"]

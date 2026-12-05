@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, homedir, loadavg, release } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -177,6 +177,7 @@ export function startDetached(
   python: string,
   args: string[],
   nice = 0,
+  what?: string,
 ): void {
   const prepare = findPrepare();
   const runner = prepare ? join(dirname(prepare), "meyes_job.py") : null;
@@ -186,7 +187,7 @@ export function startDetached(
   mkdirSync(dir, { recursive: true });
   const child = spawn(
     python,
-    [runner, dir, ...(nice ? ["--nice", String(nice)] : []), "--", python, ...args],
+    [runner, dir, ...(nice ? ["--nice", String(nice)] : []), ...(what ? ["--what", what] : []), "--", python, ...args],
     {
       detached: true,
       stdio: "ignore",
@@ -258,13 +259,17 @@ export function stopDetached(dir: string): boolean {
   const st = runnerState(dir);
 
   if (st?.state !== "running") return false;
-  try {
-    process.kill(st.pid, "SIGTERM");
+  // the stop file works everywhere (Windows has no SIGTERM for the runner to
+  // catch: killing it would leave the step running); a signal is quicker
+  writeFileSync(join(dir, "stop"), "");
+  if (process.platform !== "win32")
+    try {
+      process.kill(st.pid, "SIGTERM");
+    } catch {
+      /* the runner sees the stop file within a second */
+    }
 
-    return true;
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 /** The uv MERFISHEYES downloads when there is none (pinned; checksummed). */
@@ -598,6 +603,8 @@ export interface Converted {
   /** True when an earlier conversion of the same input was reused. */
   reused: boolean;
   seconds: number;
+  /** A raw run's work folder, kept beside the store, and its size. */
+  kept?: { work: string; gb: number } | null;
 }
 
 const EXIT: Record<number, string> = {
@@ -659,10 +666,55 @@ export function readConversion(folder: string): Record<string, unknown> | null {
   return null;
 }
 
+/** Bytes under a folder (files only; links not followed). */
+function folderBytes(dir: string): number {
+  let n = 0;
+
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+
+    if (e.isDirectory()) n += folderBytes(p);
+    else if (e.isFile()) n += statSync(p).size;
+  }
+
+  return n;
+}
+
+/** The work folder a raw run's conversion kept beside its store (the baseline
+ * shape a later conversion with more sets reuses), and its size — or null. */
+export function keptWork(store: string): { work: string; gb: number } | null {
+  const rec = readConversion(store);
+  const work = typeof rec?.work === "string" ? rec.work : null;
+
+  if (!work || !existsSync(join(work, "fields_report.json"))) return null;
+
+  return { work, gb: Math.round(folderBytes(work) / 1e8) / 10 };
+}
+
+/** Delete that work folder (the person said yes): only a folder this
+ * pipeline built — it holds fields_report.json and final_spots/ — and never
+ * one inside the run it was built from. */
+export function removeWork(store: string): string {
+  const rec = readConversion(store);
+  const kept = keptWork(store);
+
+  if (!rec) return `${store} is not a store MERFISHEYES converted from a raw run: nothing to tidy.`;
+  if (!kept) return `${store}'s conversion kept no work folder (or it was deleted already).`;
+  const run = typeof rec.run === "string" ? resolve(rec.run) : null;
+  const work = resolve(kept.work);
+
+  if (!existsSync(join(work, "final_spots")) || (run && (work === run || work.startsWith(run + sep))))
+    return `Left ${work} alone: it does not look like a work folder this pipeline built.`;
+  rmSync(work, { recursive: true, force: true });
+
+  return `Deleted ${work} (${kept.gb} GB). The store is unchanged; converting more sets of this run later builds every set again.`;
+}
+
 /** Workers for a long step on this computer as loaded now: half the idle
- * cores, 1–8 (a shared server keeps room for its people). */
+ * cores, 1–16 (a shared server keeps room for its people; 16 built Sam's
+ * set 4 27% faster than 8 on a busy 64-core server, raw_merfish_fields.MAX_WORKERS). */
 export function idleWorkers(): number {
-  return Math.max(1, Math.min(8, Math.floor((cpus().length - loadavg()[0]) / 2)));
+  return Math.max(1, Math.min(16, Math.floor((cpus().length - loadavg()[0]) / 2)));
 }
 
 /**
@@ -805,7 +857,7 @@ export async function convert(
     ];
 
     try {
-      startDetached(runner, python, args, 10);
+      startDetached(runner, python, args, 10, `conversion of ${basename(abs)}`);
     } catch (e) {
       throw (e as NodeJS.ErrnoException).code === "ENOENT"
         ? new Error(
@@ -861,5 +913,5 @@ export async function convert(
   rmSync(folder, { recursive: true, force: true });
   renameSync(work, folder);
 
-  return { folder, reused: false, seconds: (Date.now() - started) / 1000 };
+  return { folder, reused: false, seconds: (Date.now() - started) / 1000, kept: keptWork(folder) };
 }

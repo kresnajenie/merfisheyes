@@ -108,7 +108,7 @@
     },
     {
       "name": "meyes_job",
-      "description": "Follow, list or stop a long job (conversions, checks, analysis) — they outlast the app and the session; pick one up from an earlier session"
+      "description": "Follow, list or stop a long job (conversions, checks, analysis) — they outlast the app and the session, report time left, and notify when done; also deletes a conversion's work folder when asked"
     },
     {
       "name": "meyes_open_view",

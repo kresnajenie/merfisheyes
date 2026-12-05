@@ -183,7 +183,7 @@ session with no guide has them ready.
 **Long steps outlive the session (2026-12-04).** A conversion, a raw check
 and the analysis steps run apart from the package's server
 (`scripts/meyes_job.py`, started in its own session; a conversion at low
-priority with half the idle cores, 1–8): its output goes to a job folder
+priority with half the idle cores, 1–16): its output goes to a job folder
 (`log.txt`) and its state to `status.json` (`running | done | failed |
 stopped`; a runner whose process is gone was stopped by a restart). Each job
 has a record, `jobs/<id>/job.json`, beside the cache. So closing the app, the
@@ -198,6 +198,21 @@ conversion takes (the raw check estimates hours, disk and memory against what
 the computer has free), then monitors; a client that can wait in the
 background reports each set as it finishes. A computer with a scheduler
 (SLURM) is not used yet: the job folder is the same either way.
+
+**A job says where it stands, and when it ends (2026-12-05).** A
+field-by-field conversion logs a `progress:` line after each set — sets done
+and the time left, from this machine's own speed so far — which `meyes_job`
+and the list hand back. A job that ran over two minutes notifies the person
+when it ends: a desktop notification where there is one (notify-send,
+osascript, a Windows balloon) and a POST to `MERFISHEYES_NOTIFY` when it is
+set (Slack and Discord webhooks take the JSON, ntfy.sh plain text). A job is
+stopped by a `stop` file in its folder (every platform; on POSIX a SIGTERM
+too), which stops the step and the processes it started. A finished
+conversion reports its kept work folder and size; `meyes_job tidy=<store>`
+deletes it on the person's yes — only a folder this pipeline built
+(`fields_report.json`, `final_spots/`), never one inside the run. A run's
+conversions are remembered beside its listing (`<run cache>/<sha>.history.json`):
+checking the same run again suggests the answers given then.
 
 **Raw runs: from any folder, and the rest later.** A raw check takes the run,
 any folder inside a run saved field by field (people name their decode

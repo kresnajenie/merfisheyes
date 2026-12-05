@@ -56,6 +56,8 @@ export interface Job {
   key?: string;
   /** The folder of its detached step (scripts/meyes_job.py): status and log. */
   runner?: string;
+  /** The step's latest "progress:" line: sets done, time left, measured as it goes. */
+  progress?: string;
   done: Promise<void>;
 }
 
@@ -224,7 +226,7 @@ async function startJob(
     runner,
   } as unknown as Job;
 
-  startDetached(runner, python, argv(argsFile, outFile));
+  startDetached(runner, python, argv(argsFile, outFile), 0, step.replace("_", " "));
   saveRecord({ id, step, started: job.started, runner, out: outFile, what: dataset?.store ?? String(args.run ?? "") });
   job.done = settle(job, outFile);
   jobs.set(id, job);
@@ -236,6 +238,7 @@ async function startJob(
 function settle(job: Job, outFile: string): Promise<void> {
   return follow(job.runner!, (l) => {
     if (/warning|warn\(/i.test(l)) return;
+    if (l.startsWith("progress:")) job.progress = l.slice(9).trim();
     job.lines.push(l);
     if (job.lines.length > 200) job.lines.splice(0, 100);
   }).then(
@@ -304,6 +307,7 @@ export function trackJob(
   if (tool) saveRecord(record);
   const onLine = (l: string) => {
     if (/warning|warn\(/i.test(l)) return;
+    if (l.startsWith("progress:")) job.progress = l.slice(9).trim();
     job.lines.push(l);
     if (job.lines.length > 200) job.lines.splice(0, 100);
   };
@@ -400,16 +404,19 @@ export function listJobs(limit = 15): string[] {
     const st = r.runner ? runnerState(r.runner) : null;
     const state = mem?.status ?? (st ? (st.state === "done" ? "done" : st.state) : "unknown");
     const last = mem?.lines.at(-1) ?? (r.runner ? lastLine(r.runner) : "");
+    const progress = mem?.progress ?? (r.runner ? lastLine(r.runner, "progress:") : "");
 
-    return `${r.id} — ${r.step}${r.what ? ` of ${r.what}` : ""}: ${state}, started ${new Date(r.started).toLocaleString()}${last ? `; last: ${last}` : ""}`;
+    return `${r.id} — ${r.step}${r.what ? ` of ${r.what}` : ""}: ${state}, started ${new Date(r.started).toLocaleString()}${progress && state === "running" ? `; ${progress}` : ""}${last ? `; last: ${last}` : ""}`;
   });
 }
 
-function lastLine(runner: string): string {
+/** The log's last line, or its last line starting with `prefix` (without it). */
+function lastLine(runner: string, prefix?: string): string {
   try {
     const t = readFileSync(join(runner, "log.txt"), "utf8").trimEnd().split("\n");
+    const l = prefix ? [...t].reverse().find((x) => x.startsWith(prefix))?.slice(prefix.length).trim() : t.at(-1);
 
-    return t.at(-1)?.slice(0, 200) ?? "";
+    return l?.slice(0, 300) ?? "";
   } catch {
     return "";
   }

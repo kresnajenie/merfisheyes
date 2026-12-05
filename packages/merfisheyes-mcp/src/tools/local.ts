@@ -28,7 +28,7 @@ const metadataFields = Object.fromEntries(
       .string()
       .max(f === "description" ? 2000 : 300)
       .optional()
-      .describe(`${FIELDS[f].ask}; or "unknown" / "N/A"`),
+      .describe(FIELDS[f].ask),
   ]),
 ) as Record<Field, z.ZodOptional<z.ZodString>>;
 
@@ -105,11 +105,12 @@ export function registerLocalTools(server: McpServer) {
     "meyes_open_local",
     {
       title: "Open a folder from this computer in the viewer",
-      description: `Open data on the person's own computer in the MERFISHEYES viewer, without uploading it: the folder is served on 127.0.0.1 (only to the MERFISHEYES site, only while this server runs) and the viewer reads it from there.
-Opens a SpatialData store (.zarr), a folder holding one, a MERFISHEYES-processed folder (manifest.json) or an OME-Zarr image as they are; an .h5ad (with obsm['spatial']), a Xenium export, a MERSCOPE region, a Visium output, a raw MERFISH run (final_spots/ + final_mats/; check it first with meyes_raw_check) or a molecule table (.parquet/.csv with gene, x, y) is first converted once by MERFISHEYES's pipeline into a store, in a cache folder unless output says where (the input is never changed; reused until the input or the options change). The first conversion needs a one-time setup (Python and the pipeline's packages, about 1.3 GB): this tool then answers that setup is needed, without converting — ask the person, and only if they agree call meyes_setup_converter, then call this again.
-A conversion that outlasts this call goes on as a job: the answer gives its id — tell the person it is running and call meyes_job(id) for progress and, at the end, the link. A raw MERFISH run takes 1–3 minutes per 100 million molecules and its store about 13 GB per billion (meyes_raw_check estimates both): before converting a large one, tell the person and ask where the output goes (output) — or offer a few sets first (sets). If the server stops mid-way, calling this again with the same options resumes a raw run.
-Metadata: a converted store records what the data says (technology, sections, counts, pixel size, taxonomy levels), not what only the person knows (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description). Ask them before converting, in the same message as the other questions — each field takes a value, "unknown" or "N/A" — and pass every answer as metadata. The answer lists anything not asked yet.
-Returns a link; set open=true only when the person asked to open it now. The viewer itself is served from their computer too when the standalone viewer is installed; otherwise the site's viewer reads the folder, and in Chrome the person must allow ${new URL(SITE).host} to reach apps on this device the first time.
+      description: `Open data on the person's own computer in the MERFISHEYES viewer without uploading it: served on 127.0.0.1 while this server runs.
+Opens as it is: a SpatialData store (.zarr) or a folder holding one, a MERFISHEYES folder, an OME-Zarr image. Converts once into a store first (input never changed; reused until it or the options change): an .h5ad, a Xenium export, a MERSCOPE region, a Visium output, a molecule table, or a raw MERFISH run (meyes_raw_check first: it gives the questions and the answers' parameter names).
+The first conversion needs a one-time setup: the answer says so — ask the person, call meyes_setup_converter on their yes, then this again.
+A long conversion runs as a job that outlasts this conversation: the answer gives its id; follow it with meyes_job. Same options again resumes a stopped raw run. Ask where a large output goes (output).
+Ask what the data does not record (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description; "unknown" or "N/A" allowed) with the other questions and pass it as metadata.
+Returns a link; open=true only when the person asked to open it now.
 Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "open the output folder" -> path="./out".`,
       inputSchema: z.strictObject({
         path: z
@@ -117,39 +118,39 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           .min(1)
           .max(4096)
           .describe(
-            "The folder or file: absolute, or relative to where this server was started",
+            "Folder or file (absolute, or relative to where this server started)",
           ),
         open: z
           .boolean()
           .default(false)
-          .describe("Open it in a browser tab now; only when the person asked"),
+          .describe("Open a browser tab now (only when asked)"),
         output: z
           .string()
           .max(4096)
           .optional()
           .describe(
-            "Where a conversion goes: a new or empty folder (default: MERFISHEYES's cache). Ask the person for a large run",
+            "Where a conversion goes: a new or empty folder (default: a cache)",
           ),
         sets: z
           .array(z.string().min(1).max(100))
           .max(500)
           .optional()
           .describe(
-            "A raw MERFISH run: convert only these sets (e.g. a quick look at two)",
+            "Raw run: only these sets",
           ),
         labels_from: z
           .string()
           .max(4096)
           .optional()
           .describe(
-            "A raw MERFISH run: an .h5ad of the same run whose labels and embeddings (MapMyCells, leiden, UMAP) join the cells by name",
+            "Raw run: an .h5ad of it whose labels and embeddings join the cells by name",
           ),
         mosaics: z
           .array(z.string().min(1).max(200))
           .max(50)
           .optional()
           .describe(
-            "A raw MERFISH run: which folders of mosaics (stitched images, listed by meyes_raw_check) to place under the cells; [] for none; leave out for all",
+            "Raw run: mosaic folders to place under the cells ([] none; default all)",
           ),
         score: z
           .number()
@@ -157,26 +158,26 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           .max(50)
           .optional()
           .describe(
-            "A run saved field by field: the decoder's score cutoff (scoreA) the person chose — meyes_raw_check shows the choices",
+            "Field run: the score cutoff (scoreA) chosen",
           ),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()
           .describe(
-            "A run saved field by field: for each set decoded more than once, the folder the person chose (set → folder, as meyes_raw_check lists them)",
+            "Field run: set → decode folder chosen, for each set asked about",
           ),
         masks: z
           .string()
           .max(1000)
           .optional()
-          .describe("A run saved field by field: the masks folder (as listed), or \"none\" for molecules without cells"),
-        library: z.string().max(200).optional().describe("A run saved field by field: the library, when it has several"),
+          .describe("Field run: the masks folder, or \"none\""),
+        library: z.string().max(200).optional().describe("Field run: the library, when several"),
         raw_images: z
           .array(z.number().int().min(-20).max(20))
           .max(20)
           .optional()
           .describe(
-            "A run saved field by field: colours of the raw stacks to make images of ([-1]: the last, DAPI — the default; [] for none)",
+            "Field run: raw-stack colours to image ([-1] DAPI, default; [] none)",
           ),
         min_molecules: z
           .number()
@@ -184,11 +185,11 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           .min(0)
           .max(100000)
           .optional()
-          .describe("A raw run: leave out cells with fewer molecules (the person's cutoff; meyes_raw_check suggests one)"),
+          .describe("Raw run: leave out cells with fewer molecules"),
         cluster: z
           .boolean()
           .optional()
-          .describe("A raw run: Leiden clusters with their marker stats (default true for raw runs)"),
+          .describe("Raw run: Leiden clusters with markers (default true)"),
         mapmycells: z
           .strictObject({
             reference: z.string().min(1).max(4096),
@@ -196,13 +197,13 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           })
           .optional()
           .describe(
-            "A raw run: cell types with MapMyCells against the reference folder the person points to (its first use needs MapMyCells' setup)",
+            "Raw run: MapMyCells against the person's reference folder",
           ),
         metadata: z
           .strictObject(metadataFields)
           .optional()
           .describe(
-            "What the person said about the data, written into the converted store; only what they gave",
+            "What the person said about the data (only what they gave)",
           ),
       }),
       annotations: {
@@ -223,7 +224,7 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
       if (job.status === "running")
         return text(
           [
-            `Converting ${args.path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far). Last: ${job.lines.at(-1) ?? "starting"}.`,
+            `Converting ${args.path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far).${job.progress ? ` Progress: ${job.progress}.` : ""} Last: ${job.lines.at(-1) ?? "starting"}.`,
             `It runs apart from this conversation and this app: closing them does not stop it, and any later session picks it up with meyes_job(id="${job.id}"). Tell the person it is converting and roughly how long it takes; then check with meyes_job for progress (a client that can wait in the background should do so and report each set as it finishes) — the link comes at the end.`,
           ].join("\n"),
         );
@@ -246,8 +247,8 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
     "meyes_set_metadata",
     {
       title: "Read or record what the person knows about their data",
-      description: `The metadata of a store MERFISHEYES's pipeline prepared on this computer (a meyes_open_local conversion, or a folder prepare.py wrote: the store with stats.json beside it): title, organism, tissue, age, sex, genotype, condition, licence, DOI, description. Without fields it reads what is recorded and what is unknown. With fields it writes them into the store's own metadata (its root attributes; nothing else in the store changes), keeping earlier answers; "unknown" or "" removes one. Takes about 40 s per 300,000 cells (a long one hands back a job for meyes_job).
-Without fields it also says which were never asked. Ask the person once, in one message, one line per field not asked yet; every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored) — offer both. A guess of yours goes on its line marked as a guess and is recorded only if they confirm it. Record every answer, "unknown" and "N/A" included, so no one asks again; "" takes an answer back. Organism and tissue in plain words (mouse, brain); age as written (P56, 8 weeks, E14.5); sex male, female or mixed sex; condition "normal" for healthy tissue; licence an SPDX id (CC-BY-4.0).
+      description: `Read or write what the person knows about a store MERFISHEYES prepared on this computer: title, organism, tissue, age, sex, genotype, condition, licence, DOI, description. Without fields: what is recorded, unknown, and never asked. With fields: written into the store's root attributes (nothing else changes), earlier answers kept; "" takes one back. ~40 s per 300,000 cells (a long one is a job).
+Ask once, one line per field not asked; each takes a value, "unknown" or "N/A" (offer both); a guess of yours is marked and recorded only if confirmed. Record every answer. Plain words (mouse, brain); age as written (P56); sex male, female or mixed sex; condition "normal" if healthy; licence an SPDX id.
 Examples: "what does my store say about itself" -> path="/data/out"; "it's adult mouse brain, C57BL/6J" -> path="/data/out", organism="mouse", tissue="brain", age="adult", genotype="C57BL/6J".`,
       inputSchema: z.strictObject({
         path: z
@@ -408,7 +409,7 @@ function openedText(
   path: string,
   served: string,
   link: string,
-  converted: { reused: boolean; folder: string; seconds: number } | null,
+  converted: { reused: boolean; folder: string; seconds: number; kept?: { work: string; gb: number } | null } | null,
   open: boolean,
 ): string {
   return [
@@ -417,6 +418,11 @@ function openedText(
           converted.reused
             ? `${path} was converted before and has not changed since: reusing ${converted.folder}.`
             : `Converted ${path} with MERFISHEYES's pipeline in ${Math.round(converted.seconds)} s into ${converted.folder} (the input is unchanged). The conversion validated the store: there is nothing to check by hand.`,
+          ...(converted.kept && !converted.reused
+            ? [
+                `Its work folder ${converted.kept.work} (${converted.kept.gb} GB) is kept: a later conversion with more sets of this run builds only those from it. Ask the person whether to delete it now (meyes_job with tidy="${converted.folder}"); if they do, more sets later means building every set again.`,
+              ]
+            : []),
         ]
       : []),
     `Serving ${served} from this computer (nothing is uploaded; only while this MCP server runs).`,

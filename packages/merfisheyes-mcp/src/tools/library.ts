@@ -34,81 +34,63 @@ const list = z
   .transform((v) => (Array.isArray(v) ? v : [v]))
   .optional();
 
-const filterShape = {
-  organism: list.describe(
-    'Any of these organisms, e.g. "mouse", "human", "macaque", or an NCBITaxon id',
-  ),
-  tissue: list.describe(
-    'Any of these tissues, by name or UBERON id, each with everything below it: "brain" finds the hippocampus. Organ and system groupings work too ("nervous system")',
-  ),
-  disease: list.describe(
-    'Any of these diseases, by name or MONDO id, with everything below it; also a class or group ("cancer", "neurodegenerative disease") or "normal"',
-  ),
-  technology: list.describe(
-    'Any of these technologies, by id or name: "10x_xenium", "MERSCOPE", "Visium HD", "CosMx"… ("merfish" is MERFISH outside Vizgen\'s MERSCOPE; ask for both when the person means either)',
-  ),
-  source: list.describe(
-    'Where the dataset comes from: "sddb" (SpatialData-DB), "bil" (Brain Image Library), "curated", "community"',
-  ),
-  kind: list.describe('"single_cell" (cells) or "single_molecule" (molecules)'),
-  metadata_from: list.describe(
-    'How far to trust the metadata: "store" (in the dataset itself, checked against the ontologies), "sddb" (SpatialData-DB\'s curation), "explore" (the site\'s free text, not checked)',
-  ),
-  modality: z
-    .string()
-    .optional()
-    .describe('"RNA", "protein", "Metabolomics", "Epigenomics"'),
+/** The filters, bare: meyes_index_values takes them as meyes_find_datasets
+ * does without repeating their notes (a tool list is the agent's context). */
+const filterBare = {
+  organism: list,
+  tissue: list,
+  disease: list,
+  technology: list,
+  source: list,
+  kind: list,
+  metadata_from: list,
+  modality: z.string().optional(),
   sex: z.enum(["male", "female"]).optional(),
-  age_days_min: z
-    .number()
-    .optional()
-    .describe(
-      "Youngest age in days (8 weeks = 56); rows with no age are left out",
-    ),
-  age_days_max: z.number().optional().describe("Oldest age in days"),
-  genotype: z
-    .string()
-    .optional()
-    .describe('Words the genotype contains, e.g. "APP", "C57BL/6"'),
-  condition: z.string().optional().describe("Words the condition contains"),
-  treatment: z.string().optional().describe("Words the treatment contains"),
-  text: z
-    .string()
-    .optional()
-    .describe(
-      "Words that must all appear in the title, description, study, DOI, BIL code, investigator or sample",
-    ),
-  min_cells: z
-    .number()
-    .int()
-    .optional()
-    .describe("At least this many cells (or spots, bins)"),
-  genes_measured: list.describe(
-    'Genes the dataset measures (all of them), by symbol or Ensembl id, case-insensitive: ["Gad1","Slc17a7"]. Covers every dataset',
-  ),
+  age_days_min: z.number().optional(),
+  age_days_max: z.number().optional(),
+  genotype: z.string().optional(),
+  condition: z.string().optional(),
+  treatment: z.string().optional(),
+  text: z.string().optional(),
+  min_cells: z.number().int().min(0).optional(),
+  genes_measured: list,
   genes_expressed: z
     .array(
       z.strictObject({
         gene: z.string(),
-        min_fraction: z
-          .number()
-          .min(0)
-          .max(1)
-          .default(0.05)
-          .describe("Fraction of cells detecting it, 0–1 (default 0.05)"),
+        min_fraction: z.number().min(0).max(1).default(0.05).describe("0–1 (default 0.05)"),
       }),
     )
-    .optional()
-    .describe(
-      "Genes detected in at least a fraction of the dataset's cells. Counts are recorded for MERFISHEYES's datasets and most of SpatialData-DB's RNA datasets (~7,100); the answer says how many that measure the gene it could not check",
-    ),
-  collapse_rereleases: z
-    .boolean()
-    .default(true)
-    .describe(
-      "Fold re-releases of the same data (a newer Space Ranger run, say) into the newest",
-    ),
+    .optional(),
+  collapse_rereleases: z.boolean().default(true),
 };
+
+const filterNotes: Partial<Record<keyof typeof filterBare, string>> = {
+  organism: 'e.g. "mouse", "human", or an NCBITaxon id',
+  tissue: 'Name or UBERON id, with everything below it ("brain" finds the hippocampus); organ and system groupings work',
+  disease: 'Name or MONDO id, with everything below it; a class ("cancer") or "normal"',
+  technology: '"10x_xenium", "MERSCOPE", "Visium HD", "CosMx"… ("merfish" excludes Vizgen\'s MERSCOPE: ask for both when the person means either)',
+  source: '"sddb", "bil", "curated", "community"',
+  kind: '"single_cell" or "single_molecule"',
+  metadata_from: '"store" (checked against the ontologies), "sddb" (curated), "explore" (unchecked text)',
+  modality: '"RNA", "protein", "Metabolomics", "Epigenomics"',
+  age_days_min: "Days (8 weeks = 56); rows with no age are left out",
+  genotype: 'Words it contains, e.g. "APP"',
+  text: "Words in the title, description, study, DOI, BIL code, investigator or sample",
+  min_cells: "Cells (or spots, bins)",
+  genes_measured: 'Symbols or Ensembl ids, all measured: ["Gad1","Slc17a7"]',
+  genes_expressed:
+    "Detected in at least min_fraction of cells; recorded for ~7,100 datasets (the answer says how many it could not check)",
+  collapse_rereleases: "Fold re-releases of the same data into the newest",
+};
+
+const filterShape = Object.fromEntries(
+  Object.entries(filterBare).map(([k, v]) => {
+    const note = filterNotes[k as keyof typeof filterBare];
+
+    return [k, note ? v.describe(note) : v];
+  }),
+) as typeof filterBare;
 
 function filtersOf(a: Record<string, unknown>): Filters {
   const f = { ...a } as Filters & {
@@ -237,14 +219,12 @@ export function registerLibraryTools(server: McpServer) {
     "meyes_find_datasets",
     {
       title: "Find datasets in the library",
-      description: `Search every public dataset on MERFISHEYES (its own and SpatialData-DB's, ~12,700) by metadata and genes, and answer how many there are, how they break down, and the first ones — in one call. Use it for "how many…", "which…", "find datasets with…" questions; meyes_get_dataset then gives one in detail.
-Filters combine with AND; a list inside one filter is OR. Tissue and disease include everything below them in the ontology. Filters on rarely recorded fields (age, sex, genotype, condition, treatment) leave out rows without them and the notes say how many.
-Each row says where its metadata comes from (checked store metadata, SpatialData-DB's curation, or unchecked Explore text) and has a viewer link to give the person.
+      description: `Search every public dataset (MERFISHEYES's and SpatialData-DB's, ~12,700) by metadata and genes: how many, how they break down, and the first rows, in one call. For "how many…", "which…", "find datasets with…"; meyes_get_dataset gives one in detail.
+Filters AND together; a list inside one is OR. Rarely recorded fields (age, sex, genotype, condition, treatment) leave out rows without them — the notes say how many. Each row says where its metadata comes from and has a viewer link.
 Examples:
   - "mouse brain datasets measuring Gad1 and Slc17a7" -> organism="mouse", tissue="brain", genes_measured=["Gad1","Slc17a7"]
-  - "human Alzheimer's datasets on Xenium" -> organism="human", disease="Alzheimer disease", technology="10x_xenium"
-  - "adult mouse (P56 or older) cortex expressing Rab3b in >5% of cells" -> organism="mouse", tissue="cerebral cortex", age_days_min=56, genes_expressed=[{gene:"Rab3b", min_fraction:0.05}]
-Spell values as meyes_index_values lists them when unsure; an unknown value returns the closest ones.`,
+  - "adult mouse cortex expressing Rab3b in >5% of cells" -> organism="mouse", tissue="cerebral cortex", age_days_min=56, genes_expressed=[{gene:"Rab3b", min_fraction:0.05}]
+Unsure of a spelling: meyes_index_values; an unknown value returns the closest ones.`,
       inputSchema: z.strictObject({
         ...filterShape,
         sort: z
@@ -281,7 +261,7 @@ Spell values as meyes_index_values lists them when unsure; an unknown value retu
           .string()
           .optional()
           .describe("Only values containing this text, case-insensitive"),
-        ...filterShape,
+        ...filterBare,
         limit: z.number().int().min(1).max(200).default(50),
         response_format: responseFormat,
       }),

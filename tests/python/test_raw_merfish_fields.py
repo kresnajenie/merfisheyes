@@ -5,6 +5,7 @@ decoded three times, low-score noise, and per-field masks."""
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -346,3 +347,42 @@ def test_a_redo_beside_the_folder_named_is_suggested_over_the_one_inside_it():
     assert rmf._suggest(opts, "decode_X/decode_X_set11") == "decode_X/decode_X_set11"
     old = {"decode_X/XXXXdecode_X_set20old": 313, "decode_X/decode_X_set20": 392}
     assert rmf._suggest(old, "decode_X") == "decode_X/decode_X_set20"
+
+
+def test_decodes_of_another_library_are_not_offered():
+    """Sam's PVT3_7: BRBB and Thalamost decodes of the same sets. Choosing (or defaulting to)
+    BRBB offers only BRBB's decodes — two panels in one store would mix their genes."""
+    inv = {"root": "/r", "analysis": "/r/analysis", "libs": ["BRBB", "Thalamost"], "library": "BRBB",
+           "xml_dirs": {"1": "/r/image/BRBB/H1/H1_BRBB_set1"}, "positions": {"1": 10},
+           "decoded": {"1": {"Thalamost_decoding/decode_Thalamost_set1new": 10, "decode_BRBB/decode_BRBB_set1": 10}},
+           "masks": {"1": {}}}
+    run = rmf.decide(inv)
+    assert [q["key"] for q in run.questions] == ["library"]
+    assert run.sets[0].decode_dir.name == "decode_BRBB_set1"
+    run = rmf.decide(inv, library="Thalamost")
+    assert run.sets[0].decode_dir.name == "decode_Thalamost_set1new"
+
+
+def test_whole_cell_masks_are_suggested_over_nuclear_ones():
+    opts = {"preprocessing/SegmentationCellpose4": 501, "preprocessing/WeiSegm/NuclearSegmV2_fitfovSpark": 501}
+    assert rmf._suggest(opts, None, masks=True) == "preprocessing/SegmentationCellpose4"
+
+
+def test_a_run_converted_before_suggests_the_answers_given_then(tmp_path, monkeypatch):
+    """Checking the run itself again (not its store) — a new session, from any folder — suggests
+    the cutoffs the earlier conversion used, not ones worked out again (Sam's: −0.5 and 27,
+    where the blanks rule says −1.0)."""
+    import prepare
+
+    monkeypatch.setenv("MERFISHEYES_RUN_CACHE", str(tmp_path / "runs"))
+    make_fields_run(tmp_path / "run")
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", sets="1", fields={"score": -0.75}, workers=2,
+                           min_molecules=3, log=lines.append) == 0, lines
+    assert any(l.startswith("progress: 1 of 1 sets done; about") for l in lines)    # measured as it goes
+    res = rmf.check(tmp_path / "run", tmp_path / "check", {}, progress=lambda *_: None)
+    assert res["previous"]["store"].endswith(".zarr") and res["previous"]["sets"] == ["1"]
+    assert res["score"]["cut"] == -0.75 and res["score"]["previous"] == -0.75
+    assert res["cells"]["previous_cutoff"] == 3
+    shutil.rmtree(tmp_path / "out")             # a store deleted since: nothing suggested from it
+    assert rmf.check(tmp_path / "run", tmp_path / "check3", {}, progress=lambda *_: None)["previous"] is None

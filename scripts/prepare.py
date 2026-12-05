@@ -390,7 +390,7 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
 
     work = Path(fields.get("work") or out.with_name(out.name + ".work")).expanduser().resolve()
     run = rf.detect_cached(root, work, fields.get("library"), fields.get("decoded") or None, fields.get("masks"),
-                           None if Path(source).resolve() == root else Path(source))
+                           None if Path(source).resolve() == root else Path(source), log=log)
     ids = [s.id for s in run.sets]
     chosen = rf._sets_spec(sets, ids) if sets else ids
     wanted = rf._sets_spec(sets, [str(i) for i in range(1, 10_000)]) if sets else []
@@ -408,8 +408,10 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     colours = fields.get("images", [-1]) if images else None
     log(f"{root.name}: sets {', '.join(chosen)} → the baseline shape in {work}")
     rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None, log=log)
+    # the build takes up to 16 workers (raw_merfish_fields.MAX_WORKERS); writing the store holds
+    # one set's molecules per worker (a few GB each), so it keeps to 8 — the memory measured
     report = prepare_merfish_run.prepare_merfish_run(
-        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cluster=cluster, label_csv=label_csv,
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=min(workers, 8), cluster=cluster, label_csv=label_csv,
         resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
         run_folder=root, log=log)
     analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])

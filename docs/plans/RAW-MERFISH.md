@@ -36,6 +36,15 @@ in the same commit.
 > remaining sets" grows the same store, long steps run detached and outlive
 > the session, and MapMyCells writes into the person's own store. Measured on
 > Sam's sets 1–4. The other 20 sets wait on the user.
+>
+> **2026-12-05:** step 4d (0.5.1) — what the first test session on all of
+> Sam's run showed, and the improvements the user asked for: decodes of
+> another library are no longer offered (PVT3_7 holds BRBB and Thalamost),
+> whole-cell masks before nuclear ones, the first listing warns and reports
+> progress, a run converted before suggests its answers, a conversion
+> re-estimates after each set, finished jobs notify, the work folder is
+> deleted on request, the runner stops by a file (Windows) and runs in CI on
+> macOS and Windows, tool descriptions trimmed; `develop` merged in.
 
 ## 1. Facts
 
@@ -532,6 +541,51 @@ monitors.
 - *Claude Code.* The same tools; the viewer link is on 127.0.0.1, so a
   session over SSH needs the port forwarded. npm 0.4.0 lacks all of this —
   publish 0.5.0 on the user's OK.
+
+**4d. The first test on all of Sam's run (built 2026-12-05, 0.5.1).** The
+user's test session (Claude Code, npm 0.5.0) checked PVT3_7 from its decode
+folder.
+- *The listing.* No cache had been seeded where the extension looks
+  (`~/.cache/merfisheyes/runs`; the earlier tests kept theirs in their own
+  work folders), and `/audit` was cold: the first listing took 35.5 min of a
+  39.5-min check, behind one line ("listing …"). Now the check warns before a
+  first listing (10–40 min on a share, remembered) and logs progress — folders
+  listed, waiting, the slow one — every minute or when one folder takes 20 s.
+- *Two libraries.* PVT3_7 holds BRBB and Thalamost
+  (`analysis/Thalamost_decoding/decode_Thalamost_PVT3_7_set<K>[new]`) decodes
+  of the same sets. The first walk (BRBB only) never saw Thalamost's; the new
+  one did, and 0.5.0 suggested Thalamost decodes for sets 1–13 and BRBB's for
+  14–24 — two gene panels in one store. `decide` now offers only decodes of the
+  chosen (or default) library: a folder naming another library and not this
+  one is that library's.
+- *Set 19, not 20.* `decode_BRBB_PVT3_7/XXXXdecode_BRBB_PVT3_7_set20old` holds
+  312 of set 19's fields (files `…zscan19…`) and one of set 20's: the listing
+  counts files by their own names, so set 19 is asked about, suggested
+  `…/decode_BRBB_PVT3_7_set19`.
+- *Masks.* `SegmentationCellpose4` (whole cells) and
+  `WeiSegm/NuclearSegmV2_fitfovSpark` (nuclei) cover the same fields; the
+  suggestion was alphabetical. Whole-cell folders now rank before nuclear ones.
+- *Run history.* Every conversion is remembered beside the run's listing; a
+  later check of the run (not its store) suggests the decodes, masks, library,
+  score and cell cutoff given then, and estimates at that score.
+- *Progress.* After each set the build logs sets done and time left, from the
+  seconds per field measured so far and the molecules per field seen;
+  `meyes_job` shows it.
+- *Notifications, tidy, stop.* See MCP-PROTOCOL §3.6 (2026-12-05).
+- *Platforms.* The runner stops by a `stop` file as well as SIGTERM (Windows
+  has none to catch) and stops the step's whole process tree (a process group;
+  `taskkill /T` on Windows), runs below normal priority on Windows, and its
+  tests and the package's run in CI on macOS and Windows (`mcp-platforms`).
+- *Tool descriptions.* 61,400 → 51,400 characters for 30 tools (≈15,400 →
+  ≈12,800 tokens, −16 %): `meyes_index_values` and the split-screen side no longer
+  repeat the notes of the fields they share; the longest descriptions cut to
+  what the agent needs before calling (the rest is in the answers and the
+  guide).
+- *Workers.* Half the idle cores, now at most 16 (was 8): Sam's set 4 built
+  in 520 s with 8 workers and 378 s with 16 (−27 %; 0.9 GB either way),
+  measured 2026-12-05 on the 64-core server at load 35–46 with the user's
+  conversion running beside it — so the gain on an idle machine is likely
+  larger. At that load the rule gives 13.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker
