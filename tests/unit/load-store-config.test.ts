@@ -100,10 +100,50 @@ describe("a store opened by dataset id", () => {
     expect(viz.sceneRotation).toBe(90);
   });
 
+  it("loads the saved column's values, not only its name", async () => {
+    // A store opens with one column loaded, the best by name ("celltype").
+    // A saved one that is another was selected by name with nothing behind
+    // it: no cells drawn, an empty list (#206)
+    const { loaded, viz } = await open({ priorityColumn: "area" });
+
+    expect(viz.selectedColumn).toBe("area");
+    expect(loaded.cells!.clusters?.map((c) => c.column)).toContain("area");
+  });
+
+  it("a saved view that names no column opens on the best one", async () => {
+    // The upload's "open in 3D" saves a view with no column: the store
+    // opened on none, and the column showed as "undefined"
+    const { viz } = await open({ version: 1, viewMode: "3D" });
+
+    expect(viz.viewMode).toBe("3D");
+    expect(viz.selectedColumn).toBe("celltype");
+  });
+
+  it("opens with the saved cell types selected and the saved camera", async () => {
+    const camera = {
+      position: [1, 2, 3] as [number, number, number],
+      target: [0, 0, 0] as [number, number, number],
+      up: [0, 0, 1] as [number, number, number],
+    };
+    const { viz } = await open({
+      version: 1,
+      viewMode: "3D",
+      priorityColumn: "celltype",
+      // One this column has, and one it does not (saved for another column)
+      selectedCelltypes: ["microglia", "not a cell type"],
+      camera,
+    });
+
+    expect([...viz.selectedCelltypes]).toEqual(["microglia"]);
+    expect(viz.savedCamera).toEqual({ ...camera, viewMode: "3D" });
+  });
+
   it("with nothing saved, opens as before: 2D and the best column", async () => {
     const { viz } = await open(null);
 
     expect(viz.viewMode).toBe("2D");
     expect(viz.selectedColumn).toBe("celltype");
+    expect(viz.selectedCelltypes.size).toBe(0);
+    expect(viz.savedCamera).toBeNull();
   });
 });

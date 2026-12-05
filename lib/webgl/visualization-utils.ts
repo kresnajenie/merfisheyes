@@ -8,6 +8,12 @@ export interface AdvancedVizSettings {
   selectedSizeMultiplier: number;
   greyedOutSizeMultiplier: number;
   greyedOutAlpha: number;
+  /**
+   * 1 per cell selected across several columns
+   * (lib/utils/multi-selection.ts). When set it decides which cells are
+   * selected, in place of the open column's cell types.
+   */
+  selectionMask?: Uint8Array | null;
   expressionAlphaMin: number;
   expressionAlphaMax: number;
   pointSizeMultiplierMin: number;
@@ -483,8 +489,9 @@ export function updateCelltypeVisualization(
   // Apply colors and sizes based on celltype selection
   for (let i = 0; i < count; i++) {
     const category = getClusterValue(selectedCluster, i);
-    const isSelected =
-      selectedCelltypes.size === 0 || selectedCelltypes.has(category);
+    const isSelected = adv.selectionMask
+      ? adv.selectionMask[i] === 1
+      : selectedCelltypes.size === 0 || selectedCelltypes.has(category);
 
     // Colors
     const hex = isSelected ? palette[category] || grey : grey;
@@ -502,9 +509,11 @@ export function updateCelltypeVisualization(
     sizes[i] = baseSize * sizeMultiplier;
 
     // Alphas
+    // Negative: outside the selection, which the shader fades as the view
+    // zooms out (UNSELECTED_FADE)
     alphas[i] = isSelected
       ? baseAlpha * alphaScale
-      : adv.greyedOutAlpha * alphaScale;
+      : -(adv.greyedOutAlpha * alphaScale);
   }
 
   return { colors, sizes, alphas };
@@ -612,8 +621,9 @@ export async function updateCombinedVisualization(
   // Apply combined visualization
   for (let i = 0; i < count; i++) {
     const category = getClusterValue(selectedCluster, i);
-    const isSelected =
-      selectedCelltypes.size === 0 || selectedCelltypes.has(category);
+    const isSelected = adv.selectionMask
+      ? adv.selectionMask[i] === 1
+      : selectedCelltypes.size === 0 || selectedCelltypes.has(category);
 
     if (isSelected) {
       // Selected celltypes: show gene expression gradient
@@ -649,7 +659,7 @@ export async function updateCombinedVisualization(
 
       sizes[i] = baseSize * adv.greyedOutSizeMultiplier;
 
-      alphas[i] = adv.greyedOutAlpha * alphaScale;
+      alphas[i] = -(adv.greyedOutAlpha * alphaScale);
     }
   }
 
@@ -734,7 +744,8 @@ export async function updateCoexpressionVisualization(
     clusterColumn && greyOutNonSelected && selectedCelltypes.size > 0
       ? (dataset.clusters?.find((c) => c.column === clusterColumn) ?? null)
       : null;
-  const applyCelltypeFilter = !!cluster;
+  const mask = greyOutNonSelected ? (adv.selectionMask ?? null) : null;
+  const applyCelltypeFilter = !!cluster || !!mask;
 
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
@@ -747,14 +758,16 @@ export async function updateCoexpressionVisualization(
 
   for (let i = 0; i < count; i++) {
     if (applyCelltypeFilter) {
-      const category = getClusterValue(cluster!, i);
+      const outside = mask
+        ? mask[i] !== 1
+        : !selectedCelltypes.has(getClusterValue(cluster!, i));
 
-      if (!selectedCelltypes.has(category)) {
+      if (outside) {
         colors[i * 3] = gr;
         colors[i * 3 + 1] = gg;
         colors[i * 3 + 2] = gb;
         sizes[i] = baseSize * adv.greyedOutSizeMultiplier;
-        alphas[i] = adv.greyedOutAlpha * alphaScale;
+        alphas[i] = -(adv.greyedOutAlpha * alphaScale);
         continue;
       }
     }

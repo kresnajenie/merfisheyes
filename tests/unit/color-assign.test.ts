@@ -60,9 +60,12 @@ describe("spreading colours over a selection", () => {
 
 describe("shuffling a selection's colours", () => {
   it("gives every item a different colour from the palette", () => {
-    const out = shuffleColors(["a", "b", "c", "d"]);
+    // As many as the palette has distinct colours (it repeats three), so a
+    // repeat cannot hide behind a lucky draw
+    const keys = Array.from({ length: palette.size }, (_, i) => `k${i}`);
+    const out = shuffleColors(keys);
 
-    expect(new Set(Object.values(out)).size).toBe(4);
+    expect(new Set(Object.values(out)).size).toBe(palette.size);
     for (const c of Object.values(out)) expect(palette.has(c)).toBe(true);
   });
 

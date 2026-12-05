@@ -55,7 +55,8 @@ export function spreadColors(
  * the selection while the palette lasts.
  */
 export function shuffleColors(keys: string[]): Record<string, string> {
-  const pool = [...PALETTE];
+  // The palette repeats three colours; each is drawn once
+  const pool = [...new Set(PALETTE)];
 
   // Fisher-Yates, so every arrangement is equally likely
   for (let i = pool.length - 1; i > 0; i--) {

@@ -20,11 +20,17 @@ import {
   setCellOpacity,
   updateHalfHeight,
   updatePointCloudAttributes,
+  setCellBorders,
   updateDotSize,
 } from "@/lib/webgl/point-cloud";
 import { LayerHost } from "@/lib/scene/LayerHost";
 import { PickingGrid } from "@/lib/webgl/picking-grid";
 import { useLayers } from "@/lib/scene/useLayers";
+import {
+  borderColors,
+  selectionMask,
+  type ColumnSelection,
+} from "@/lib/utils/multi-selection";
 import { LayerBindings, LayerControls } from "@/components/layer-controls";
 import { FadeScroll } from "@/components/fade-scroll";
 import {
@@ -129,7 +135,6 @@ export function ThreeScene({
   // when applying per-sample transforms so edits compose from identity.
   const basePositionsRef = useRef<Float32Array | null>(null);
   const sceneScaleRef = useRef<number>(1);
-  const geneToastIdRef = useRef<string | number | null>(null);
 
   // Raycaster and interaction state
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
@@ -240,6 +245,8 @@ export function ThreeScene({
     toggleCelltype,
     clusterVersion,
     cameraResetSignal,
+    savedCamera,
+    whiteBackground,
     orbitSpeed,
     orbitYBob,
     targetFilterEnabled,
@@ -251,6 +258,10 @@ export function ThreeScene({
     selectedSizeMultiplier,
     greyedOutSizeMultiplier,
     greyedOutAlpha,
+    unselectedFadeZoom,
+    unselectedShapesAlpha,
+    otherSelections,
+    selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
     hideZeroExpression,
@@ -346,6 +357,14 @@ export function ThreeScene({
   const modeRef = useRef(mode);
   const selectedGeneRef = useRef(selectedGene);
   const selectedColumnRef = useRef(selectedColumn);
+  // Read when the scene is built; set before the dataset is, on open
+  const savedCameraRef = useRef(savedCamera);
+  // Read by the shapes layer each frame
+  const unselectedShapesAlphaRef = useRef(unselectedShapesAlpha);
+
+  unselectedShapesAlphaRef.current = unselectedShapesAlpha;
+
+  savedCameraRef.current = savedCamera;
   const previousGeneRef = useRef<string | null>(null);
   const previousGene2Ref = useRef<string | null>(null);
   const previousColumnRef = useRef<string | null>(null);
@@ -737,6 +756,16 @@ export function ThreeScene({
       // Stash the initial lookAt so the camera reset can snap back to it.
       initialLookAtRef.current = center.clone();
 
+      // Open on the owner's saved pose, when it was saved in this view mode
+      const saved = savedCameraRef.current;
+
+      if (saved && saved.viewMode === viewMode) {
+        camera.position.set(...saved.position);
+        if (saved.up) camera.up.set(...saved.up);
+        controls.target.set(...saved.target);
+        controls.update();
+      }
+
       // Create tooltip
       if (!tooltipRef.current) {
         tooltipRef.current = createTooltip();
@@ -946,6 +975,12 @@ export function ThreeScene({
         baseDotSize,
       );
 
+      // Cells outside the selected cell types fade as the view zooms out
+      // from this distance (UNSELECTED_FADE)
+      (
+        pointCloud.material as THREE.ShaderMaterial
+      ).uniforms.uHomeDistance.value = distance;
+
       // Visium spots and bins: each cell at its real size and shape
       setCellFootprint(pointCloud, dataset.cellFootprint?.shape ?? null);
 
@@ -983,6 +1018,13 @@ export function ThreeScene({
             | THREE.BufferAttribute
             | undefined) ?? null,
         viewMode === "2D",
+        {
+          cellAttribute: (name) =>
+            (pointCloudRef.current?.geometry.getAttribute(name) as
+              | THREE.BufferAttribute
+              | undefined) ?? null,
+          unselectedShapesAlpha: () => unselectedShapesAlphaRef.current,
+        },
       );
       const sceneHandle = host.handle;
 
@@ -1047,6 +1089,15 @@ export function ThreeScene({
       };
     }
   }, [dataset, viewMode]);
+
+  // Black or white behind the cells (advanced settings)
+  useEffect(() => {
+    const scene = sceneRef.current;
+
+    if (!scene) return;
+    scene.background = new THREE.Color(whiteBackground ? 0xffffff : 0x000000);
+    invalidateRef.current?.();
+  }, [whiteBackground, pointCloudVersion]);
 
   // An agent can frame this scene (lib/agent/view-targets.ts, pillar D3).
   useEffect(
@@ -1344,7 +1395,7 @@ export function ThreeScene({
 
       // Determine which visualization to use based on mode array
       const hasGeneMode = mode.includes("gene");
-      const hasCelltypeMode = mode.includes("celltype");
+      let hasCelltypeMode = mode.includes("celltype");
 
       // The 3D scene renders only the visible subset of the selection
       // (selectedCelltypes minus hiddenCelltypes, set via the per-badge eye
@@ -1365,6 +1416,37 @@ export function ThreeScene({
             columnTypeOverrides,
           ) === "numerical"
         : false;
+
+      // A selection across columns: what is picked in the open column with
+      // what is kept in others, as one mask over the cells. The first of the
+      // others gives the cells their border colour
+      const others = isNumerical
+        ? []
+        : Object.entries(otherSelections).filter(
+            ([column, values]) =>
+              values.length > 0 &&
+              dataset.clusters?.some((c) => c.column === column),
+          );
+      const crossMask =
+        others.length > 0
+          ? selectionMask(
+              dataset,
+              [
+                [selectedColumn ?? "", effectiveCelltypes],
+                ...others.map(
+                  ([column, values]): ColumnSelection => [
+                    column,
+                    new Set(values),
+                  ],
+                ),
+              ],
+              selectionCombine,
+            )
+          : null;
+      const anySelected = selectedCelltypes.size > 0 || !!crossMask;
+
+      adv.selectionMask = crossMask;
+      if (crossMask) hasCelltypeMode = true;
 
       let result = null;
 
@@ -1412,6 +1494,9 @@ export function ThreeScene({
 
       const coexpressActive =
         coexpressEnabled && !!selectedGene && !!selectedGene2;
+      // This run's own loading toast. A gene picked while another is still
+      // downloading starts a second run, and each must close only its own.
+      let geneToastId: string | number | null = null;
 
       // Check if column or its effective type has changed (for auto-scaling numerical columns)
       const columnChanged = previousColumnRef.current !== selectedColumn;
@@ -1430,7 +1515,7 @@ export function ThreeScene({
         // Two-gene coexpression: green + magenta additive blend.
         try {
           if (geneChanged || gene2Changed) {
-            geneToastIdRef.current = toast.loading(
+            geneToastId = toast.loading(
               `Loading "${selectedGene}" + "${selectedGene2}"…`,
             );
           }
@@ -1441,7 +1526,7 @@ export function ThreeScene({
           );
 
           const greyOutNonSelected =
-            hasCelltypeMode && selectedCelltypes.size > 0 && !geneEverywhere;
+            hasCelltypeMode && anySelected && !geneEverywhere;
 
           result = await updateCoexpressionVisualization(
             dataset,
@@ -1464,22 +1549,19 @@ export function ThreeScene({
             adv,
           );
         } finally {
-          if (geneToastIdRef.current != null) {
-            toast.dismiss(geneToastIdRef.current);
-            geneToastIdRef.current = null;
-          }
+          if (geneToastId != null) toast.dismiss(geneToastId);
         }
       } else if (
         hasGeneMode &&
         hasCelltypeMode &&
         selectedGene &&
-        selectedCelltypes.size > 0 &&
+        anySelected &&
         !geneEverywhere
       ) {
         // Combined mode: gene expression on selected celltypes
         try {
           if (geneChanged) {
-            geneToastIdRef.current = toast.loading(
+            geneToastId = toast.loading(
               `Loading expression for "${selectedGene}"...`,
             );
           }
@@ -1508,16 +1590,13 @@ export function ThreeScene({
             display,
           );
         } finally {
-          if (geneToastIdRef.current != null) {
-            toast.dismiss(geneToastIdRef.current);
-            geneToastIdRef.current = null;
-          }
+          if (geneToastId != null) toast.dismiss(geneToastId);
         }
       } else if (hasGeneMode && selectedGene) {
         // Gene mode only
         try {
           if (geneChanged) {
-            geneToastIdRef.current = toast.loading(
+            geneToastId = toast.loading(
               `Loading expression for "${selectedGene}"...`,
             );
           }
@@ -1544,10 +1623,7 @@ export function ThreeScene({
             display,
           );
         } finally {
-          if (geneToastIdRef.current != null) {
-            toast.dismiss(geneToastIdRef.current);
-            geneToastIdRef.current = null;
-          }
+          if (geneToastId != null) toast.dismiss(geneToastId);
         }
       } else if (hasCelltypeMode) {
         // Celltype mode only
@@ -1585,6 +1661,18 @@ export function ThreeScene({
           result.sizes,
           result.alphas,
         );
+        setCellBorders(
+          pointCloudRef.current,
+          crossMask
+            ? borderColors(
+                dataset,
+                others[0][0],
+                new Set(others[0][1]),
+                crossMask,
+                colorPalette,
+              )
+            : null,
+        );
         // Apply current sizeScale to dotSize uniform (not to a real size)
         updateDotSize(
           pointCloudRef.current,
@@ -1617,6 +1705,8 @@ export function ThreeScene({
     selectedGene,
     selectedColumn,
     selectedCelltypes,
+    otherSelections,
+    selectionCombine,
     geneEverywhere,
     hiddenCelltypes,
     colorPalette,
@@ -1663,6 +1753,17 @@ export function ThreeScene({
       invalidateRef.current();
     }
   }, [sizeScale, targetPx]);
+
+  // How far in the cells outside the selection are opaque again: a uniform,
+  // so the slider uploads nothing
+  useEffect(() => {
+    const cloud = pointCloudRef.current;
+
+    if (!cloud) return;
+    (cloud.material as THREE.ShaderMaterial).uniforms.uFadeZoom.value =
+      unselectedFadeZoom;
+    invalidateRef.current();
+  }, [unselectedFadeZoom, pointCloudVersion]);
 
   // Effect 4: Apply scene transforms (rotation, flip) — instant via group matrix
   useEffect(() => {
@@ -1784,6 +1885,7 @@ export function ThreeScene({
             cameraRef as React.RefObject<THREE.PerspectiveCamera | null>
           }
           controlsRef={controlsRef}
+          dark={whiteBackground}
           rendererRef={rendererRef}
         />
       )}

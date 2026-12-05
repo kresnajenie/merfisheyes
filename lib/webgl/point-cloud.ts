@@ -9,6 +9,8 @@ import {
   vertexShader,
 } from "./shaders";
 
+import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+
 /** The renderer's pixel ratio, as scene-manager caps it. */
 export function pixelRatio(): number {
   return typeof window === "undefined"
@@ -170,6 +172,9 @@ export function createPointCloudFromBuffers(
       dotSize: { value: dotSize },
       uShape: { value: 0.0 }, // circle
       uOpacity: { value: 1.0 },
+      uBorder: { value: 0.0 },
+      uHomeDistance: { value: 0.0 },
+      uFadeZoom: { value: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM },
       uWorldSized: { value: 0.0 },
       uHalfHeight: { value: 400.0 },
     },
@@ -416,6 +421,9 @@ export function createPointCloud(
       dotSize: { value: dotSize },
       uShape: { value: 0.0 }, // circle
       uOpacity: { value: 1.0 },
+      uBorder: { value: 0.0 },
+      uHomeDistance: { value: 0.0 },
+      uFadeZoom: { value: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM },
       uWorldSized: { value: 0.0 },
       uHalfHeight: { value: 400.0 },
     },
@@ -474,6 +482,28 @@ export function updateDotSize(
  * array and re-uploaded in place, so a tick allocates no GPU buffer and
  * leaves none for the garbage collector; only a size change replaces one.
  */
+/**
+ * The cells' borders: rgba bytes per cell (alpha 0: none), or null to draw
+ * none. The attribute exists only while there are borders to draw.
+ */
+export function setCellBorders(
+  pointsMesh: THREE.Points,
+  rgba: Uint8Array | null,
+): void {
+  const geometry = pointsMesh.geometry;
+  const uniform = (pointsMesh.material as THREE.ShaderMaterial).uniforms
+    .uBorder;
+
+  if (!rgba) {
+    if (geometry.getAttribute("border")) geometry.deleteAttribute("border");
+    if (uniform) uniform.value = 0.0;
+
+    return;
+  }
+  geometry.setAttribute("border", new THREE.BufferAttribute(rgba, 4, true));
+  if (uniform) uniform.value = 1.0;
+}
+
 export function updatePointCloudAttributes(
   pointsMesh: THREE.Points,
   colors?: Float32Array,

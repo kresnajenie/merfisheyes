@@ -257,7 +257,7 @@ cells expressing it, with the groups named as the column's values.
   URL: a plain URL can't be listed, so this is how the viewer finds the
   store's elements and columns. Stores opened by dataset id are listed
   through S3 instead.
-- **An image** (optional) with axes `c, y, x` and `uint8` or `uint16`
+- **An image** (optional) with axes `c, y, x` and `uint8`, `uint16` or `float32`
   pixels. Its transforms and those of the shapes/points element may be
   `identity`, `scale`, `translation` and a `sequence` of those (how the
   `spatialdata` library writes scale-then-translation); others are ignored with a console
@@ -354,7 +354,7 @@ and attached. (An image someone else already owns is attached by its URL
 without being added.)
 
 The image must be an OME-Zarr multiscale image group (the group itself, not a
-SpatialData store): Zarr v3, axes `c, y, x`, `uint8` or `uint16`. Its own
+SpatialData store): Zarr v3, axes `c, y, x`, `uint8`, `uint16` or `float32`. Its own
 `scale` / `translation` must place it in the cells' coordinates, e.g.
 `scale: [1, 0.10833, 0.10833]` for an image at 0.10833 µm per pixel whose
 pixel (0, 0) is at the cells' origin. It is drawn only for datasets with raw
@@ -384,6 +384,7 @@ changing one keeps the other.
 | `image` | The public URL of the image, or — with `imageSource: "app"` — the id of an image dataset in the app's bucket |
 | `imageSource` | `"app"`: open `image` by dataset id through the presigned API. `"s3"` or absent: `image` is a URL |
 | `imageDatasetId` | The image's dataset id whenever it is a registered dataset, so the dialog can name it |
+| `shapes` | The public URL of a SpatialData store whose cell-outline shapes element is drawn with the cells. The two share no cell ids: each outline goes to the cell whose centre lies in it, so they must be in the same coordinates |
 
 A `mapping.json` beside a dataset on a public bucket (opened with
 `/viewer/from-s3`) only needs `image` with a URL.
@@ -396,10 +397,12 @@ anyone else).
 
 | Request | Does |
 | --- | --- |
-| `GET /api/datasets/{id}/overlay` | `{ smDatasetId, image, imageDatasetId }`, each `null` when unset |
+| `GET /api/datasets/{id}/overlay` | `{ smDatasetId, image, imageDatasetId, shapes }`, each `null` when unset |
 | `PATCH …/overlay` with `{ "imageDatasetId": "<id>" }` | Attaches one of your own image datasets (`400` if it is not yours or not an image) |
 | `PATCH …/overlay` with `{ "image": "<http(s) URL>" }` | Attaches an image by URL, without it being a dataset |
 | `PATCH …/overlay` with `{ "image": null }` | Removes the image |
+| `PATCH …/overlay` with `{ "shapes": "<http(s) URL>" }` | Attaches the cell outlines of a public store, or of the store in a folder (`400` when it has none) |
+| `PATCH …/overlay` with `{ "shapes": null }` | Removes the outlines |
 | `POST` / `DELETE …/overlay` | Attach / remove the molecule overlay |
 
 Deleting an image dataset removes it from every dataset of yours that drew it.

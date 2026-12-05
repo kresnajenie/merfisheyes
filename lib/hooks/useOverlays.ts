@@ -33,6 +33,13 @@ const io: OverlayIO = {
       .then((r) => (r.ok ? (r.json() as Promise<DatasetLinkConfig>) : null))
       .catch(() => null),
   openImage: openImageRef,
+  openShapes: async (url, dataset) => {
+    const { openShapesOverlay } = await import(
+      "@/lib/spatialdata/shapesOverlay"
+    );
+
+    return openShapesOverlay(url, dataset);
+  },
   loadMolecules: async (ref, source, linkFormat) => {
     const { openLinkedMolecules } = await import(
       "@/lib/spatialdata/loadSpatialDataMolecules"

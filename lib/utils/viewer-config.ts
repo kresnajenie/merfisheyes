@@ -19,6 +19,8 @@ export interface ViewerConfig {
   flipY?: boolean;
   viewMode?: "2D" | "3D"; // camera view mode on load (both viewers)
   priorityColumn?: string | null; // default cluster column on load
+  /** Cell types of `priorityColumn` selected on load; none saved = all shown. */
+  selectedCelltypes?: string[];
   defaultGenes?: string[]; // single-molecule: genes auto-shown on load
   transformColumn?: string | null; // sample column for per-sample align
   sampleTransforms?: Record<string, SampleTransform>; // keyed by sample VALUE
@@ -30,6 +32,8 @@ export interface ViewerConfig {
   camera?: {
     position: [number, number, number];
     target: [number, number, number];
+    /** The camera's up vector: a 3D view can be rolled (cells). */
+    up?: [number, number, number];
   };
 }
 
@@ -67,10 +71,25 @@ export function validateViewerConfig(input: unknown): ViewerConfig | null {
     const position = vec3(c.position);
     const target = vec3(c.target);
 
-    if (position && target) out.camera = { position, target };
+    const up = vec3(c.up);
+
+    if (position && target) {
+      out.camera = up ? { position, target, up } : { position, target };
+    }
   }
   if (src.priorityColumn === null || typeof src.priorityColumn === "string") {
     out.priorityColumn = src.priorityColumn as string | null;
+  }
+  if (Array.isArray(src.selectedCelltypes)) {
+    const values = Array.from(
+      new Set(
+        (src.selectedCelltypes as unknown[]).filter(
+          (v): v is string => typeof v === "string" && v.length > 0,
+        ),
+      ),
+    ).slice(0, 500);
+
+    if (values.length > 0) out.selectedCelltypes = values;
   }
 
   if (Array.isArray(src.defaultGenes)) {
@@ -235,12 +254,14 @@ export function applyViewerConfig(
 /**
  * Client-only. Read the current store + dataset into a ViewerConfig for saving.
  * Captures rotation/flips, the 2D/3D view mode, the active cluster column as
- * the priority column, per-sample transforms, and per-column custom colors
- * (from localStorage).
+ * the priority column with its selected cell types, the camera pose when the
+ * caller has one, per-sample transforms, and per-column custom colors (from
+ * localStorage).
  */
 export function extractViewerConfig(
   store: VisualizationState,
   dataset: StandardizedDataset,
+  camera?: ViewerConfig["camera"],
 ): ViewerConfig {
   const config: ViewerConfig = {
     version: 1,
@@ -250,6 +271,11 @@ export function extractViewerConfig(
     viewMode: store.viewMode,
     priorityColumn: store.selectedColumn ?? null,
   };
+
+  if (store.selectedCelltypes.size > 0) {
+    config.selectedCelltypes = [...store.selectedCelltypes];
+  }
+  if (camera) config.camera = camera;
 
   if (store.transformColumn) config.transformColumn = store.transformColumn;
 

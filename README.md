@@ -108,7 +108,7 @@ An image is drawn under the cells or the molecules, or opened on its own. It mus
 |---|---|
 | **Format** | OME-Zarr 0.5 on **Zarr v3** (a folder with a `zarr.json` at its root). Zarr v2 and TIFF are not read. |
 | **Axes** | Exactly `c, y, x` — one or more channels, no z and no time. |
-| **Pixels** | `uint8` or `uint16`. |
+| **Pixels** | `uint8`, `uint16` or `float32`. |
 | **Pyramid** | Several resolution levels, each half the one before. The coarsest should fit in a chunk or two: it is loaded whole as the backdrop. |
 | **Placement** | Each level's `scale` and `translation` must put the image in the **same coordinates as the cells** (usually microns). Rotations and flips are not applied, so they must already be in the pixels. |
 | **Channel names** | Optional, from `omero.channels[].label`. |
@@ -280,6 +280,7 @@ Datasets open at `/viewer/[id]` (single cell) or `/sm-viewer/[id]` (single molec
 - **Color by gene** (coolwarm gradient, auto-scaled to the 95th percentile) or by a **cluster column**:
   - *Categorical* (≤100 unique values): discrete palette + checkbox filtering.
   - *Numerical* (>100 unique values): coolwarm gradient, no filtering.
+- **Selection across columns** (off until **Keep selection across columns** is switched on in Advanced settings): what is ticked in one cluster column is kept when another is opened; the legend lists it and switches between **Any** (union) and **All** (intersection). Cells are filled in the open column's colours with a border in the other column's; cell outlines (shapes) follow, and "Unselected shapes alpha" in Advanced settings fades or hides the outlines of cells outside the selection.
 - **Combined mode**: select a gene **and** toggle celltypes to show the gene gradient only on those populations (others greyed).
 - **Gene / numerical scalebar**: draggable min/max scrubbers, auto-scaled per selection.
 - **Legends panel** (top-right): active gene + celltype badges, embedded scalebar, one-click removal, "Clear All".

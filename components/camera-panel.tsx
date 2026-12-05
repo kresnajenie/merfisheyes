@@ -27,6 +27,7 @@ import {
 } from "@/lib/utils/viewer-config";
 import { getEffectiveColumnType } from "@/lib/utils/column-type-utils";
 import { loadClusterColumn } from "@/lib/utils/load-cluster-column";
+import { sceneFor } from "@/lib/agent/view-targets";
 import {
   buildSpatialBinGz,
   computeSampleCentroids,
@@ -48,8 +49,9 @@ interface CameraPanelProps {
   placement?: "rail" | "top-right";
   // Which viewer this panel serves. "sc" (default) uses the single-cell stores
   // for per-sample align + owner defaults; "sm" uses the single-molecule store
-  // for a camera-only owner preset and hides the SC-only align section.
-  viewerKind?: "sc" | "sm";
+  // for a camera-only owner preset and hides the SC-only align section;
+  // "image" (an image on its own) has neither.
+  viewerKind?: "sc" | "sm" | "image";
   sceneRotation: number;
   setSceneRotation: (degrees: number) => void;
   flipX: boolean;
@@ -166,9 +168,11 @@ export function CameraPanel({
             >
               Reset View (R)
             </Button>
-            <p className="text-[10px] text-default-400 mt-1">
-              Cmd/Ctrl+click a cell to center on it
-            </p>
+            {viewerKind === "sc" && (
+              <p className="text-[10px] text-default-400 mt-1">
+                Cmd/Ctrl+click a cell to center on it
+              </p>
+            )}
           </div>
         )}
 
@@ -376,11 +380,8 @@ export function CameraPanel({
           </>
         )}
 
-        {viewerKind === "sm" ? (
-          <SMOwnerDefaultsSection />
-        ) : (
-          <OwnerDefaultsSection />
-        )}
+        {viewerKind === "sm" && <SMOwnerDefaultsSection />}
+        {viewerKind === "sc" && <OwnerDefaultsSection />}
       </div>
     </div>
   );
@@ -492,7 +493,24 @@ function OwnerDefaultsSection() {
     if (!dataset || !dbId) return;
     setSaving(true);
     try {
-      const viewerConfig = extractViewerConfig(store as any, dataset);
+      // The pose as the scene has it now (this is the primary panel)
+      const scene = sceneFor("left");
+      const cam = scene?.camera() as {
+        position: { x: number; y: number; z: number };
+        up?: { x: number; y: number; z: number };
+      } | null;
+      const target = scene?.controls()?.target;
+      const xyz = (v: { x: number; y: number; z: number }) =>
+        [v.x, v.y, v.z] as [number, number, number];
+      const camera =
+        cam && target
+          ? {
+              position: xyz(cam.position),
+              target: xyz(target),
+              ...(cam.up ? { up: xyz(cam.up) } : {}),
+            }
+          : undefined;
+      const viewerConfig = extractViewerConfig(store as any, dataset, camera);
       const res = await fetch(`/api/ingest/mine/${dbId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -505,6 +523,9 @@ function OwnerDefaultsSection() {
         return;
       }
       useViewerRegistrationStore.getState().set({ viewerConfig });
+      store.setSavedCamera(
+        camera ? { ...camera, viewMode: store.viewMode } : null,
+      );
       toast.success("Saved as this dataset's defaults.");
     } catch {
       toast.error("Couldn't save defaults.");
@@ -526,7 +547,11 @@ function OwnerDefaultsSection() {
 
             if (!col || !dbId) return;
             store.setSelectedColumn(col, false);
-            patchViewerConfig(dbId, { priorityColumn: col }).then((ok) =>
+            // The saved cell types were the previous column's
+            patchViewerConfig(dbId, {
+              priorityColumn: col,
+              selectedCelltypes: [],
+            }).then((ok) =>
               ok
                 ? toast.success("Default column saved.")
                 : toast.error("Couldn't save default column."),
@@ -550,11 +575,12 @@ function OwnerDefaultsSection() {
         Save current view as default
       </Button>
       <p className="text-[10px] text-default-400 mt-1">
-        Saves rotation, 2D/3D view, colors, alignment, and the{" "}
+        Saves rotation, 2D/3D view, camera position, colors, alignment, and the{" "}
         <span className="text-default-300">
           {store.selectedColumn ?? "current"}
         </span>{" "}
-        column as this dataset&apos;s defaults on load.
+        column with its selected cell types as this dataset&apos;s defaults on
+        load.
       </p>
 
       {smOverlay && overlayUniqueGenes.length > 0 && (

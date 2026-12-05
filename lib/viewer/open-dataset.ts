@@ -99,6 +99,46 @@ export async function applyCellOpenState(opts: {
   if (config) {
     applyViewerConfig(config, store, dataset);
 
+    // A saved view that names no column (the upload's "open in 3D" alone)
+    // still opens on the best one; it opened on none, shown as "undefined"
+    if (!config.priorityColumn) {
+      store.setSelectedColumn(selectBestClusterColumn(dataset));
+    }
+
+    // The saved column is selected by name; a store opens with only its best
+    // column loaded, so a saved one that is another had no values behind it:
+    // no cells drawn and an empty cell-type list (#206). The other loaders
+    // are told the column up front, and this is then a no-op.
+    const column = config.priorityColumn;
+
+    if (column && dataset.allClusterColumnNames?.includes(column)) {
+      try {
+        await loadClusterColumn(dataset, column);
+      } catch {
+        // best-effort: re-picking the column in the panel loads it
+      }
+    }
+
+    // The saved selection of that column's cell types, once its values are
+    // there to check them against (a column re-picked since has other values)
+    const cluster = dataset.clusters?.find((c) => c.column === column);
+
+    if (cluster && config.selectedCelltypes?.length) {
+      const known = new Set(cluster.uniqueValues ?? cluster.values.map(String));
+      const saved = config.selectedCelltypes.filter((v) => known.has(v));
+
+      if (saved.length > 0) store.setCelltypes(new Set(saved));
+    }
+
+    // The saved camera pose belongs to the view mode it was saved in; the
+    // scene takes it when it is built in that mode
+    if (config.camera) {
+      store.setSavedCamera({
+        ...config.camera,
+        viewMode: config.viewMode ?? "2D",
+      });
+    }
+
     // Per-sample align keys off the transform column's per-cell values, which
     // are lazy-loaded on S3 datasets. applyViewerConfig only sets the column
     // name, so fetch its data (if absent) and bump clusterVersion — the

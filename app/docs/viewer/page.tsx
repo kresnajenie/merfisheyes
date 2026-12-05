@@ -85,7 +85,7 @@ const CONTROLS: { x: number; y: number; name: string; what: string }[] = [
     x: 1304,
     y: 72,
     name: "Advanced settings",
-    what: "Further display options.",
+    what: "Further display options, among them a white background for figures.",
   },
   {
     x: 1368,
@@ -219,6 +219,15 @@ export default function ViewerPage() {
               filtered; columns with more are shown as a gradient.
             </li>
             <li>
+              <b>A selection across columns</b> — switch on{" "}
+              <b>Keep selection across columns</b> in Advanced settings, and
+              what you tick in one column stays when you open another, so you
+              can select microglia and a region together. <b>Any</b> shows the
+              cells in either, <b>All</b> only the cells in both. The cells are
+              filled in the open column&apos;s colours with a border in the
+              other&apos;s.
+            </li>
+            <li>
               <b>Both at once</b> — select a gene and some cell types to see the
               gene only in those cells; the rest are greyed out.
             </li>
@@ -267,7 +276,10 @@ export default function ViewerPage() {
             A single cell dataset can carry its molecules and an image. They are
             linked when you upload them together, and an owner can link them
             later with the <b>Overlays</b> button: pick one of your molecule
-            datasets and one of your images.
+            datasets and one of your images. The same dialog takes the link of a
+            public SpatialData store to draw its <b>cell outlines</b> with your
+            cells when you zoom in; each outline goes to the cell whose centre
+            lies in it.
           </p>
           <p>
             The <b>Image</b> button shows or hides the image and sets, for each
