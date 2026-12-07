@@ -18,6 +18,10 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   colours as JSON to copy, and takes a pasted mapping of names to hex colours
   — JSON or a Python dict — to set many at once. Names the legend does not
   have, and values that are not hex colours, are listed and skipped.
+- **How far out the cells' shapes are drawn is a setting.** "Shapes shown up
+  to (mm across)" in Advanced settings sets the widest view that still draws
+  the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
+  Past about 80,000 shapes in view, only some are drawn.
 
 ## [0.18.1] - 2026-12-05
 

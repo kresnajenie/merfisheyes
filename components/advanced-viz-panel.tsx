@@ -10,6 +10,7 @@ import { TourSection } from "./tour-section";
 import { usePanelVisualizationStore } from "@/lib/hooks/usePanelStores";
 import { glassPanel } from "@/components/primitives";
 import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 interface AdvancedVizPanelProps {
   onClose: () => void;
@@ -35,6 +36,7 @@ export function AdvancedVizPanel({
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -75,6 +77,7 @@ export function AdvancedVizPanel({
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -92,6 +95,7 @@ export function AdvancedVizPanel({
       greyedOutAlpha,
       unselectedFadeZoom,
       unselectedShapesAlpha,
+      shapesShowWidthMm,
       expressionAlphaMin,
       expressionAlphaMax,
       pointSizeMultiplierMin,
@@ -106,6 +110,7 @@ export function AdvancedVizPanel({
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -249,6 +254,16 @@ export function AdvancedVizPanel({
             R.unselectedShapesAlpha.max,
             R.unselectedShapesAlpha.step,
           )}
+          {/* How far out the cells' shapes are still drawn: the widest
+              view, in mm across, that shows them */}
+          {sliderRow(
+            "Shapes shown up to (mm across)",
+            "shapesShowWidthMm",
+            local.shapesShowWidthMm,
+            R.shapesShowWidthMm.min,
+            R.shapesShowWidthMm.max,
+            R.shapesShowWidthMm.step,
+          )}
           {/* Off, opening another column starts a new selection */}
           <Switch
             className="mt-2"
@@ -350,6 +365,7 @@ export function AdvancedVizPanel({
               VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
             );
             setAdvancedViz("unselectedShapesAlpha", 1);
+            setAdvancedViz("shapesShowWidthMm", SHAPES_SHOW_WIDTH / 1000);
             setAdvancedViz(
               "expressionAlphaMin",
               VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,

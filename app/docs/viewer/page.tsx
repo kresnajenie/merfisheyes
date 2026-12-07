@@ -194,6 +194,10 @@ export default function ViewerPage() {
             ],
             ["See every shortcut", "Press ?"],
             [
+              "See cell shapes from further out",
+              "Advanced settings → Shapes shown up to (mm across): the widest view that still draws the cell polygons, 2 mm unless changed",
+            ],
+            [
               "Recolour several cell types or genes at once",
               "Shift- or ⌘-click their chips in the legend, then pick one colour, Spread or Shuffle",
             ],
