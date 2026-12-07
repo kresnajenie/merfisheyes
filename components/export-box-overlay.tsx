@@ -69,9 +69,10 @@ function isTyping(target: EventTarget | null): boolean {
 
 /**
  * A rectangle of an exact size in mm, laid on the tissue: it stays on the
- * region it frames while the view pans and zooms. Drag it to move it, drag
- * an edge or a corner to resize it (Shift keeps its proportions), or type
- * its size. Save or Copy gives what is drawn inside it as a PNG with a scale
+ * region it frames while the view pans and zooms. It is hollow — the scene
+ * inside it is hovered, clicked, panned and zoomed as anywhere else. Drag
+ * the grip in its bar to move it, drag an edge or a corner to resize it
+ * (Shift keeps its proportions), or type its size. Save or Copy gives what is drawn inside it as a PNG with a scale
  * bar, at the resolution of the screen.
  *
  * Keys, on the main viewer: B shows or hides it; with it shown, ⌘/Ctrl+C
@@ -401,7 +402,9 @@ export function ExportBoxOverlay({
     <div
       ref={boxRef}
       data-export-box
-      className="absolute z-40 cursor-move touch-none border-2 border-yellow-300"
+      // Hollow: only its handles and its bar take the pointer, so the scene
+      // inside is used as anywhere else
+      className="pointer-events-none absolute z-40 border-2 border-yellow-300"
       data-testid="export-box"
       style={{
         // Laid out by the frame loop; hidden until its first pass
@@ -409,27 +412,11 @@ export function ExportBoxOverlay({
         boxShadow: "0 0 0 1px rgba(0,0,0,0.4)",
         // No background so the live scene shows through.
       }}
-      onPointerDown={(e) => startDrag(e, null)}
-      // The wheel still zooms the scene with the pointer over the box
-      onWheel={(e) =>
-        rendererRef.current?.domElement.dispatchEvent(
-          new WheelEvent("wheel", {
-            deltaX: e.deltaX,
-            deltaY: e.deltaY,
-            deltaMode: e.deltaMode,
-            clientX: e.clientX,
-            clientY: e.clientY,
-            ctrlKey: e.ctrlKey,
-            bubbles: true,
-            cancelable: true,
-          }),
-        )
-      }
     >
       {HANDLES.map(({ dx, dy, cursor }) => (
         <div
           key={`${dx},${dy}`}
-          className="absolute h-3 w-3 rounded-sm border border-black/60 bg-yellow-300"
+          className="pointer-events-auto absolute h-3 w-3 touch-none rounded-sm border border-black/60 bg-yellow-300"
           data-testid={`export-box-handle-${dx},${dy}`}
           style={{
             left: `calc(${((dx + 1) / 2) * 100}% - 6px)`,
@@ -443,10 +430,31 @@ export function ExportBoxOverlay({
       {/* Floating toolbar — stops pointer events so it doesn't drag. */}
       <div
         ref={toolbarRef}
-        className="absolute right-0 flex cursor-default items-center gap-1 whitespace-nowrap rounded-md border border-white/15 bg-black/70 px-1.5 py-1 text-[11px] text-white backdrop-blur-sm"
+        className="pointer-events-auto absolute right-0 flex cursor-default items-center gap-1 whitespace-nowrap rounded-md border border-white/15 bg-black/70 px-1.5 py-1 text-[11px] text-white backdrop-blur-sm"
         style={{ top: "-38px" }}
         onPointerDown={(e) => e.stopPropagation()}
       >
+        {/* The grip: the one place the box is moved from */}
+        <button
+          aria-label="Move the export box"
+          className="cursor-move touch-none rounded px-1 py-0.5 hover:bg-white/15"
+          data-testid="export-box-grip"
+          title="Drag to move the box"
+          type="button"
+          onPointerDown={(e) => startDrag(e, null)}
+        >
+          <svg
+            className="h-3.5 w-3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={1.8}
+            viewBox="0 0 24 24"
+          >
+            <path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" />
+          </svg>
+        </button>
         <SizeField label="Width (mm)" value={state.widthMm} onCommit={setWidthMm} />
         <span className="text-white/50">×</span>
         <SizeField

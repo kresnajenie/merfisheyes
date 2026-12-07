@@ -78,11 +78,33 @@ test("@quick the export box frames a region, follows it and saves it", async ({
   expect(w1).toBeGreaterThan(w0);
   expect(h1).toBe(h0);
 
+  // It is hollow: the scene is what is under the pointer inside it
+  expect(
+    await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.tagName,
+      [wider.x + wider.width / 2, wider.y + wider.height / 2],
+    ),
+  ).toBe("CANVAS");
+
+  // The grip in its bar moves it
+  const move = (await page.getByTestId("export-box-grip").boundingBox())!;
+
+  await page.mouse.move(move.x + move.width / 2, move.y + move.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(move.x + move.width / 2 - 40, move.y + 30, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  const moved = await rect();
+
+  expect(Math.abs(moved.x - (wider.x - 40))).toBeLessThan(3);
+  expect(Math.abs(moved.width - wider.width)).toBeLessThan(2);
+
   // Zooming in: the same mm, more pixels — it stays on its region
-  // (with the pointer over the box: the wheel reaches the scene through it)
+  // (with the pointer inside the box: the wheel goes to the scene)
   await page.mouse.move(
-    wider.x + wider.width / 2,
-    wider.y + wider.height / 2,
+    moved.x + moved.width / 2,
+    moved.y + moved.height / 2,
   );
   for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -120);
   await expect
