@@ -22,6 +22,14 @@ export interface GeneVisualization {
 
 export type ViewMode = "2D" | "3D";
 
+/** A camera pose in the scene's coordinates and the view mode it belongs to. */
+export interface SMCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up?: [number, number, number];
+  viewMode: ViewMode;
+}
+
 export interface SingleMoleculeVisualizationState {
   selectedGenes: Map<string, GeneVisualization>;
   selectedGenesLegend: Set<string>;
@@ -32,6 +40,13 @@ export interface SingleMoleculeVisualizationState {
    * build up and stand out when zoomed out. */
   moleculeOpacity: number;
   viewMode: ViewMode;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: SMCameraPose | null;
+  setLinkCamera: (camera: SMCameraPose | null) => void;
+  /** A pose from a shared link, for the scene to take once it is framed. */
+  pendingCamera: SMCameraPose | null;
+  setPendingCamera: (camera: SMCameraPose | null) => void;
   showAssigned: boolean;
   showUnassigned: boolean;
   // Master show/hide for the whole single-molecule layer (all gene clouds).
@@ -86,6 +101,8 @@ export function createSingleMoleculeVisualizationStoreInstance() {
     globalScale: 1.0,
     moleculeOpacity: 1,
     viewMode: "2D",
+    linkCamera: null as SMCameraPose | null,
+    pendingCamera: null as SMCameraPose | null,
     showAssigned: true,
     showUnassigned: true,
     smLayerVisible: true,
@@ -276,6 +293,8 @@ export function createSingleMoleculeVisualizationStoreInstance() {
     setSmLayerVisible: (visible: boolean) => set({ smLayerVisible: visible }),
 
     setViewMode: (mode: ViewMode) => set({ viewMode: mode }),
+    setLinkCamera: (camera) => set({ linkCamera: camera }),
+    setPendingCamera: (camera) => set({ pendingCamera: camera }),
 
     setShowAssigned: (show: boolean) =>
       set((state) => {
@@ -486,6 +505,8 @@ export function createSingleMoleculeVisualizationStoreInstance() {
         globalScale: 1.0,
         moleculeOpacity: 1,
         viewMode: "2D",
+        linkCamera: null,
+        pendingCamera: null,
         showAssigned: true,
         showUnassigned: true,
         smLayerVisible: true,

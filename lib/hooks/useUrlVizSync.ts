@@ -16,6 +16,7 @@ import {
   decodeSMVizState,
   type CellVizUrlState,
   type SMVizUrlState,
+  decodeCameraPose,
 } from "@/lib/utils/url-visualization-state";
 import {
   scheduleUrlUpdate,
@@ -193,6 +194,16 @@ export async function applyCellVizState(
     store.setViewMode(decoded.vm);
   }
 
+  // The link's camera wins over the owner's saved one, and stays in the link
+  const pose = decodeCameraPose(decoded.cam);
+
+  if (pose) {
+    const camera = { ...pose, viewMode: decoded.vm ?? store.viewMode };
+
+    store.setSavedCamera(camera);
+    store.setLinkCamera(camera);
+  }
+
   if (decoded.av) {
     for (const [key, value] of Object.entries(decoded.av)) {
       store.setAdvancedViz(key, value);
@@ -311,6 +322,15 @@ export function applySMVizState(
     store.setViewMode(decoded.vm);
   }
 
+  const pose = decodeCameraPose(decoded.cam);
+
+  if (pose) {
+    const camera = { ...pose, viewMode: decoded.vm ?? ("2D" as const) };
+
+    store.setPendingCamera(camera);
+    store.setLinkCamera(camera);
+  }
+
   if (decoded.op !== undefined) {
     store.setMoleculeOpacity(decoded.op);
   }
@@ -418,6 +438,7 @@ export function useCellVizUrlSync(
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     otherSelections,
     selectionCombine,
     expressionAlphaMin,
@@ -436,6 +457,7 @@ export function useCellVizUrlSync(
     gene2ScaleMax,
     coexpressEnabled,
     coexpressSwapped,
+    linkCamera,
   } = store;
 
   useEffect(() => {
@@ -460,6 +482,7 @@ export function useCellVizUrlSync(
         greyedOutAlpha,
         unselectedFadeZoom,
         unselectedShapesAlpha,
+        shapesShowWidthMm,
         otherSelections,
         selectionCombine,
         expressionAlphaMin,
@@ -478,6 +501,7 @@ export function useCellVizUrlSync(
         gene2ScaleMax,
         coexpressEnabled,
         coexpressSwapped,
+        linkCamera,
       },
       dataset ? technologyPresetOf(dataset) : {},
     );
@@ -504,6 +528,7 @@ export function useCellVizUrlSync(
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     otherSelections,
     selectionCombine,
     expressionAlphaMin,
@@ -522,6 +547,7 @@ export function useCellVizUrlSync(
     gene2ScaleMax,
     coexpressEnabled,
     coexpressSwapped,
+    linkCamera,
   ]);
 
   return { hasUrlState, hasUrlStateRef };
@@ -582,6 +608,7 @@ export function useSMVizUrlSync(
     showAssigned,
     showUnassigned,
     moleculeOpacity,
+    linkCamera,
   } = store;
 
   useEffect(() => {
@@ -595,6 +622,7 @@ export function useSMVizUrlSync(
       showAssigned,
       showUnassigned,
       moleculeOpacity,
+      linkCamera,
     });
 
     scheduleUrlUpdate(panel, encoded);
@@ -608,6 +636,7 @@ export function useSMVizUrlSync(
     showAssigned,
     showUnassigned,
     moleculeOpacity,
+    linkCamera,
   ]);
 
   return { hasUrlState, hasUrlStateRef };

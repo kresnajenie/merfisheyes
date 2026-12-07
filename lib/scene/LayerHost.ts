@@ -26,7 +26,10 @@ export class LayerHost {
     invalidate: () => void,
     cellColors?: () => THREE.BufferAttribute | null,
     flat = false,
-    cells: Pick<SceneHandle, "cellAttribute" | "unselectedShapesAlpha"> = {},
+    cells: Pick<
+      SceneHandle,
+      "cellAttribute" | "unselectedShapesAlpha" | "shapesShowWidth"
+    > = {},
   ) {
     this.handle = {
       group,

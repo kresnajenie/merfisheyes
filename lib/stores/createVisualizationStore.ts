@@ -17,6 +17,7 @@ import {
   readWhiteBackground,
   writeWhiteBackground,
 } from "@/lib/utils/scene-background";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
@@ -77,6 +78,10 @@ export interface VisualizationState {
     viewMode: CellViewMode;
   } | null;
   setSavedCamera: (camera: VisualizationState["savedCamera"]) => void;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: VisualizationState["savedCamera"];
+  setLinkCamera: (camera: VisualizationState["savedCamera"]) => void;
   // 3D orbit (O key). orbitSpeed is a multiplier on the base azimuth period
   // (1.0 = 4.5s/rev); orbitYBob is the vertical bob amplitude as a fraction
   // of the camera→target XZ radius (0 = flat ring, 0.3 = current default).
@@ -118,6 +123,8 @@ export interface VisualizationState {
   unselectedFadeZoom: number;
   /** Opacity of the shapes of cells outside the selection; 0 hides them. */
   unselectedShapesAlpha: number;
+  /** The widest view (mm across) in which the cells' shapes are drawn. */
+  shapesShowWidthMm: number;
   hideZeroExpression: boolean;
   /** Scene background white instead of black; a per-browser preference. */
   whiteBackground: boolean;
@@ -275,6 +282,7 @@ const initialState = {
   clusterVersion: 0,
   cameraResetSignal: 0,
   savedCamera: null as VisualizationState["savedCamera"],
+  linkCamera: null as VisualizationState["savedCamera"],
   orbitSpeed: 1.0,
   orbitYBob: 0.3,
   targetFilterEnabled: false,
@@ -306,6 +314,7 @@ const initialState = {
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
   unselectedShapesAlpha: 1 as number,
+  shapesShowWidthMm: (SHAPES_SHOW_WIDTH / 1000) as number,
   hideZeroExpression: false,
   whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
@@ -870,6 +879,10 @@ export function createVisualizationStoreInstance() {
 
     setSavedCamera: (camera) => {
       set({ savedCamera: camera });
+    },
+
+    setLinkCamera: (camera) => {
+      set({ linkCamera: camera });
     },
 
     setWhiteBackground: (white) => {

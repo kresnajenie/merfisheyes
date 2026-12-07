@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { Spinner } from "@heroui/react";
 
 import { initializeScene } from "@/lib/webgl/scene-manager";
+import { trackCameraPose } from "@/lib/webgl/track-camera-pose";
 import { LayerHost } from "@/lib/scene/LayerHost";
 import { moleculeElements } from "@/lib/scene/registry";
 import { pointsElementOf } from "@/lib/spatialdata/pointsMolecules";
@@ -76,7 +77,28 @@ export function SingleMoleculeThreeScene({
     setExportBoxWidthMm,
     setExportBoxHeightMm,
     removeGene,
+    pendingCamera,
+    setLinkCamera,
   } = usePanelSingleMoleculeVisualizationStore();
+  const pendingCameraRef = useRef(pendingCamera);
+  const setLinkCameraRef = useRef(setLinkCamera);
+
+  pendingCameraRef.current = pendingCamera;
+  setLinkCameraRef.current = setLinkCamera;
+
+  /** Take a shared link's pose, when it was taken in this view mode. */
+  const applyPendingCamera = () => {
+    const pose = pendingCameraRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+
+    if (!pose || !camera || !controls || pose.viewMode !== viewMode) return;
+    camera.position.set(...pose.position);
+    if (pose.up) camera.up.set(...pose.up);
+    controls.target.set(...pose.target);
+    controls.update();
+    invalidateRef.current?.();
+  };
 
   /**
    * Fit the camera to the molecules drawn so far, once. Called as soon as
@@ -134,6 +156,10 @@ export function SingleMoleculeThreeScene({
 
     // Update baseline camera distance for zoom-based point sizing
     baselineCameraDistanceRef.current = cameraDistance;
+
+    // The fit sets the pivot and the clip planes; a link's pose then replaces
+    // where the camera stands
+    applyPendingCamera();
 
     console.log(
       `[SingleMoleculeThreeScene] Camera auto-fitted: center=(${center.x.toFixed(1)}, ${center.y.toFixed(1)}, ${center.z.toFixed(1)}), distance=${cameraDistance.toFixed(1)}`,
@@ -265,6 +291,18 @@ export function SingleMoleculeThreeScene({
     );
     invalidateRef.current = init.invalidate;
 
+    // Where the user takes the camera from here goes into the link
+    const stopTrackingPose = trackCameraPose(
+      camera,
+      controls,
+      ({ position, target, up }) =>
+        setLinkCameraRef.current(
+          viewMode === "3D"
+            ? { position, target, up, viewMode }
+            : { position, target, viewMode },
+        ),
+    );
+
     init.animate();
     markSceneReady();
     const removeLayers = onSceneReady(host.handle);
@@ -291,6 +329,7 @@ export function SingleMoleculeThreeScene({
 
     // Cleanup
     return () => {
+      stopTrackingPose();
       removeLayers();
       host?.dispose();
 
@@ -312,6 +351,12 @@ export function SingleMoleculeThreeScene({
     // Re-initialize scene when viewMode changes to get the right controls
     // (TrackballControls for 3D, OrbitControls for 2D).
   }, [dataset, viewMode]);
+
+  // A link's pose that arrives after the scene was framed (the link is read
+  // once the dataset is ready) is taken here; before that, the fit takes it
+  useEffect(() => {
+    if (hasAutoFittedRef.current) applyPendingCamera();
+  }, [pendingCamera, viewMode]);
 
   // Apply scene transforms (rotation, flip) — pivot around data center (via group)
   useEffect(() => {
