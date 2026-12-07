@@ -14,6 +14,7 @@ import {
 import { GeneScalebar } from "@/components/gene-scalebar";
 import { ChannelScalebar } from "@/components/channel-scalebar";
 import { LegendColorActions } from "@/components/legend-color-actions";
+import { LegendColorJson } from "@/components/legend-color-json";
 import { useLegendSelection } from "@/lib/hooks/useLegendSelection";
 import { getEffectiveColumnType } from "@/lib/utils/column-type-utils";
 import {
@@ -436,6 +437,11 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
             {selectedColumn || "Celltypes"} ({selectedCelltypes.size}) - Clear
             All
           </div>
+          <LegendColorJson
+            apply={handleClusterColorChange}
+            colors={storeColorPalette}
+            known={Object.keys(storeColorPalette)}
+          />
           <LegendColorActions
             apply={handleClusterColorChange}
             selected={celltypeList.filter((c) => picked.has(c))}

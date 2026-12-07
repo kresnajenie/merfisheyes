@@ -201,6 +201,14 @@ export default function ViewerPage() {
               "Recolour several cell types or genes at once",
               "Shift- or ⌘-click their chips in the legend, then pick one colour, Spread or Shuffle",
             ],
+            [
+              "Set a colour by its hex code",
+              "Click a chip in the legend and type or paste the hex (#rrggbb) into the field under the picker; copy it from there too",
+            ],
+            [
+              "Copy or paste a whole set of colours",
+              "Colours { } in the legend shows them as JSON to copy; paste a mapping of names to hex colours (JSON or a Python dict) and Apply",
+            ],
           ]}
         />
       </DocSection>
