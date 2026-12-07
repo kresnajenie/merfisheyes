@@ -288,8 +288,11 @@ export function ThreeScene({
     exportBoxEnabled,
     exportBoxWidthMm,
     exportBoxHeightMm,
-    exportBoxCenterPx,
-    setExportBoxCenterPx,
+    exportBoxCenter,
+    setExportBoxCenter,
+    setExportBoxEnabled,
+    setExportBoxWidthMm,
+    setExportBoxHeightMm,
   } = usePanelVisualizationStore();
 
   // Mirror orbit settings into refs (read by gsap.ticker each frame so the
@@ -1940,12 +1943,16 @@ export function ThreeScene({
         }
         controlsRef={controlsRef}
         rendererRef={rendererRef}
-        setCenterPx={setExportBoxCenterPx}
+        setCenter={setExportBoxCenter}
+        setEnabled={setExportBoxEnabled}
+        setHeightMm={setExportBoxHeightMm}
+        setWidthMm={setExportBoxWidthMm}
+        shortcuts={panelId !== "right"}
         state={{
           enabled: exportBoxEnabled,
           widthMm: exportBoxWidthMm,
           heightMm: exportBoxHeightMm,
-          centerPx: exportBoxCenterPx,
+          center: exportBoxCenter,
         }}
       />
     </>

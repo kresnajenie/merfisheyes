@@ -28,6 +28,19 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
   Past about 80,000 shapes in view, only some are drawn.
 
+### Changed
+
+- **The export box is its own button, and stays on the tissue.** It moved
+  out of the Camera panel to an **Export box** button at the top right of the
+  cell and molecule viewers (2D view; `B` toggles it). The box is now anchored
+  to the region it frames, so it follows pans and zooms instead of staying
+  fixed on the screen. It is hollow: the scene inside is hovered, clicked,
+  panned and zoomed as usual, and the grip in its bar moves it. Drag an edge
+  or corner to resize it (Shift keeps its proportions), type its size in mm,
+  or press `F` to fit it to the view. `⌘/Ctrl C` copies the picture and
+  `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
+  view instead of a fixed 1 × 1 mm.
+
 ## [0.18.1] - 2026-12-05
 
 ### Fixed

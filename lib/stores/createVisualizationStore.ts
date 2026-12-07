@@ -221,11 +221,11 @@ export interface VisualizationState {
   exportBoxHeightMm: number;
   // Center position in CSS px relative to the scene container.
   // null = use viewport center on the next render.
-  exportBoxCenterPx: { x: number; y: number } | null;
+  exportBoxCenter: { x: number; y: number } | null;
   setExportBoxEnabled: (enabled: boolean) => void;
   setExportBoxWidthMm: (mm: number) => void;
   setExportBoxHeightMm: (mm: number) => void;
-  setExportBoxCenterPx: (pos: { x: number; y: number } | null) => void;
+  setExportBoxCenter: (pos: { x: number; y: number } | null) => void;
 
   // Two-gene coexpression mode.
   coexpressEnabled: boolean;
@@ -335,7 +335,7 @@ const initialState = {
   exportBoxEnabled: false,
   exportBoxWidthMm: 1,
   exportBoxHeightMm: 1,
-  exportBoxCenterPx: null as { x: number; y: number } | null,
+  exportBoxCenter: null as { x: number; y: number } | null,
   transformColumn: null as string | null,
   activeSampleId: null as string | null,
   sampleTransforms: new Map<string, SampleTransform>(),
@@ -814,7 +814,7 @@ export function createVisualizationStoreInstance() {
     setExportBoxWidthMm: (mm) => set({ exportBoxWidthMm: Math.max(0.01, mm) }),
     setExportBoxHeightMm: (mm) =>
       set({ exportBoxHeightMm: Math.max(0.01, mm) }),
-    setExportBoxCenterPx: (pos) => set({ exportBoxCenterPx: pos }),
+    setExportBoxCenter: (pos) => set({ exportBoxCenter: pos }),
 
     setCoexpressEnabled: (on) => {
       set({ coexpressEnabled: on });
