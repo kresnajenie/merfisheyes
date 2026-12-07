@@ -77,6 +77,10 @@ export interface VisualizationState {
     viewMode: CellViewMode;
   } | null;
   setSavedCamera: (camera: VisualizationState["savedCamera"]) => void;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: VisualizationState["savedCamera"];
+  setLinkCamera: (camera: VisualizationState["savedCamera"]) => void;
   // 3D orbit (O key). orbitSpeed is a multiplier on the base azimuth period
   // (1.0 = 4.5s/rev); orbitYBob is the vertical bob amplitude as a fraction
   // of the camera→target XZ radius (0 = flat ring, 0.3 = current default).
@@ -275,6 +279,7 @@ const initialState = {
   clusterVersion: 0,
   cameraResetSignal: 0,
   savedCamera: null as VisualizationState["savedCamera"],
+  linkCamera: null as VisualizationState["savedCamera"],
   orbitSpeed: 1.0,
   orbitYBob: 0.3,
   targetFilterEnabled: false,
@@ -870,6 +875,10 @@ export function createVisualizationStoreInstance() {
 
     setSavedCamera: (camera) => {
       set({ savedCamera: camera });
+    },
+
+    setLinkCamera: (camera) => {
+      set({ linkCamera: camera });
     },
 
     setWhiteBackground: (white) => {

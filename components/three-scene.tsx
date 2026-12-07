@@ -12,6 +12,7 @@ import { toast } from "react-toastify";
 import gsap from "gsap";
 
 import { registerScene } from "@/lib/agent/view-targets";
+import { trackCameraPose } from "@/lib/webgl/track-camera-pose";
 import { getClusterValue } from "@/lib/StandardizedDataset";
 import { initializeScene } from "@/lib/webgl/scene-manager";
 import {
@@ -246,6 +247,7 @@ export function ThreeScene({
     clusterVersion,
     cameraResetSignal,
     savedCamera,
+    setLinkCamera,
     whiteBackground,
     orbitSpeed,
     orbitYBob,
@@ -369,6 +371,9 @@ export function ThreeScene({
   }, [unselectedShapesAlpha]);
 
   savedCameraRef.current = savedCamera;
+  const setLinkCameraRef = useRef(setLinkCamera);
+
+  setLinkCameraRef.current = setLinkCamera;
   const previousGeneRef = useRef<string | null>(null);
   const previousGene2Ref = useRef<string | null>(null);
   const previousColumnRef = useRef<string | null>(null);
@@ -770,6 +775,18 @@ export function ThreeScene({
         controls.update();
       }
 
+      // Where the user takes the camera from here goes into the link
+      const stopTrackingPose = trackCameraPose(
+        camera,
+        controls,
+        ({ position, target, up }) =>
+          setLinkCameraRef.current(
+            viewMode === "3D"
+              ? { position, target, up, viewMode }
+              : { position, target, viewMode },
+          ),
+      );
+
       // Create tooltip
       if (!tooltipRef.current) {
         tooltipRef.current = createTooltip();
@@ -1039,6 +1056,7 @@ export function ThreeScene({
 
       // Cleanup on unmount
       return () => {
+        stopTrackingPose();
         removeLayers();
         host.dispose();
         hostRef.current = null;
@@ -1118,6 +1136,21 @@ export function ThreeScene({
       }),
     [panelId],
   );
+
+  // A pose that arrives once the scene is up (a shared link is read after the
+  // dataset is ready) is taken here; one already there was taken at init
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+
+    if (!savedCamera || !camera || !controls) return;
+    if (savedCamera.viewMode !== viewMode) return;
+    camera.position.set(...savedCamera.position);
+    if (savedCamera.up) camera.up.set(...savedCamera.up);
+    controls.target.set(...savedCamera.target);
+    controls.update();
+    invalidateRef.current?.();
+  }, [savedCamera, viewMode]);
 
   // Camera reset: snap controls.target back to the initial lookAt captured at
   // scene init. Triggered by cameraResetSignal (Reset View button) or R key.

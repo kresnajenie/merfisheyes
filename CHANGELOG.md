@@ -8,6 +8,14 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **The camera is part of the link.** Once you pan, zoom or rotate the cell
+  or the molecule viewer, the page's address carries where the camera is, so
+  **Copy link to this view** opens on the same spot instead of the default
+  framing. A link's camera wins over the owner's saved default view; a link
+  made before any move carries none and opens as before.
+
 ## [0.18.1] - 2026-12-05
 
 ### Fixed

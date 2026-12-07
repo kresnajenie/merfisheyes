@@ -34,6 +34,7 @@ export interface CellVizUrlState {
   gs2?: [number, number]; // [gene2ScaleMin, gene2ScaleMax]
   ce?: boolean; // coexpressEnabled (omitted when false)
   cw?: boolean; // coexpressSwapped (omitted when false)
+  cam?: number[]; // camera pose: position, target (, up); belongs to `vm`
 }
 
 // Gene tuple: [name, color, localScale, isVisible, showAssigned, showUnassigned, unassignedColor, unassignedLocalScale, colorSynced]
@@ -57,6 +58,38 @@ export interface SMVizUrlState {
   sa?: boolean; // global showAssigned
   su?: boolean; // global showUnassigned
   op?: number; // moleculeOpacity, 0-1 (omitted at 1)
+  cam?: number[]; // camera pose: position, target (, up); belongs to `vm`
+}
+
+// --- Camera pose (cell and molecule viewers) ---
+
+/** A camera pose in the scene's own coordinates. `up` matters in 3D only,
+ * where the view can be rolled. */
+export interface UrlCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up?: [number, number, number];
+}
+
+/** position + target (+ up), six significant digits each: enough to land on
+ * the same view in any scene scale without bloating the link. */
+export function encodeCameraPose(pose: UrlCameraPose): number[] {
+  const r = (v: number) => Number(v.toPrecision(6));
+
+  return [...pose.position, ...pose.target, ...(pose.up ?? [])].map(r);
+}
+
+export function decodeCameraPose(cam: unknown): UrlCameraPose | null {
+  if (!Array.isArray(cam) || (cam.length !== 6 && cam.length !== 9))
+    return null;
+  if (!cam.every((v) => typeof v === "number" && Number.isFinite(v)))
+    return null;
+  const at = (i: number) =>
+    [cam[i], cam[i + 1], cam[i + 2]] as [number, number, number];
+
+  return cam.length === 9
+    ? { position: at(0), target: at(3), up: at(6) }
+    : { position: at(0), target: at(3) };
 }
 
 // --- Base64URL helpers (Unicode-safe) ---
@@ -140,6 +173,8 @@ export function encodeCellVizState(
     gene2ScaleMax: number;
     coexpressEnabled: boolean;
     coexpressSwapped: boolean;
+    /** Where the user moved the camera to, in the view mode they did it in. */
+    linkCamera?: (UrlCameraPose & { viewMode: CellViewMode }) | null;
     alphaScale?: number;
     hideZeroExpression?: boolean;
   },
@@ -237,6 +272,13 @@ export function encodeCellVizState(
   if (state.coexpressEnabled) obj.ce = true;
   if (state.coexpressSwapped) obj.cw = true;
 
+  // A pose only means something in the view mode it was taken in, so the
+  // mode is written with it even when it is the default
+  if (state.linkCamera && state.linkCamera.viewMode === state.viewMode) {
+    obj.cam = encodeCameraPose(state.linkCamera);
+    obj.vm = state.viewMode;
+  }
+
   // Don't encode if nothing interesting
   if (Object.keys(obj).length === 0) return null;
 
@@ -282,6 +324,8 @@ export function decodeCellVizState(encoded: string): CellVizUrlState | null {
   if (obj.cw !== undefined && typeof obj.cw !== "boolean") return null;
   if (obj.op !== undefined && typeof obj.op !== "number") return null;
   if (obj.hz !== undefined && typeof obj.hz !== "boolean") return null;
+  // A bad pose is dropped, not a reason to refuse the rest of the link
+  if (obj.cam !== undefined && !decodeCameraPose(obj.cam)) delete obj.cam;
 
   return obj;
 }
@@ -320,6 +364,8 @@ export function encodeSMVizState(state: {
   showAssigned: boolean;
   showUnassigned: boolean;
   moleculeOpacity?: number;
+  /** Where the user moved the camera to, in the view mode they did it in. */
+  linkCamera?: (UrlCameraPose & { viewMode: ViewMode }) | null;
 }): string | null {
   const obj: SMVizUrlState = {};
 
@@ -360,6 +406,8 @@ export function encodeSMVizState(state: {
 
   if (state.globalScale !== 1.0) obj.gs = state.globalScale;
   if (state.viewMode !== "2D") obj.vm = state.viewMode;
+  if (state.linkCamera && state.linkCamera.viewMode === state.viewMode)
+    obj.cam = encodeCameraPose(state.linkCamera);
   if (!state.showAssigned) obj.sa = false;
   if (!state.showUnassigned) obj.su = false;
   if (state.moleculeOpacity !== undefined && state.moleculeOpacity !== 1)
@@ -381,6 +429,7 @@ export function decodeSMVizState(encoded: string): SMVizUrlState | null {
   if (obj.sa !== undefined && typeof obj.sa !== "boolean") return null;
   if (obj.su !== undefined && typeof obj.su !== "boolean") return null;
   if (obj.op !== undefined && typeof obj.op !== "number") return null;
+  if (obj.cam !== undefined && !decodeCameraPose(obj.cam)) delete obj.cam;
 
   return obj;
 }

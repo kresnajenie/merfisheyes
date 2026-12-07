@@ -313,9 +313,10 @@ export default function ViewerPage() {
         <Prose>
           <p>
             The page&apos;s address follows what you do: the selected gene,
-            column and cell types, the molecule genes, and the image&apos;s
-            channels, colours and bounds. <b>Copy link to this view</b> (top
-            right) and anyone opening it sees the same thing.
+            column and cell types, the molecule genes, the image&apos;s
+            channels, colours and bounds, and — once you pan, zoom or rotate
+            — where the camera is. <b>Copy link to this view</b> (top right)
+            and anyone opening it sees the same thing, from the same spot.
           </p>
         </Prose>
       </DocSection>
