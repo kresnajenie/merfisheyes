@@ -270,6 +270,24 @@ export class SpatialDataTableAdapter {
     for (const c of this.clusterColumnNames) {
       this.clusterColumnTypes[c] = "categorical";
     }
+    // A column stored as floating-point numbers is a continuous one: known
+    // from its metadata alone, so it can be offered as such before it is
+    // read. (Reading it still decides; whole numbers may be cluster ids and
+    // are told apart only then.)
+    await Promise.all(
+      this.clusterColumnNames.map(async (c) => {
+        const node = await zarr.open
+          .v3(this.root!.resolve(`obs/${c}`))
+          .catch(() => null);
+
+        if (
+          node instanceof zarr.Array &&
+          String(node.dtype).startsWith("float")
+        ) {
+          this.clusterColumnTypes[c] = "numerical";
+        }
+      }),
+    );
 
     const index = await this.sidecar?.get("/annotations/annotations.json");
 

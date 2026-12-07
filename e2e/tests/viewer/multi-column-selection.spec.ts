@@ -39,13 +39,11 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
     timeout: 120_000,
   });
 
-  // Switched on in the advanced settings; off, a column starts afresh
-  await page.getByRole("button", { name: "Advanced settings" }).click();
+  // Switched on in the cell type panel; off, a column starts afresh
+  await page.locator('button:text-is("Celltype")').click();
   await page.getByTestId("select-across-columns").click();
-  await page.keyboard.press("Escape");
 
   // One cell type, then another column: the cell type is kept
-  await page.locator('button:text-is("Celltype")').click();
   await page.getByRole("checkbox", { name: "microglia" }).check();
   await expect(page.getByTestId("celltype-chip")).toHaveCount(1);
 
@@ -85,4 +83,53 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
   await expect(page.getByTestId("celltype-chip")).toHaveText(/microglia/);
   await expect(kept).toHaveCount(1);
   await expect(kept).not.toHaveText("microglia");
+});
+
+test("@quick A continuous column colours the cells while cell types are ticked", async ({
+  page,
+}) => {
+  const state = () => {
+    const v = new URL(page.url()).searchParams.get("v");
+
+    return v ? Buffer.from(v, "base64url").toString() : "";
+  };
+  const coloured = page.getByTestId("color-column-chip");
+
+  await page.goto(
+    `/spatialdata-viewer/from-s3?url=${encodeURIComponent(
+      storeUrl(server, { cells: true }),
+    )}`,
+  );
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+
+  // "area" is a number per cell: picked under Colour by, the cell type
+  // column stays open and its types can still be ticked
+  await page.locator('button:text-is("Celltype")').click();
+  const colourBy = page.getByTestId("color-by-column");
+
+  // Only the continuous column is offered, known before it is read
+  await expect(colourBy.locator("option")).toHaveText(["Colour by…", "area"]);
+  await colourBy.selectOption("area");
+  await expect(coloured).toHaveText(/area/);
+  await expect(page.getByTestId("gene-scalebar")).toBeVisible();
+  await page.getByRole("checkbox", { name: "microglia" }).check();
+  await expect(page.getByTestId("celltype-chip")).toHaveCount(1);
+  await expect.poll(state).toContain('"cc":"area"');
+  await expect.poll(state).toContain('"ct":["microglia"]');
+
+  // The link opens with both
+  await page.reload();
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(coloured).toHaveText(/area/);
+  await expect(page.getByTestId("celltype-chip")).toHaveText(/microglia/);
+
+  // Its chip removes it: the cells are their cell type colours again
+  await coloured.click();
+  await expect(coloured).toHaveCount(0);
+  await expect(page.getByTestId("gene-scalebar")).toHaveCount(0);
+  await expect.poll(state).not.toContain('"cc"');
 });

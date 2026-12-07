@@ -20,6 +20,7 @@ import {
   usePanelVisualizationStore,
 } from "@/lib/hooks/usePanelStores";
 import { glassPanel } from "@/components/primitives";
+import { loadClusterColumn } from "@/lib/utils/load-cluster-column";
 import {
   getEffectiveColumnType,
   canTreatAsNumerical,
@@ -78,6 +79,10 @@ export function VisualizationPanel({
     incrementClusterVersion,
     columnTypeOverrides,
     toggleColumnType,
+    colorColumn,
+    setColorColumn,
+    selectAcrossColumns,
+    setSelectAcrossColumns,
     pinnedTooltipColumns,
     togglePinnedTooltipColumn,
     coexpressEnabled,
@@ -222,6 +227,15 @@ export function VisualizationPanel({
       loaded: true,
     }));
   }, [dataset, clusterVersion, columnTypeOverrides]);
+
+  // What "Colour by" offers: the continuous columns
+  const colorByColumns = useMemo(
+    () =>
+      clusterColumns.filter(
+        (c) => c.key !== selectedColumn && c.type === "numerical",
+      ),
+    [clusterColumns, selectedColumn],
+  );
 
   // Check if the selected column is numerical
   const isNumericalColumn = useMemo(() => {
@@ -724,6 +738,84 @@ export function VisualizationPanel({
               Treat as {isNumericalColumn ? "Categorical" : "Numerical"}
             </Button>
           )}
+
+          {/* One small row: a continuous column to colour the cells by
+              while this column's cell types are ticked (as a gene does), and
+              whether a selection is kept when another column is opened */}
+          <div className="flex items-center gap-2">
+            {!isNumericalColumn && colorByColumns.length > 0 && (
+              <select
+                aria-label="Colour by"
+                className={`min-w-0 flex-1 truncate rounded-full border px-2.5 py-1 text-xs outline-none transition-colors ${
+                  colorColumn
+                    ? "border-primary bg-primary/20 text-primary"
+                    : "border-default-300/40 bg-default-100/70 text-default-600"
+                }`}
+                data-testid="color-by-column"
+                title="Colour the cells by a continuous column while cell types stay tickable. A selected gene is shown instead."
+                value={colorColumn ?? ""}
+                onChange={async (e) => {
+                  const column = e.target.value || null;
+
+                  if (!column || !dataset) {
+                    setColorColumn(null);
+
+                    return;
+                  }
+                  try {
+                    if (await loadClusterColumn(dataset, column)) {
+                      incrementClusterVersion();
+                    }
+                    setColorColumn(column);
+                  } catch {
+                    toast.error(`Failed to load "${column}"`);
+                  }
+                }}
+              >
+                <option value="">Colour by…</option>
+                {colorByColumns.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Tooltip
+              className="max-w-[240px]"
+              content={
+                <div className="px-1 py-1 text-xs">
+                  <div className="font-semibold">
+                    Keep selection across columns
+                  </div>
+                  <div className="mt-1 text-default-500">
+                    On: what you tick here stays selected when you open
+                    another column, so you can combine columns (microglia
+                    and a region). The legend switches between cells in Any
+                    or in All of them.
+                  </div>
+                  <div className="mt-1 text-default-500">
+                    Off: opening another column starts a new selection.
+                  </div>
+                </div>
+              }
+              delay={300}
+              placement="right"
+            >
+              <button
+                aria-pressed={selectAcrossColumns}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                  selectAcrossColumns
+                    ? "border-primary bg-primary/20 text-primary"
+                    : "border-default-300/40 bg-default-100/70 text-default-600 hover:text-default-900"
+                }`}
+                data-testid="select-across-columns"
+                type="button"
+                onClick={() => setSelectAcrossColumns(!selectAcrossColumns)}
+              >
+                Keep selection
+              </button>
+            </Tooltip>
+          </div>
           </>
         )}
 

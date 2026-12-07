@@ -27,6 +27,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   to (mm across)" in Advanced settings sets the widest view that still draws
   the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
   Past about 80,000 shapes in view, only some are drawn.
+- **Colour by a continuous column while selecting cell types.** **Colour
+  by** in the Celltype panel takes a continuous column (a score, a
+  pseudotime): the cells take its gradient while the cell type column stays
+  open, so ticking types shows it on those cells only and greys out the
+  rest, as a gene does. It works with a selection kept across columns, shows
+  in the legend with its scale bar, and is kept in the link. A selected gene
+  is shown instead of it.
 
 ### Changed
 
@@ -40,6 +47,11 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   or press `F` to fit it to the view. `⌘/Ctrl C` copies the picture and
   `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
   view instead of a fixed 1 × 1 mm.
+- **"Keep selection across columns" moved to the Celltype panel**, from
+  Advanced settings, as a **Keep selection** button beside **Colour by**.
+- **A SpatialData store's continuous columns are known before they are
+  read**, from how they are stored (floating-point numbers), so they are
+  marked as numerical in the column list from the start.
 
 ## [0.18.1] - 2026-12-05
 

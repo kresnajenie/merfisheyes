@@ -50,8 +50,6 @@ export function AdvancedVizPanel({
     whiteBackground,
     setWhiteBackground,
     setHideZeroExpression,
-    selectAcrossColumns,
-    setSelectAcrossColumns,
   } = usePanelVisualizationStore();
 
   // Handle click outside to close panel
@@ -264,16 +262,6 @@ export function AdvancedVizPanel({
             R.shapesShowWidthMm.max,
             R.shapesShowWidthMm.step,
           )}
-          {/* Off, opening another column starts a new selection */}
-          <Switch
-            className="mt-2"
-            data-testid="select-across-columns"
-            isSelected={selectAcrossColumns}
-            size="sm"
-            onValueChange={setSelectAcrossColumns}
-          >
-            <span className="text-xs">Keep selection across columns</span>
-          </Switch>
         </div>
 
         {/* Gene Expression Mode */}

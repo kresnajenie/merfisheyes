@@ -45,7 +45,10 @@ export const GeneScalebar: React.FC<GeneScalebarProps> = ({
   );
 
   return (
-    <div className="flex flex-col items-center gap-2">
+    <div
+      className="flex flex-col items-center gap-2"
+      data-testid="gene-scalebar"
+    >
       {/* Top number scrubber */}
       <NumberScrubber
         className="text-white drop-shadow-lg"
