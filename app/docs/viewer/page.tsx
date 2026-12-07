@@ -236,13 +236,20 @@ export default function ViewerPage() {
             </li>
             <li>
               <b>A selection across columns</b> — switch on{" "}
-              <b>Keep selection across columns</b> in Advanced settings, and
+              <b>Keep selection across columns</b> in the Celltype panel, and
               what you tick in one column stays when you open another, so you
               can select microglia and a region together. <b>Any</b> shows the
               cells in either, <b>All</b> only the cells in both. The cells are
               filled in the open column&apos;s colours with a border in the
-              other&apos;s. Open a numeric column and its gradient is drawn
-              on the selected cells only, the rest greyed out.
+              other&apos;s.
+            </li>
+            <li>
+              <b>A continuous column with cell types</b> — under{" "}
+              <b>Colour by</b> in the Celltype panel, pick a continuous column
+              (a score, a pseudotime). The cells take its gradient while the
+              cell type column stays open: tick types to see it on those cells
+              only, as with a gene. A gene, when one is selected, is shown
+              instead.
             </li>
             <li>
               <b>Both at once</b> — select a gene and some cell types to see the

@@ -27,12 +27,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   to (mm across)" in Advanced settings sets the widest view that still draws
   the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
   Past about 80,000 shapes in view, only some are drawn.
-- **A numeric column on a selection kept from another column.** With
-  **Keep selection across columns** on, opening a numeric column (an area, a
-  score) used to drop what was selected elsewhere. Its gradient is now drawn
-  on the selected cells only and the rest are greyed out, as a gene is; the
-  legend keeps the selection, with **Any** / **All** when several columns
-  are kept, and the link carries it.
+- **Colour by a continuous column while selecting cell types.** **Colour
+  by** in the Celltype panel takes a continuous column (a score, a
+  pseudotime): the cells take its gradient while the cell type column stays
+  open, so ticking types shows it on those cells only and greys out the
+  rest, as a gene does. It works with a selection kept across columns, shows
+  in the legend with its scale bar, and is kept in the link. A selected gene
+  is shown instead of it.
 
 ### Changed
 
@@ -46,6 +47,8 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   or press `F` to fit it to the view. `⌘/Ctrl C` copies the picture and
   `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
   view instead of a fixed 1 × 1 mm.
+- **"Keep selection across columns" moved to the Celltype panel**, from
+  Advanced settings.
 
 ## [0.18.1] - 2026-12-05
 

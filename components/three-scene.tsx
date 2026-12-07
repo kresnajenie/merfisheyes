@@ -265,6 +265,7 @@ export function ThreeScene({
     shapesShowWidthMm,
     otherSelections,
     selectionCombine,
+    colorColumn,
     expressionAlphaMin,
     expressionAlphaMax,
     hideZeroExpression,
@@ -385,6 +386,7 @@ export function ThreeScene({
   const previousGene2Ref = useRef<string | null>(null);
   const previousColumnRef = useRef<string | null>(null);
   const previousColumnTypeRef = useRef<boolean>(false);
+  const previousColorColumnRef = useRef<string | null>(null);
 
   // Update refs when store values change
   useEffect(() => {
@@ -1426,6 +1428,35 @@ export function ThreeScene({
         });
       }
 
+      // A continuous column colours the cells while a categorical one stays
+      // open, as a gene does; a gene, or a continuous column opened itself,
+      // wins over it
+      const colorCluster =
+        colorColumn && colorColumn !== selectedColumn && !selectedGene
+          ? dataset.clusters?.find((c) => c.column === colorColumn)
+          : undefined;
+      const colorBy =
+        colorCluster &&
+        !(
+          selectedColumn &&
+          getEffectiveColumnType(
+            selectedColumn,
+            dataset,
+            columnTypeOverrides,
+          ) === "numerical"
+        )
+          ? colorColumn
+          : null;
+
+      if (colorBy && !pinnedTooltipColumns.has(colorBy)) {
+        pinnedClustersRef.current.push({
+          column: colorBy,
+          cluster: colorCluster!,
+          palette: {},
+          isNumerical: true,
+        });
+      }
+
       // Build advanced settings from store
       const adv: AdvancedVizSettings = {
         selectedSizeMultiplier,
@@ -1465,22 +1496,19 @@ export function ThreeScene({
       // A selection across columns: what is picked in the open column with
       // what is kept in others, as one mask over the cells. The first of the
       // others gives the cells their border colour
-      const others = Object.entries(otherSelections).filter(
-        ([column, values]) =>
-          values.length > 0 &&
-          dataset.clusters?.some((c) => c.column === column),
-      );
+      const others = isNumerical
+        ? []
+        : Object.entries(otherSelections).filter(
+            ([column, values]) =>
+              values.length > 0 &&
+              dataset.clusters?.some((c) => c.column === column),
+          );
       const crossMask =
         others.length > 0
           ? selectionMask(
               dataset,
               [
-                // A numerical column has no values to pick: it is drawn on
-                // the cells the other columns select
-                [
-                  selectedColumn ?? "",
-                  isNumerical ? new Set<string>() : effectiveCelltypes,
-                ],
+                [selectedColumn ?? "", effectiveCelltypes],
                 ...others.map(
                   ([column, values]): ColumnSelection => [
                     column,
@@ -1673,6 +1701,33 @@ export function ThreeScene({
         } finally {
           if (geneToastId != null) toast.dismiss(geneToastId);
         }
+      } else if (colorBy) {
+        // The continuous column's gradient, on the selected cells when some
+        // are: this column's cell types with what is kept in others
+        const colorChanged = previousColorColumnRef.current !== colorBy;
+
+        previousColorColumnRef.current = colorBy;
+        result = updateNumericalCelltypeVisualization(
+          dataset,
+          colorBy,
+          1, // opacity is the cloud's uOpacity uniform
+          sizeScale,
+          numericalScaleMin,
+          numericalScaleMax,
+          colorChanged ? setNumericalScaleMin : undefined,
+          colorChanged ? setNumericalScaleMax : undefined,
+          {
+            ...adv,
+            selectionMask:
+              crossMask ??
+              selectionMask(
+                dataset,
+                [[selectedColumn ?? "", effectiveCelltypes]],
+                "any",
+              ),
+          },
+          colormap,
+        );
       } else if (hasCelltypeMode) {
         // Celltype mode only
 
@@ -1755,6 +1810,7 @@ export function ThreeScene({
     selectedCelltypes,
     otherSelections,
     selectionCombine,
+    colorColumn,
     geneEverywhere,
     hiddenCelltypes,
     colorPalette,

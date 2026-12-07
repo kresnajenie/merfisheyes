@@ -74,7 +74,7 @@ describe("a selection across columns", () => {
   });
 });
 
-describe("a numerical column, with a selection kept in another", () => {
+describe("a continuous column colouring the cells, with cell types selected", () => {
   const scored = {
     ...dataset,
     clusters: [
@@ -99,12 +99,7 @@ describe("a numerical column, with a selection kept in another", () => {
     )!;
 
   it("draws the gradient on the selected cells and greys out the rest", () => {
-    // The open column has nothing to pick, so only the kept one counts
-    const mask = selectionMask(
-      scored,
-      [["score", new Set()], microglia],
-      "all",
-    );
+    const mask = selectionMask(scored, [microglia], "any");
     const all = draw(null);
     const some = draw(mask);
 
@@ -121,6 +116,23 @@ describe("a numerical column, with a selection kept in another", () => {
 
   it("is drawn on every cell when nothing is kept", () => {
     expect([...draw(null).alphas].every((a) => a >= 0)).toBe(true);
+  });
+});
+
+describe("the continuous column in the link", () => {
+  it("travels with the column and its cell types, and stays as columns change", () => {
+    const store = createVisualizationStoreInstance();
+
+    store.getState().setSelectedColumn("celltype");
+    store.getState().toggleCelltype("microglia");
+    store.getState().setColorColumn("score");
+    const decoded = decodeCellVizState(encodeCellVizState(store.getState()));
+
+    expect(decoded?.cc).toBe("score");
+    expect(decoded?.ct).toEqual(["microglia"]);
+    store.getState().setSelectedColumn("region");
+    expect(store.getState().colorColumn).toBe("score");
+    expect(decodeCellVizState('{"cc":3}')).toBeNull();
   });
 });
 

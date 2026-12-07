@@ -20,6 +20,7 @@ import {
   usePanelVisualizationStore,
 } from "@/lib/hooks/usePanelStores";
 import { glassPanel } from "@/components/primitives";
+import { loadClusterColumn } from "@/lib/utils/load-cluster-column";
 import {
   getEffectiveColumnType,
   canTreatAsNumerical,
@@ -78,6 +79,10 @@ export function VisualizationPanel({
     incrementClusterVersion,
     columnTypeOverrides,
     toggleColumnType,
+    colorColumn,
+    setColorColumn,
+    selectAcrossColumns,
+    setSelectAcrossColumns,
     pinnedTooltipColumns,
     togglePinnedTooltipColumn,
     coexpressEnabled,
@@ -222,6 +227,18 @@ export function VisualizationPanel({
       loaded: true,
     }));
   }, [dataset, clusterVersion, columnTypeOverrides]);
+
+  // What "Colour by" offers: the continuous columns. A column not read yet
+  // may turn out to be one (a store knows only once it reads it), so those
+  // are listed too and checked when picked
+  const colorByColumns = useMemo(
+    () =>
+      clusterColumns.filter(
+        (c) =>
+          c.key !== selectedColumn && (c.type === "numerical" || !c.loaded),
+      ),
+    [clusterColumns, selectedColumn],
+  );
 
   // Check if the selected column is numerical
   const isNumericalColumn = useMemo(() => {
@@ -724,6 +741,65 @@ export function VisualizationPanel({
               Treat as {isNumericalColumn ? "Categorical" : "Numerical"}
             </Button>
           )}
+
+          {/* A continuous column to colour the cells by while this column's
+              cell types are ticked, as a gene does */}
+          {!isNumericalColumn && colorByColumns.length > 0 && (
+              <Autocomplete
+                className="max-w-xs"
+                data-testid="color-by-column"
+                description={
+                  colorColumn && selectedGene
+                    ? "Shown once the gene is removed"
+                    : undefined
+                }
+                label="Colour by"
+                placeholder="A continuous column"
+                selectedKey={colorColumn}
+                size="sm"
+                onSelectionChange={async (key) => {
+                  const column = (key as string) || null;
+
+                  if (!column || !dataset) {
+                    setColorColumn(null);
+
+                    return;
+                  }
+                  try {
+                    if (await loadClusterColumn(dataset, column)) {
+                      incrementClusterVersion();
+                    }
+                    if (
+                      getEffectiveColumnType(
+                        column,
+                        dataset,
+                        columnTypeOverrides,
+                      ) === "numerical"
+                    ) {
+                      setColorColumn(column);
+                    } else {
+                      toast.info(`"${column}" is not a continuous column`);
+                    }
+                  } catch {
+                    toast.error(`Failed to load "${column}"`);
+                  }
+                }}
+              >
+                {colorByColumns.map((c) => (
+                  <AutocompleteItem key={c.key}>{c.label}</AutocompleteItem>
+                ))}
+              </Autocomplete>
+            )}
+
+          {/* Off, opening another column starts a new selection */}
+          <Switch
+            data-testid="select-across-columns"
+            isSelected={selectAcrossColumns}
+            size="sm"
+            onValueChange={setSelectAcrossColumns}
+          >
+            <span className="text-xs">Keep selection across columns</span>
+          </Switch>
           </>
         )}
 

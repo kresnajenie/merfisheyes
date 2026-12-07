@@ -143,6 +143,18 @@ export async function applyCellVizState(
     }
   }
 
+  // The continuous column the cells are coloured by, loaded first
+  if (decoded.cc && allColumnNames.includes(decoded.cc)) {
+    try {
+      if (await loadClusterColumn(dataset, decoded.cc)) {
+        store.incrementClusterVersion();
+      }
+      store.setColorColumn(decoded.cc);
+    } catch {
+      // the cells keep their cell type colours
+    }
+  }
+
   // Selections kept in other columns: their values are loaded first, as
   // the scene needs them to tell which cells match
   if (decoded.os) {
@@ -440,6 +452,7 @@ export function useCellVizUrlSync(
     unselectedShapesAlpha,
     shapesShowWidthMm,
     otherSelections,
+    colorColumn,
     selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
@@ -484,6 +497,7 @@ export function useCellVizUrlSync(
         unselectedShapesAlpha,
         shapesShowWidthMm,
         otherSelections,
+        colorColumn,
         selectionCombine,
         expressionAlphaMin,
         expressionAlphaMax,
@@ -530,6 +544,7 @@ export function useCellVizUrlSync(
     unselectedShapesAlpha,
     shapesShowWidthMm,
     otherSelections,
+    colorColumn,
     selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
