@@ -228,14 +228,11 @@ export function VisualizationPanel({
     }));
   }, [dataset, clusterVersion, columnTypeOverrides]);
 
-  // What "Colour by" offers: the continuous columns. A column not read yet
-  // may turn out to be one (a store knows only once it reads it), so those
-  // are listed too and checked when picked
+  // What "Colour by" offers: the continuous columns
   const colorByColumns = useMemo(
     () =>
       clusterColumns.filter(
-        (c) =>
-          c.key !== selectedColumn && (c.type === "numerical" || !c.loaded),
+        (c) => c.key !== selectedColumn && c.type === "numerical",
       ),
     [clusterColumns, selectedColumn],
   );
@@ -742,23 +739,23 @@ export function VisualizationPanel({
             </Button>
           )}
 
-          {/* A continuous column to colour the cells by while this column's
-              cell types are ticked, as a gene does */}
-          {!isNumericalColumn && colorByColumns.length > 0 && (
-              <Autocomplete
-                className="max-w-xs"
+          {/* One small row: a continuous column to colour the cells by
+              while this column's cell types are ticked (as a gene does), and
+              whether a selection is kept when another column is opened */}
+          <div className="flex items-center gap-2">
+            {!isNumericalColumn && colorByColumns.length > 0 && (
+              <select
+                aria-label="Colour by"
+                className={`min-w-0 flex-1 truncate rounded-full border px-2.5 py-1 text-xs outline-none transition-colors ${
+                  colorColumn
+                    ? "border-primary bg-primary/20 text-primary"
+                    : "border-default-300/40 bg-default-100/70 text-default-600"
+                }`}
                 data-testid="color-by-column"
-                description={
-                  colorColumn && selectedGene
-                    ? "Shown once the gene is removed"
-                    : undefined
-                }
-                label="Colour by"
-                placeholder="A continuous column"
-                selectedKey={colorColumn}
-                size="sm"
-                onSelectionChange={async (key) => {
-                  const column = (key as string) || null;
+                title="Colour the cells by a continuous column while cell types stay tickable. A selected gene is shown instead."
+                value={colorColumn ?? ""}
+                onChange={async (e) => {
+                  const column = e.target.value || null;
 
                   if (!column || !dataset) {
                     setColorColumn(null);
@@ -769,37 +766,35 @@ export function VisualizationPanel({
                     if (await loadClusterColumn(dataset, column)) {
                       incrementClusterVersion();
                     }
-                    if (
-                      getEffectiveColumnType(
-                        column,
-                        dataset,
-                        columnTypeOverrides,
-                      ) === "numerical"
-                    ) {
-                      setColorColumn(column);
-                    } else {
-                      toast.info(`"${column}" is not a continuous column`);
-                    }
+                    setColorColumn(column);
                   } catch {
                     toast.error(`Failed to load "${column}"`);
                   }
                 }}
               >
+                <option value="">Colour by…</option>
                 {colorByColumns.map((c) => (
-                  <AutocompleteItem key={c.key}>{c.label}</AutocompleteItem>
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
                 ))}
-              </Autocomplete>
+              </select>
             )}
-
-          {/* Off, opening another column starts a new selection */}
-          <Switch
-            data-testid="select-across-columns"
-            isSelected={selectAcrossColumns}
-            size="sm"
-            onValueChange={setSelectAcrossColumns}
-          >
-            <span className="text-xs">Keep selection across columns</span>
-          </Switch>
+            <button
+              aria-pressed={selectAcrossColumns}
+              className={`shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                selectAcrossColumns
+                  ? "border-primary bg-primary/20 text-primary"
+                  : "border-default-300/40 bg-default-100/70 text-default-600 hover:text-default-900"
+              }`}
+              data-testid="select-across-columns"
+              title="Keep what is ticked here when another column is opened, to select across columns"
+              type="button"
+              onClick={() => setSelectAcrossColumns(!selectAcrossColumns)}
+            >
+              Keep selection
+            </button>
+          </div>
           </>
         )}
 

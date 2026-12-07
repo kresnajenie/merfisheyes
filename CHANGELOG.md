@@ -48,7 +48,10 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
   view instead of a fixed 1 × 1 mm.
 - **"Keep selection across columns" moved to the Celltype panel**, from
-  Advanced settings.
+  Advanced settings, as a **Keep selection** button beside **Colour by**.
+- **A SpatialData store's continuous columns are known before they are
+  read**, from how they are stored (floating-point numbers), so they are
+  marked as numerical in the column list from the start.
 
 ## [0.18.1] - 2026-12-05
 

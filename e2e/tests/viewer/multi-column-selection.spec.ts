@@ -107,8 +107,11 @@ test("@quick A continuous column colours the cells while cell types are ticked",
   // "area" is a number per cell: picked under Colour by, the cell type
   // column stays open and its types can still be ticked
   await page.locator('button:text-is("Celltype")').click();
-  await page.getByRole("combobox", { name: "Colour by" }).click();
-  await page.getByRole("option", { name: "area", exact: true }).click();
+  const colourBy = page.getByTestId("color-by-column");
+
+  // Only the continuous column is offered, known before it is read
+  await expect(colourBy.locator("option")).toHaveText(["Colour by…", "area"]);
+  await colourBy.selectOption("area");
   await expect(coloured).toHaveText(/area/);
   await expect(page.getByTestId("gene-scalebar")).toBeVisible();
   await page.getByRole("checkbox", { name: "microglia" }).check();

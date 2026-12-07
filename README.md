@@ -280,7 +280,7 @@ Datasets open at `/viewer/[id]` (single cell) or `/sm-viewer/[id]` (single molec
 - **Color by gene** (coolwarm gradient, auto-scaled to the 95th percentile) or by a **cluster column**:
   - *Categorical* (≤100 unique values): discrete palette + checkbox filtering.
   - *Numerical* (>100 unique values): coolwarm gradient, no filtering.
-- **Selection across columns** (off until **Keep selection across columns** is switched on in the Celltype panel): what is ticked in one cluster column is kept when another is opened; the legend lists it and switches between **Any** (union) and **All** (intersection). Cells are filled in the open column's colours with a border in the other column's; cell outlines (shapes) follow, and "Unselected shapes alpha" in Advanced settings fades or hides the outlines of cells outside the selection.
+- **Selection across columns** (off until **Keep selection** is switched on in the Celltype panel): what is ticked in one cluster column is kept when another is opened; the legend lists it and switches between **Any** (union) and **All** (intersection). Cells are filled in the open column's colours with a border in the other column's; cell outlines (shapes) follow, and "Unselected shapes alpha" in Advanced settings fades or hides the outlines of cells outside the selection.
 - **Combined mode**: select a gene **and** toggle celltypes to show the gene gradient only on those populations (others greyed).
 - **Gene / numerical scalebar**: draggable min/max scrubbers, auto-scaled per selection.
 - **Legends panel** (top-right): active gene + celltype badges, embedded scalebar, one-click removal, "Clear All".

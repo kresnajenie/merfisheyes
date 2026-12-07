@@ -236,7 +236,7 @@ export default function ViewerPage() {
             </li>
             <li>
               <b>A selection across columns</b> — switch on{" "}
-              <b>Keep selection across columns</b> in the Celltype panel, and
+              <b>Keep selection</b> in the Celltype panel, and
               what you tick in one column stays when you open another, so you
               can select microglia and a region together. <b>Any</b> shows the
               cells in either, <b>All</b> only the cells in both. The cells are
