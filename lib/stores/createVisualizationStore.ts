@@ -43,12 +43,18 @@ export interface VisualizationState {
   otherSelections: Record<string, string[]>;
   /** A cell is selected when it matches any column, or all of them. */
   selectionCombine: SelectionCombine;
+  /**
+   * A continuous column the cells are coloured by while a categorical one
+   * stays open for selecting cell types, as a gene is. A gene wins over it.
+   */
+  colorColumn: string | null;
   /** Keep a column's selection when another is opened; off by default. */
   selectAcrossColumns: boolean;
   setSelectAcrossColumns: (on: boolean) => void;
   setOtherSelections: (selections: Record<string, string[]>) => void;
   clearOtherSelection: (column: string) => void;
   setSelectionCombine: (combine: SelectionCombine) => void;
+  setColorColumn: (column: string | null) => void;
   // When true, a selected gene is rendered on every cell even while
   // celltypes are selected (bypasses the combined gene+celltype view).
   geneEverywhere: boolean;
@@ -270,6 +276,7 @@ const initialState = {
   selectedCelltypes: new Set<string>(),
   otherSelections: {} as Record<string, string[]>,
   selectionCombine: "any" as SelectionCombine,
+  colorColumn: null as string | null,
   selectAcrossColumns: readSelectAcrossColumns(),
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
   numericalScaleMax: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MAX,
@@ -577,6 +584,10 @@ export function createVisualizationStoreInstance() {
 
     setSelectionCombine: (combine) => {
       set({ selectionCombine: combine });
+    },
+
+    setColorColumn: (column) => {
+      set({ colorColumn: column });
     },
 
     setSelectAcrossColumns: (on) => {

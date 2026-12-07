@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { createVisualizationStoreInstance } from "@/lib/stores/createVisualizationStore";
 import { borderColors, selectionMask } from "@/lib/utils/multi-selection";
 import {
+  defaultAdvanced,
+  updateNumericalCelltypeVisualization,
+} from "@/lib/webgl/visualization-utils";
+import {
   decodeCellVizState,
   encodeCellVizState,
 } from "@/lib/utils/url-visualization-state";
@@ -31,10 +35,7 @@ const dataset = {
 } as any;
 
 const microglia: [string, Set<string>] = ["celltype", new Set(["microglia"])];
-const hippocampus: [string, Set<string>] = [
-  "region",
-  new Set(["hippocampus"]),
-];
+const hippocampus: [string, Set<string>] = ["region", new Set(["hippocampus"])];
 
 describe("a selection across columns", () => {
   it("any: cells that match one column or another", () => {
@@ -70,6 +71,68 @@ describe("a selection across columns", () => {
     // Cell 1 is selected (microglia) but in the cortex: no border
     expect(rgba[7]).toBe(0);
     expect(rgba[15]).toBe(0);
+  });
+});
+
+describe("a continuous column colouring the cells, with cell types selected", () => {
+  const scored = {
+    ...dataset,
+    clusters: [
+      ...dataset.clusters,
+      { column: "score", values: [0, 1, 2, 3, 4], type: "numerical" },
+    ],
+  } as any;
+  const draw = (mask: Uint8Array | null) =>
+    updateNumericalCelltypeVisualization(
+      scored,
+      "score",
+      1,
+      1,
+      0,
+      4,
+      undefined,
+      undefined,
+      {
+        ...defaultAdvanced,
+        selectionMask: mask,
+      },
+    )!;
+
+  it("draws the gradient on the selected cells and greys out the rest", () => {
+    const mask = selectionMask(scored, [microglia], "any");
+    const all = draw(null);
+    const some = draw(mask);
+
+    expect([...mask!]).toEqual([1, 1, 0, 0, 0]);
+    // Cells 0 and 1 (microglia) keep the gradient's colour and alpha
+    expect([...some.colors.slice(0, 6)]).toEqual([...all.colors.slice(0, 6)]);
+    expect(some.alphas[1]).toBe(all.alphas[1]);
+    // Cell 4 is grey and marked unselected (its alpha negated)
+    expect(some.colors[12]).toBeCloseTo(128 / 255);
+    expect(some.colors[13]).toBeCloseTo(128 / 255);
+    expect(some.alphas[4]).toBeLessThanOrEqual(0);
+    expect(Object.is(some.alphas[4], all.alphas[4])).toBe(false);
+  });
+
+  it("is drawn on every cell when nothing is kept", () => {
+    expect([...draw(null).alphas].every((a) => a >= 0)).toBe(true);
+  });
+});
+
+describe("the continuous column in the link", () => {
+  it("travels with the column and its cell types, and stays as columns change", () => {
+    const store = createVisualizationStoreInstance();
+
+    store.getState().setSelectedColumn("celltype");
+    store.getState().toggleCelltype("microglia");
+    store.getState().setColorColumn("score");
+    const decoded = decodeCellVizState(encodeCellVizState(store.getState()));
+
+    expect(decoded?.cc).toBe("score");
+    expect(decoded?.ct).toEqual(["microglia"]);
+    store.getState().setSelectedColumn("region");
+    expect(store.getState().colorColumn).toBe("score");
+    expect(decodeCellVizState('{"cc":3}')).toBeNull();
   });
 });
 
@@ -145,9 +208,7 @@ describe("the store, as columns are opened", () => {
     s().setSelectedColumn("region");
     s().setSelectionCombine("all");
 
-    const decoded = decodeCellVizState(
-      encodeCellVizState(s() as any)!,
-    );
+    const decoded = decodeCellVizState(encodeCellVizState(s() as any)!);
 
     expect(decoded?.os).toEqual({ celltype: ["microglia"] });
     expect(decoded?.sc).toBe("all");

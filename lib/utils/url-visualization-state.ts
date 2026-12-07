@@ -15,6 +15,7 @@ export interface CellVizUrlState {
   c?: string; // selectedColumn
   ct?: string[]; // selectedCelltypes
   os?: Record<string, string[]>; // otherSelections: column -> values
+  cc?: string; // colorColumn: the continuous column the cells are coloured by
   sc?: "all"; // selectionCombine, when not "any"
   m?: VisualizationMode[]; // mode array
   gs?: [number, number]; // [geneScaleMin, geneScaleMax]
@@ -145,6 +146,7 @@ export function encodeCellVizState(
     selectedColumn: string | null;
     selectedCelltypes: Set<string>;
     otherSelections: Record<string, string[]>;
+    colorColumn?: string | null;
     selectionCombine: "any" | "all";
     mode: VisualizationMode[];
     geneScaleMin: number;
@@ -188,6 +190,7 @@ export function encodeCellVizState(
   if (state.selectedColumn) obj.c = state.selectedColumn;
   if (state.selectedCelltypes.size > 0)
     obj.ct = Array.from(state.selectedCelltypes);
+  if (state.colorColumn) obj.cc = state.colorColumn;
   const os = Object.fromEntries(
     Object.entries(state.otherSelections).filter(([, v]) => v.length > 0),
   );
@@ -297,6 +300,7 @@ export function decodeCellVizState(encoded: string): CellVizUrlState | null {
   if (obj.g !== undefined && typeof obj.g !== "string") return null;
   if (obj.c !== undefined && typeof obj.c !== "string") return null;
   if (obj.ct !== undefined && !Array.isArray(obj.ct)) return null;
+  if (obj.cc !== undefined && typeof obj.cc !== "string") return null;
   if (
     obj.os !== undefined &&
     (!obj.os ||
