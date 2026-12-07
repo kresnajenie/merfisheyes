@@ -10,7 +10,6 @@ import { createPortal } from "react-dom";
 import { glassButton, glassPanel } from "@/components/primitives";
 import { useClickOutside } from "@/lib/hooks/useClickOutside";
 import { useLayerStatus } from "@/lib/scene/useLayerStatus";
-import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/ShapesLayer";
 
 /**
  * Rail button + panel for cell polygons: show or hide them, outline or
@@ -58,7 +57,7 @@ export function SpatialDataShapesControls({ layer }: { layer: ShapesLayer }) {
       : layer.shapesStatus === "error"
         ? "Couldn't load the cell shapes."
         : !layer.zoomedIn
-          ? `Zoom in to under ${SHAPES_SHOW_WIDTH / 1000} mm across to see them.`
+          ? `Zoom in to under ${layer.showWidth / 1000} mm across to see them.`
           : layer.visible
             ? "Drawn in each cell's colour."
             : "";

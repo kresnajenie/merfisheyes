@@ -262,6 +262,7 @@ export function ThreeScene({
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     otherSelections,
     selectionCombine,
     expressionAlphaMin,
@@ -365,10 +366,13 @@ export function ThreeScene({
   const unselectedShapesAlphaRef = useRef(unselectedShapesAlpha);
 
   unselectedShapesAlphaRef.current = unselectedShapesAlpha;
-  // The slider changes nothing the scene draws by itself: ask for a frame
+  const shapesShowWidthMmRef = useRef(shapesShowWidthMm);
+
+  shapesShowWidthMmRef.current = shapesShowWidthMm;
+  // The sliders change nothing the scene draws by itself: ask for a frame
   useEffect(() => {
     invalidateRef.current();
-  }, [unselectedShapesAlpha]);
+  }, [unselectedShapesAlpha, shapesShowWidthMm]);
 
   savedCameraRef.current = savedCamera;
   const setLinkCameraRef = useRef(setLinkCamera);
@@ -1045,6 +1049,7 @@ export function ThreeScene({
               | THREE.BufferAttribute
               | undefined) ?? null,
           unselectedShapesAlpha: () => unselectedShapesAlphaRef.current,
+          shapesShowWidth: () => shapesShowWidthMmRef.current * 1000,
         },
       );
       const sceneHandle = host.handle;

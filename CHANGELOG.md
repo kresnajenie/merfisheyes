@@ -15,6 +15,18 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   **Copy link to this view** opens on the same spot instead of the default
   framing. A link's camera wins over the owner's saved default view; a link
   made before any move carries none and opens as before.
+- **Colours by hex.** The field under every colour picker (cell types,
+  molecule genes, the labelled-molecule legend, "One colour") now shows the
+  colour as hex and can be typed or pasted into. Image channels have a hex
+  field beside their swatch.
+- **Copy or paste a set of colours.** **Colours { }** in a legend shows its
+  colours as JSON to copy, and takes a pasted mapping of names to hex colours
+  — JSON or a Python dict — to set many at once. Names the legend does not
+  have, and values that are not hex colours, are listed and skipped.
+- **How far out the cells' shapes are drawn is a setting.** "Shapes shown up
+  to (mm across)" in Advanced settings sets the widest view that still draws
+  the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
+  Past about 80,000 shapes in view, only some are drawn.
 
 ## [0.18.1] - 2026-12-05
 
