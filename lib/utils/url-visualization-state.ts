@@ -6,6 +6,7 @@ import type { ViewMode } from "@/lib/stores/createSingleMoleculeVisualizationSto
 import type { TechnologyPreset } from "@/lib/config/technology-presets";
 
 import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 // --- Compact JSON shapes for URL encoding ---
 
@@ -126,6 +127,7 @@ export function encodeCellVizState(
     greyedOutAlpha: number;
     unselectedFadeZoom: number;
     unselectedShapesAlpha: number;
+    shapesShowWidthMm: number;
     expressionAlphaMin: number;
     expressionAlphaMax: number;
     pointSizeMultiplierMin: number;
@@ -194,6 +196,7 @@ export function encodeCellVizState(
     unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE
       .FULL_ZOOM as number,
     unselectedShapesAlpha: 1,
+    shapesShowWidthMm: SHAPES_SHOW_WIDTH / 1000,
     expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
     expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
     pointSizeMultiplierMin:

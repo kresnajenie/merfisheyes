@@ -8,6 +8,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **How far out the cells' shapes are drawn is a setting.** "Shapes shown up
+  to (mm across)" in Advanced settings sets the widest view that still draws
+  the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
+  Past about 80,000 shapes in view, only some are drawn.
+
 ## [0.18.1] - 2026-12-05
 
 ### Fixed

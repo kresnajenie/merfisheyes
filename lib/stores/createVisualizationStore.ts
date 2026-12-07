@@ -17,6 +17,7 @@ import {
   readWhiteBackground,
   writeWhiteBackground,
 } from "@/lib/utils/scene-background";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
@@ -118,6 +119,8 @@ export interface VisualizationState {
   unselectedFadeZoom: number;
   /** Opacity of the shapes of cells outside the selection; 0 hides them. */
   unselectedShapesAlpha: number;
+  /** The widest view (mm across) in which the cells' shapes are drawn. */
+  shapesShowWidthMm: number;
   hideZeroExpression: boolean;
   /** Scene background white instead of black; a per-browser preference. */
   whiteBackground: boolean;
@@ -306,6 +309,7 @@ const initialState = {
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
   unselectedShapesAlpha: 1 as number,
+  shapesShowWidthMm: (SHAPES_SHOW_WIDTH / 1000) as number,
   hideZeroExpression: false,
   whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
