@@ -116,10 +116,29 @@ export function SharePanel({
             onFocus={(e) => e.currentTarget.select()}
           />
           <button
-            className="shrink-0 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ${
+              copied
+                ? "bg-success text-success-foreground"
+                : "bg-primary text-primary-foreground"
+            }`}
+            data-copied={copied}
             type="button"
             onClick={copy}
           >
+            {copied && (
+              <svg
+                aria-hidden
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2.5}
+                viewBox="0 0 24 24"
+              >
+                <path d="M4.5 12.75l6 6 9-13.5" />
+              </svg>
+            )}
             {copied ? "Copied" : "Copy"}
           </button>
         </div>

@@ -22,6 +22,14 @@ export interface GeneVisualization {
 
 export type ViewMode = "2D" | "3D";
 
+/** A camera pose in the scene's coordinates and the view mode it belongs to. */
+export interface SMCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up?: [number, number, number];
+  viewMode: ViewMode;
+}
+
 interface SingleMoleculeVisualizationState {
   // Selected genes with their visualization properties (visible in scene)
   selectedGenes: Map<string, GeneVisualization>;
@@ -43,6 +51,13 @@ interface SingleMoleculeVisualizationState {
 
   // Camera view mode
   viewMode: ViewMode;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: SMCameraPose | null;
+  setLinkCamera: (camera: SMCameraPose | null) => void;
+  /** A pose from a shared link, for the scene to take once it is framed. */
+  pendingCamera: SMCameraPose | null;
+  setPendingCamera: (camera: SMCameraPose | null) => void;
 
   // Assigned/unassigned molecule visibility
   showAssigned: boolean;
@@ -100,6 +115,8 @@ export const useSingleMoleculeVisualizationStore =
     globalScale: 1.0,
     moleculeOpacity: 1,
     viewMode: "2D",
+    linkCamera: null as SMCameraPose | null,
+    pendingCamera: null as SMCameraPose | null,
     showAssigned: true,
     showUnassigned: true,
     smLayerVisible: true,
@@ -296,6 +313,8 @@ export const useSingleMoleculeVisualizationStore =
     setSmLayerVisible: (visible: boolean) => set({ smLayerVisible: visible }),
 
     setViewMode: (mode: ViewMode) => set({ viewMode: mode }),
+    setLinkCamera: (camera) => set({ linkCamera: camera }),
+    setPendingCamera: (camera) => set({ pendingCamera: camera }),
 
     setShowAssigned: (show: boolean) =>
       set((state) => {
@@ -504,6 +523,8 @@ export const useSingleMoleculeVisualizationStore =
         globalScale: 1.0,
         moleculeOpacity: 1,
         viewMode: "2D",
+        linkCamera: null,
+        pendingCamera: null,
         showAssigned: true,
         showUnassigned: true,
         smLayerVisible: true,
