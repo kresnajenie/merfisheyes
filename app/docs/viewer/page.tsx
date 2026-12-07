@@ -241,7 +241,8 @@ export default function ViewerPage() {
               can select microglia and a region together. <b>Any</b> shows the
               cells in either, <b>All</b> only the cells in both. The cells are
               filled in the open column&apos;s colours with a border in the
-              other&apos;s.
+              other&apos;s. Open a numeric column and its gradient is drawn
+              on the selected cells only, the rest greyed out.
             </li>
             <li>
               <b>Both at once</b> — select a gene and some cell types to see the

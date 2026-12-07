@@ -1465,19 +1465,22 @@ export function ThreeScene({
       // A selection across columns: what is picked in the open column with
       // what is kept in others, as one mask over the cells. The first of the
       // others gives the cells their border colour
-      const others = isNumerical
-        ? []
-        : Object.entries(otherSelections).filter(
-            ([column, values]) =>
-              values.length > 0 &&
-              dataset.clusters?.some((c) => c.column === column),
-          );
+      const others = Object.entries(otherSelections).filter(
+        ([column, values]) =>
+          values.length > 0 &&
+          dataset.clusters?.some((c) => c.column === column),
+      );
       const crossMask =
         others.length > 0
           ? selectionMask(
               dataset,
               [
-                [selectedColumn ?? "", effectiveCelltypes],
+                // A numerical column has no values to pick: it is drawn on
+                // the cells the other columns select
+                [
+                  selectedColumn ?? "",
+                  isNumerical ? new Set<string>() : effectiveCelltypes,
+                ],
                 ...others.map(
                   ([column, values]): ColumnSelection => [
                     column,

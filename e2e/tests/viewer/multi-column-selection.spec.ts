@@ -86,3 +86,50 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
   await expect(kept).toHaveCount(1);
   await expect(kept).not.toHaveText("microglia");
 });
+
+test("@quick A numerical column is drawn on the cells kept in another", async ({
+  page,
+}, testInfo) => {
+  const state = () => {
+    const v = new URL(page.url()).searchParams.get("v");
+
+    return v ? Buffer.from(v, "base64url").toString() : "";
+  };
+  const kept = page.getByTestId("other-selection-chip");
+
+  await page.goto(
+    `/spatialdata-viewer/from-s3?url=${encodeURIComponent(
+      storeUrl(server, { cells: true }),
+    )}`,
+  );
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+  await page.getByRole("button", { name: "Advanced settings" }).click();
+  await page.getByTestId("select-across-columns").click();
+  await page.keyboard.press("Escape");
+
+  await page.locator('button:text-is("Celltype")').click();
+  await page.getByRole("checkbox", { name: "microglia" }).check();
+
+  // "area" is a number per cell: its gradient, with the cell type kept
+  const column = page.getByRole("combobox", { name: "Cluster Column" });
+
+  await column.fill("area");
+  await page.getByRole("option", { name: "area", exact: true }).click();
+  await expect(kept).toHaveText("microglia");
+  await expect(page.getByTestId("gene-scalebar")).toBeVisible();
+  await expect.poll(state).toContain('"os":{"celltype":["microglia"]}');
+  await testInfo.attach("numerical-with-kept", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  // The link opens with both
+  await page.reload();
+  await expect(page.locator(SELECTORS.scCanvas).first()).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(kept).toHaveText("microglia");
+  await expect(page.getByTestId("gene-scalebar")).toBeVisible();
+});

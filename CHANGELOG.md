@@ -27,6 +27,12 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   to (mm across)" in Advanced settings sets the widest view that still draws
   the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
   Past about 80,000 shapes in view, only some are drawn.
+- **A numeric column on a selection kept from another column.** With
+  **Keep selection across columns** on, opening a numeric column (an area, a
+  score) used to drop what was selected elsewhere. Its gradient is now drawn
+  on the selected cells only and the rest are greyed out, as a gene is; the
+  legend keeps the selection, with **Any** / **All** when several columns
+  are kept, and the link carries it.
 
 ### Changed
 
