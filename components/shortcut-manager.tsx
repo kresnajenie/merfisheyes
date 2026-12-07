@@ -21,8 +21,9 @@ import {
  * its own stores (PanelProvider) and keeps its own buttons; keys do not
  * reach it.
  *
- * `H` (hide every overlay) lives in HideUiManager, which owns that state.
- * It is listed here so one place answers "what can I press".
+ * `H` (hide every overlay) lives in HideUiManager, which owns that state,
+ * and the export box's keys in ExportBoxOverlay, which owns the image. They
+ * are listed here so one place answers "what can I press".
  */
 
 /** A key, what it toggles, and whether this dataset has that to toggle. */
@@ -37,6 +38,10 @@ const SHORTCUTS: Shortcut[] = [
   { key: "I", label: "Image" },
   { key: "P", label: "Cell polygons" },
   { key: "H", label: "Hide the whole interface" },
+  { key: "B", label: "Export box (2D): a region to copy or save" },
+  { key: "F", label: "Export box: fit it to the view" },
+  { key: "⌘/Ctrl C", label: "Export box: copy it" },
+  { key: "⌘/Ctrl S", label: "Export box: save it as a PNG" },
   { key: "?", label: "This list" },
 ];
 
@@ -81,6 +86,10 @@ export function ShortcutManager() {
     I: !!image,
     P: !!shapes,
     H: true,
+    B: true,
+    F: true,
+    "⌘/Ctrl C": true,
+    "⌘/Ctrl S": true,
     "?": true,
   };
 

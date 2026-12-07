@@ -8,6 +8,18 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **The export box is its own button, and stays on the tissue.** It moved
+  out of the Camera panel to an **Export box** button at the top right of the
+  cell and molecule viewers (2D view; `B` toggles it). The box is now anchored
+  to the region it frames, so it follows pans and zooms instead of staying
+  fixed on the screen. Drag an edge or corner to resize it (Shift keeps its
+  proportions), type its size in mm, or press `F` to fit it to the view; the
+  wheel zooms through it. `⌘/Ctrl C` copies the picture and `⌘/Ctrl S` saves
+  it, as the Copy and Save buttons do. It opens at half the view instead of a
+  fixed 1 × 1 mm.
+
 ## [0.18.1] - 2026-12-05
 
 ### Fixed

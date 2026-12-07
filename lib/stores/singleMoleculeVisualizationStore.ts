@@ -57,11 +57,11 @@ interface SingleMoleculeVisualizationState {
   exportBoxEnabled: boolean;
   exportBoxWidthMm: number;
   exportBoxHeightMm: number;
-  exportBoxCenterPx: { x: number; y: number } | null;
+  exportBoxCenter: { x: number; y: number } | null;
   setExportBoxEnabled: (enabled: boolean) => void;
   setExportBoxWidthMm: (mm: number) => void;
   setExportBoxHeightMm: (mm: number) => void;
-  setExportBoxCenterPx: (pos: { x: number; y: number } | null) => void;
+  setExportBoxCenter: (pos: { x: number; y: number } | null) => void;
 
   // Actions
   addGene: (gene: string, color?: string, localScale?: number) => void;
@@ -109,7 +109,7 @@ export const useSingleMoleculeVisualizationStore =
     exportBoxEnabled: false,
     exportBoxWidthMm: 1,
     exportBoxHeightMm: 1,
-    exportBoxCenterPx: null as { x: number; y: number } | null,
+    exportBoxCenter: null as { x: number; y: number } | null,
 
     setExportBoxEnabled: (enabled: boolean) =>
       set({ exportBoxEnabled: enabled }),
@@ -117,8 +117,8 @@ export const useSingleMoleculeVisualizationStore =
       set({ exportBoxWidthMm: Math.max(0.01, mm) }),
     setExportBoxHeightMm: (mm: number) =>
       set({ exportBoxHeightMm: Math.max(0.01, mm) }),
-    setExportBoxCenterPx: (pos: { x: number; y: number } | null) =>
-      set({ exportBoxCenterPx: pos }),
+    setExportBoxCenter: (pos: { x: number; y: number } | null) =>
+      set({ exportBoxCenter: pos }),
 
     addGene: (gene: string, color?: string, localScale?: number) =>
       set((state) => {
@@ -513,6 +513,6 @@ export const useSingleMoleculeVisualizationStore =
         exportBoxEnabled: false,
         exportBoxWidthMm: 1,
         exportBoxHeightMm: 1,
-        exportBoxCenterPx: null,
+        exportBoxCenter: null,
       }),
   }));

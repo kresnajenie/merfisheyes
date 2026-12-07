@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
+
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { micronsPerPixel } from "@/lib/utils/world-units";
 
@@ -9,7 +10,9 @@ interface ExportBoxState {
   enabled: boolean;
   widthMm: number;
   heightMm: number;
-  centerPx: { x: number; y: number } | null;
+  /** The box's centre in the scene's coordinates (microns); null until it
+   * is first shown, when it is put in the middle of the view. */
+  center: { x: number; y: number } | null;
 }
 
 interface ExportBoxOverlayProps {
@@ -19,143 +22,237 @@ interface ExportBoxOverlayProps {
   // We only read `.target` off it.
   controlsRef: React.RefObject<any | null>;
   state: ExportBoxState;
-  setCenterPx: (pos: { x: number; y: number } | null) => void;
+  setEnabled: (enabled: boolean) => void;
+  setCenter: (center: { x: number; y: number } | null) => void;
+  setWidthMm: (mm: number) => void;
+  setHeightMm: (mm: number) => void;
   // When false (e.g. 3D view, or coords not in micron-space), nothing renders.
   canShow: boolean;
+  /** Whether this panel answers the keys (the main viewer does; a split's
+   * right panel keeps to its buttons). */
+  shortcuts?: boolean;
 }
 
-// Drives a draggable rectangle that represents an exact spatial area in mm,
-// and exports the cropped canvas region as a PNG (download or clipboard).
+/** Which edges a handle moves: -1 the left/top one, 1 the right/bottom one. */
+const HANDLES: Array<{ dx: -1 | 0 | 1; dy: -1 | 0 | 1; cursor: string }> = [
+  { dx: -1, dy: -1, cursor: "nwse-resize" },
+  { dx: 0, dy: -1, cursor: "ns-resize" },
+  { dx: 1, dy: -1, cursor: "nesw-resize" },
+  { dx: 1, dy: 0, cursor: "ew-resize" },
+  { dx: 1, dy: 1, cursor: "nwse-resize" },
+  { dx: 0, dy: 1, cursor: "ns-resize" },
+  { dx: -1, dy: 1, cursor: "nesw-resize" },
+  { dx: -1, dy: 0, cursor: "ew-resize" },
+];
+
+/** The smallest box a drag can leave, in screen pixels. */
+const MIN_PX = 12;
+
+/** Microns to mm, to the micron. */
+const toMm = (um: number) => Math.round(um) / 1000;
+
+/** A size that reads well: two significant digits. */
+const tidy = (um: number) => Number(um.toPrecision(2));
+
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+
+  if (!el) return false;
+
+  return (
+    el.tagName === "INPUT" ||
+    el.tagName === "TEXTAREA" ||
+    el.tagName === "SELECT" ||
+    el.isContentEditable
+  );
+}
+
+/**
+ * A rectangle of an exact size in mm, laid on the tissue: it stays on the
+ * region it frames while the view pans and zooms. Drag it to move it, drag
+ * an edge or a corner to resize it (Shift keeps its proportions), or type
+ * its size. Save or Copy gives what is drawn inside it as a PNG with a scale
+ * bar, at the resolution of the screen.
+ *
+ * Keys, on the main viewer: B shows or hides it; with it shown, ⌘/Ctrl+C
+ * copies the image, ⌘/Ctrl+S saves it and F fits it to the view.
+ */
 export function ExportBoxOverlay({
   cameraRef,
   rendererRef,
   controlsRef,
   state,
-  setCenterPx,
+  setEnabled,
+  setCenter,
+  setWidthMm,
+  setHeightMm,
   canShow,
+  shortcuts = true,
 }: ExportBoxOverlayProps) {
-  // Pixel size of the box (driven by mm × current pixels-per-micron).
-  const [pxSize, setPxSize] = useState<{ w: number; h: number } | null>(null);
-  // Pixel position of the box's top-left, relative to the renderer's container.
-  // Falls back to viewport center when no centerPx is set.
-  const [pxPos, setPxPos] = useState<{ left: number; top: number } | null>(
-    null,
-  );
   const [status, setStatus] = useState<string | null>(null);
-
-  const rafRef = useRef<number>(0);
-  const dragRef = useRef<{
-    offsetX: number;
-    offsetY: number;
-  } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef(state);
 
-  // RAF loop: recompute pixel size + position from current camera + state.
+  stateRef.current = state;
+  const shown = canShow && state.enabled;
+
+  /** Microns per CSS pixel, the canvas, and the view's centre in microns. */
+  const view = useCallback(() => {
+    const camera = cameraRef.current;
+    const renderer = rendererRef.current;
+
+    if (!camera || !renderer) return null;
+    const canvas = renderer.domElement;
+    const umPerPx = micronsPerPixel(
+      camera,
+      controlsRef.current,
+      canvas.clientHeight,
+    );
+
+    if (!(umPerPx > 0)) return null;
+    const target = controlsRef.current?.target as THREE.Vector3 | undefined;
+
+    return {
+      canvas,
+      umPerPx,
+      // 2D: the camera looks straight down at its target
+      cx: target?.x ?? camera.position.x,
+      cy: target?.y ?? camera.position.y,
+    };
+  }, [cameraRef, rendererRef, controlsRef]);
+
+  /** Put the box in the middle of the view, at half its smaller side. */
+  const fitToView = useCallback(() => {
+    const v = view();
+
+    if (!v) return;
+    const side = tidy(
+      (Math.min(v.canvas.clientWidth, v.canvas.clientHeight) / 2) * v.umPerPx,
+    );
+
+    setWidthMm(toMm(side));
+    setHeightMm(toMm(side));
+    setCenter({ x: v.cx, y: v.cy });
+  }, [view, setWidthMm, setHeightMm, setCenter]);
+
+  // First shown: there is no region yet, so frame the middle of the view
   useEffect(() => {
-    if (!canShow || !state.enabled) {
-      setPxSize(null);
-      setPxPos(null);
-      return;
-    }
-    let running = true;
+    if (!shown || state.center) return;
+    let frame = 0;
+    const place = () => {
+      if (view()) fitToView();
+      else frame = requestAnimationFrame(place);
+    };
+
+    place();
+
+    return () => cancelAnimationFrame(frame);
+  }, [shown, state.center, view, fitToView]);
+
+  // Follow the camera: the box is laid out straight on the element each
+  // frame, so panning and zooming re-render nothing
+  useEffect(() => {
+    if (!shown) return;
+    let frame = 0;
     const tick = () => {
-      if (!running) return;
-      const camera = cameraRef.current;
-      const renderer = rendererRef.current;
       const el = boxRef.current;
-      if (camera && renderer) {
-        const canvas = renderer.domElement;
-        const ch = canvas.clientHeight;
-        const cw = canvas.clientWidth;
-        const umPerPx = micronsPerPixel(camera, controlsRef.current, ch);
-        if (umPerPx > 0) {
-          const wPx = (state.widthMm * 1000) / umPerPx;
-          const hPx = (state.heightMm * 1000) / umPerPx;
-          setPxSize({ w: wPx, h: hPx });
-          // centerPx is canvas-relative. Translate to offsetParent coords so
-          // the rendered absolute-positioned div lands in the right place
-          // regardless of where the canvas sits inside the page layout.
-          const center = state.centerPx ?? { x: cw / 2, y: ch / 2 };
-          const canvasRect = canvas.getBoundingClientRect();
-          const parent = (el?.offsetParent ?? canvas.offsetParent) as
-            | HTMLElement
-            | null;
-          const parentRect = parent
-            ? parent.getBoundingClientRect()
-            : { left: 0, top: 0 };
-          const offsetX = canvasRect.left - parentRect.left;
-          const offsetY = canvasRect.top - parentRect.top;
-          setPxPos({
-            left: offsetX + center.x - wPx / 2,
-            top: offsetY + center.y - hPx / 2,
-          });
-        }
-      }
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      running = false;
-      cancelAnimationFrame(rafRef.current);
-    };
-  }, [
-    canShow,
-    state.enabled,
-    state.widthMm,
-    state.heightMm,
-    state.centerPx,
-    cameraRef,
-    rendererRef,
-    controlsRef,
-  ]);
+      const v = view();
+      const s = stateRef.current;
 
-  // Drag the box around. centerPx is canvas-relative so the box keeps its
-  // intended on-screen position regardless of where the canvas sits in the
-  // page layout.
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      const d = dragRef.current;
-      const renderer = rendererRef.current;
-      if (!d || !renderer || !pxSize) return;
-      const canvasRect = renderer.domElement.getBoundingClientRect();
-      // Mouse position translated into canvas-relative coords, anchored at
-      // the drag-grab point. Then add half the box dimensions to get the
-      // center.
-      const canvasX = e.clientX - canvasRect.left - d.offsetX;
-      const canvasY = e.clientY - canvasRect.top - d.offsetY;
-      setCenterPx({
-        x: canvasX + pxSize.w / 2,
-        y: canvasY + pxSize.h / 2,
+      if (el && v && s.center) {
+        const w = (s.widthMm * 1000) / v.umPerPx;
+        const h = (s.heightMm * 1000) / v.umPerPx;
+        const canvasRect = v.canvas.getBoundingClientRect();
+        const parentRect = (
+          el.offsetParent as HTMLElement | null
+        )?.getBoundingClientRect() ?? { left: 0, top: 0 };
+        const top =
+          v.canvas.clientHeight / 2 - (s.center.y - v.cy) / v.umPerPx - h / 2;
+
+        el.style.left = `${canvasRect.left - parentRect.left + v.canvas.clientWidth / 2 + (s.center.x - v.cx) / v.umPerPx - w / 2}px`;
+        el.style.top = `${canvasRect.top - parentRect.top + top}px`;
+        el.style.width = `${w}px`;
+        el.style.height = `${h}px`;
+        el.style.visibility = "visible";
+        // The toolbar sits above the box, or inside it near the top edge
+        if (toolbarRef.current)
+          toolbarRef.current.style.top = top < 44 ? "6px" : "-38px";
+      }
+      frame = requestAnimationFrame(tick);
+    };
+
+    frame = requestAnimationFrame(tick);
+
+    return () => cancelAnimationFrame(frame);
+  }, [shown, view]);
+
+  /** Drag the box (no handle) or one of its edges and corners. */
+  const startDrag = (
+    e: React.PointerEvent,
+    handle: { dx: number; dy: number } | null,
+  ) => {
+    const v = view();
+    const s = stateRef.current;
+
+    if (!v || !s.center || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+
+    el.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY };
+    const w0 = s.widthMm * 1000;
+    const h0 = s.heightMm * 1000;
+    const c0 = s.center;
+    const min = MIN_PX * v.umPerPx;
+
+    const onMove = (ev: PointerEvent) => {
+      // Screen y runs down, the scene's y up
+      const mx = (ev.clientX - start.x) * v.umPerPx;
+      const my = -(ev.clientY - start.y) * v.umPerPx;
+
+      if (!handle) {
+        setCenter({ x: c0.x + mx, y: c0.y + my });
+
+        return;
+      }
+      // The edge opposite the handle stays where it is
+      let w = handle.dx ? Math.max(min, w0 + handle.dx * mx) : w0;
+      let h = handle.dy ? Math.max(min, h0 - handle.dy * my) : h0;
+
+      if (ev.shiftKey && handle.dx && handle.dy) {
+        const scale = Math.max(w / w0, h / h0);
+
+        w = w0 * scale;
+        h = h0 * scale;
+      }
+      w = Math.round(w);
+      h = Math.round(h);
+      setWidthMm(w / 1000);
+      setHeightMm(h / 1000);
+      setCenter({
+        x: c0.x + (handle.dx * (w - w0)) / 2,
+        y: c0.y - (handle.dy * (h - h0)) / 2,
       });
     };
     const onUp = () => {
-      dragRef.current = null;
-      document.body.style.userSelect = "";
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [pxSize, setCenterPx, rendererRef]);
 
-  const onBoxMouseDown = (e: React.MouseEvent) => {
-    const el = boxRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    dragRef.current = {
-      offsetX: e.clientX - rect.left,
-      offsetY: e.clientY - rect.top,
-    };
-    document.body.style.userSelect = "none";
-    e.preventDefault();
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
   };
 
   const exportCroppedBlob = async (): Promise<Blob | null> => {
     const renderer = rendererRef.current;
     const el = boxRef.current;
-    if (!renderer || !pxSize || !el) return null;
+    const v = view();
+
+    if (!renderer || !el || !v) return null;
     const canvas = renderer.domElement;
     // Compute the box's bounding rect relative to the canvas (CSS px).
     const canvasRect = canvas.getBoundingClientRect();
@@ -167,6 +264,7 @@ export function ExportBoxOverlay({
     const fullBlob: Blob | null = await new Promise((resolve) =>
       canvas.toBlob((b) => resolve(b), "image/png"),
     );
+
     if (!fullBlob) return null;
     const bitmap = await createImageBitmap(fullBlob);
     // Canvas is rendered at devicePixelRatio × CSS pixels; clamp source rect
@@ -176,29 +274,27 @@ export function ExportBoxOverlay({
     const sy = Math.max(0, Math.round(cssTop * dpr));
     const sw = Math.min(
       bitmap.width - sx,
-      Math.max(1, Math.round(pxSize.w * dpr)),
+      Math.max(1, Math.round((cssLeft + boxRect.width) * dpr) - sx),
     );
     const sh = Math.min(
       bitmap.height - sy,
-      Math.max(1, Math.round(pxSize.h * dpr)),
+      Math.max(1, Math.round((cssTop + boxRect.height) * dpr) - sy),
     );
+
+    if (sw < 1 || sh < 1) return null;
     const out = document.createElement("canvas");
+
     out.width = sw;
     out.height = sh;
     const ctx = out.getContext("2d");
+
     if (!ctx) return null;
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
 
-    // Overlay the spatial scale bar onto the cropped image. We read the live
-    // bar's DOM rect relative to the renderer's container; if the bar is
-    // outside the box crop, draw it as a small overlay in the bottom-left
-    // corner of the export so the figure always carries a scale reference.
+    // A scale bar in the bottom-left corner, so the figure always carries a
+    // scale reference.
     drawScaleBarOnCrop(ctx, out.width, out.height, sw, dpr, {
-      umPerPx: micronsPerPixel(
-        cameraRef.current!,
-        controlsRef.current,
-        canvas.clientHeight,
-      ),
+      umPerPx: v.umPerPx,
     });
 
     return await new Promise<Blob | null>((resolve) =>
@@ -214,13 +310,16 @@ export function ExportBoxOverlay({
   const onSavePng = async () => {
     try {
       const blob = await exportCroppedBlob();
-      if (!blob) return;
+
+      if (!blob) {
+        flashStatus("Nothing in view");
+
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const stamp = new Date()
-        .toISOString()
-        .slice(0, 19)
-        .replace(/[:T]/g, "-");
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+
       a.href = url;
       a.download = `box-${state.widthMm}x${state.heightMm}mm-${stamp}.png`;
       document.body.appendChild(a);
@@ -237,10 +336,16 @@ export function ExportBoxOverlay({
 
   const onCopy = async () => {
     try {
-      const blob = await exportCroppedBlob();
-      if (!blob) return;
       if (!navigator.clipboard || !window.ClipboardItem) {
         flashStatus("Clipboard unsupported");
+
+        return;
+      }
+      const blob = await exportCroppedBlob();
+
+      if (!blob) {
+        flashStatus("Nothing in view");
+
         return;
       }
       await navigator.clipboard.write([
@@ -254,57 +359,181 @@ export function ExportBoxOverlay({
     }
   };
 
-  if (!canShow || !state.enabled || !pxSize || !pxPos) return null;
+  // The keys. Kept in a ref so the listener is bound once.
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
+
+  keysRef.current = (e) => {
+    if (!shortcuts || !canShow || isTyping(e.target)) return;
+    const key = e.key.toLowerCase();
+    const mod = e.metaKey || e.ctrlKey;
+
+    if (!mod && !e.altKey && key === "b") {
+      e.preventDefault();
+      setEnabled(!state.enabled);
+
+      return;
+    }
+    if (!state.enabled) return;
+    if (!mod && !e.altKey && key === "f") {
+      e.preventDefault();
+      fitToView();
+    } else if (mod && !e.shiftKey && !e.altKey && key === "c") {
+      // Selected text is still copied as text
+      if (window.getSelection()?.toString()) return;
+      e.preventDefault();
+      void onCopy();
+    } else if (mod && !e.shiftKey && !e.altKey && key === "s") {
+      e.preventDefault();
+      void onSavePng();
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keysRef.current(e);
+
+    window.addEventListener("keydown", onKey);
+
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!shown || !state.center) return null;
 
   return (
     <div
       ref={boxRef}
-      className="absolute z-40 border-2 border-yellow-300 cursor-move"
+      data-export-box
+      className="absolute z-40 cursor-move touch-none border-2 border-yellow-300"
+      data-testid="export-box"
       style={{
-        left: `${pxPos.left}px`,
-        top: `${pxPos.top}px`,
-        width: `${pxSize.w}px`,
-        height: `${pxSize.h}px`,
+        // Laid out by the frame loop; hidden until its first pass
+        visibility: "hidden",
         boxShadow: "0 0 0 1px rgba(0,0,0,0.4)",
         // No background so the live scene shows through.
       }}
-      onMouseDown={onBoxMouseDown}
+      onPointerDown={(e) => startDrag(e, null)}
+      // The wheel still zooms the scene with the pointer over the box
+      onWheel={(e) =>
+        rendererRef.current?.domElement.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+            deltaMode: e.deltaMode,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            ctrlKey: e.ctrlKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      }
     >
-      {/* Floating toolbar — buttons stop propagation so they don't drag. */}
+      {HANDLES.map(({ dx, dy, cursor }) => (
+        <div
+          key={`${dx},${dy}`}
+          className="absolute h-3 w-3 rounded-sm border border-black/60 bg-yellow-300"
+          data-testid={`export-box-handle-${dx},${dy}`}
+          style={{
+            left: `calc(${((dx + 1) / 2) * 100}% - 6px)`,
+            top: `calc(${((dy + 1) / 2) * 100}% - 6px)`,
+            cursor,
+          }}
+          onPointerDown={(e) => startDrag(e, { dx, dy })}
+        />
+      ))}
+
+      {/* Floating toolbar — stops pointer events so it doesn't drag. */}
       <div
-        className="absolute -top-9 right-0 flex items-center gap-1 px-1.5 py-1 rounded-md bg-black/70 backdrop-blur-sm border border-white/15"
-        onMouseDown={(e) => e.stopPropagation()}
+        ref={toolbarRef}
+        className="absolute right-0 flex cursor-default items-center gap-1 whitespace-nowrap rounded-md border border-white/15 bg-black/70 px-1.5 py-1 text-[11px] text-white backdrop-blur-sm"
+        style={{ top: "-38px" }}
+        onPointerDown={(e) => e.stopPropagation()}
       >
-        <button
-          aria-label="Save PNG"
-          className="text-[11px] text-white px-2 py-0.5 rounded hover:bg-white/15"
-          title="Save PNG"
-          type="button"
-          onClick={onSavePng}
-        >
-          Save
-        </button>
-        <button
-          aria-label="Copy to clipboard"
-          className="text-[11px] text-white px-2 py-0.5 rounded hover:bg-white/15"
-          title="Copy to clipboard"
-          type="button"
-          onClick={onCopy}
-        >
+        <SizeField label="Width (mm)" value={state.widthMm} onCommit={setWidthMm} />
+        <span className="text-white/50">×</span>
+        <SizeField
+          label="Height (mm)"
+          value={state.heightMm}
+          onCommit={setHeightMm}
+        />
+        <span className="pr-1 text-white/50">mm</span>
+        <ToolbarButton label="Fit to view (F)" onClick={fitToView}>
+          Fit
+        </ToolbarButton>
+        <ToolbarButton label="Copy to clipboard (⌘/Ctrl+C)" onClick={onCopy}>
           Copy
-        </button>
+        </ToolbarButton>
+        <ToolbarButton label="Save PNG (⌘/Ctrl+S)" onClick={onSavePng}>
+          Save
+        </ToolbarButton>
+        <ToolbarButton
+          label="Close the export box (B)"
+          onClick={() => setEnabled(false)}
+        >
+          ✕
+        </ToolbarButton>
         {status && (
-          <span className="text-[10px] text-white/80 pl-1">{status}</span>
+          <span className="pl-1 text-[10px] text-white/80" role="status">
+            {status}
+          </span>
         )}
       </div>
-      {/* Dimensions label */}
-      <div
-        className="absolute -bottom-5 left-0 text-[10px] text-yellow-200 bg-black/60 px-1.5 py-0.5 rounded pointer-events-none"
-        style={{ whiteSpace: "nowrap" }}
-      >
-        {state.widthMm} × {state.heightMm} mm
-      </div>
     </div>
+  );
+}
+
+function ToolbarButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      className="rounded px-2 py-0.5 hover:bg-white/15"
+      title={label}
+      type="button"
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** One side of the box in mm: typed freely, taken on Enter or on leaving. */
+function SizeField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  onCommit: (mm: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const n = parseFloat(draft ?? "");
+
+    if (Number.isFinite(n) && n > 0) onCommit(n);
+    setDraft(null);
+  };
+
+  return (
+    <input
+      aria-label={label}
+      className="w-14 rounded bg-white/10 px-1 py-0.5 text-right font-mono outline-none focus:bg-white/20"
+      inputMode="decimal"
+      type="text"
+      value={draft ?? String(value)}
+      onBlur={commit}
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+    />
   );
 }
 

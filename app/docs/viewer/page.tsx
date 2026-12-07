@@ -194,6 +194,10 @@ export default function ViewerPage() {
             ],
             ["See every shortcut", "Press ?"],
             [
+              "Copy or save a region of an exact size",
+              "Export box at the top right (or B), in the 2D view: drag it to move it, drag an edge or corner to resize it (Shift keeps its proportions) or type its size in mm. It stays on the tissue as you pan and zoom. Copy (⌘/Ctrl C) or Save (⌘/Ctrl S) gives a PNG with a scale bar; F fits the box to the view",
+            ],
+            [
               "Recolour several cell types or genes at once",
               "Shift- or ⌘-click their chips in the legend, then pick one colour, Spread or Shuffle",
             ],

@@ -13,6 +13,7 @@ import { pointsElementOf } from "@/lib/spatialdata/pointsMolecules";
 import { useLayers } from "@/lib/scene/useLayers";
 import { LayerBindings, LayerControls } from "@/components/layer-controls";
 import {
+  usePanelId,
   usePanelSingleMoleculeStore,
   usePanelSingleMoleculeVisualizationStore,
 } from "@/lib/hooks/usePanelStores";
@@ -38,6 +39,7 @@ export function SingleMoleculeThreeScene({
   elements?: OpenedElements;
 } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelId = usePanelId();
   const [webglFailed, setWebglFailed] = useState(false);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -68,8 +70,11 @@ export function SingleMoleculeThreeScene({
     exportBoxEnabled,
     exportBoxWidthMm,
     exportBoxHeightMm,
-    exportBoxCenterPx,
-    setExportBoxCenterPx,
+    exportBoxCenter,
+    setExportBoxCenter,
+    setExportBoxEnabled,
+    setExportBoxWidthMm,
+    setExportBoxHeightMm,
     removeGene,
   } = usePanelSingleMoleculeVisualizationStore();
 
@@ -352,12 +357,16 @@ export function SingleMoleculeThreeScene({
         canShow={viewMode === "2D"}
         controlsRef={controlsRef}
         rendererRef={rendererRef}
-        setCenterPx={setExportBoxCenterPx}
+        setCenter={setExportBoxCenter}
+        setEnabled={setExportBoxEnabled}
+        setHeightMm={setExportBoxHeightMm}
+        setWidthMm={setExportBoxWidthMm}
+        shortcuts={panelId !== "right"}
         state={{
           enabled: exportBoxEnabled,
           widthMm: exportBoxWidthMm,
           heightMm: exportBoxHeightMm,
-          centerPx: exportBoxCenterPx,
+          center: exportBoxCenter,
         }}
       />
     </>
