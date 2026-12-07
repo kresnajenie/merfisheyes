@@ -8,6 +8,8 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-07
+
 ### Added
 
 - **The camera is part of the link.** Once you pan, zoom or rotate the cell
@@ -1282,7 +1284,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
