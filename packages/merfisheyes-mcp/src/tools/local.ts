@@ -425,6 +425,7 @@ function openedText(
     leftOut?: Record<string, string>;
     fieldsSkipped?: Record<string, string[]>;
     flagged?: Record<string, string>;
+    notDone?: Record<string, string>;
   } | null,
   open: boolean,
 ): string {
@@ -446,6 +447,11 @@ function openedText(
                 `Converted with a caveat (tell the person; show them in the view): ${Object.entries(converted.flagged)
                   .map(([k, why]) => `set ${k} — ${why}`)
                   .join("; ")}.`,
+              ]
+            : []),
+          ...(converted.notDone?.mapmycells
+            ? [
+                `Cell types were not mapped (the store was written without them; tell the person why): ${converted.notDone.mapmycells}. meyes_mapmycells runs MapMyCells on this store once that is fixed.`,
               ]
             : []),
           ...(converted.fieldsSkipped

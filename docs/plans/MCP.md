@@ -9,7 +9,7 @@ anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
 decisions taken, the steps with their gates. **Status (2026-12-07):
-- The package is at 0.5.2 (npm 0.5.0 published; 0.5.1 and 0.5.2 wait for
+- The package is at 0.5.3 (npm 0.5.0 published; 0.5.1–0.5.3 wait for
   the user).
 - `/mcp` (pillar E1–E3) has been live on www since 11-16. It serves the
   package's tools and requires sign-in.

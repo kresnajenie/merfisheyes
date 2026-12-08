@@ -179,26 +179,36 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     return adata
 
 
-def map_my_cells(store: Path, reference: Path, folder: Path, workers: int, log, species: str = "mouse") -> Path:
+def map_my_cells(store: Path, reference: Path, scratch: Path, workers: int, log, species: str = "mouse") -> Path:
     """MapMyCells on the store's table, against the reference the person points to (a folder
-    of the Allen taxonomy's precomputed stats and markers, as scripts/map_my_cell.py reads):
-    returns the labels CSV, joined like any other. Nothing is downloaded."""
+    of the Allen taxonomy's precomputed stats and markers, laid out as map_my_cell.reference_layout
+    reads it): returns the labels CSV (in `scratch`), joined like any other. Nothing is downloaded,
+    and nothing is written beside the store."""
     import subprocess
 
     import anndata as ad
 
-    work = folder / ".mapmycells"
-    work.mkdir(exist_ok=True)
+    import map_my_cell
+
+    work = Path(scratch) / "mapmycells"
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        ref = map_my_cell.reference_layout(reference, species, work)
+    except FileNotFoundError as e:
+        raise SystemExit(str(e))
     query = work / "cells.h5ad"
     table = ad.read_zarr(store / "tables" / "table")
     ad.AnnData(X=table.X, obs=table.obs[[]], var=table.var[[]]).write_h5ad(query)
     log(f"cell types: MapMyCells on {table.n_obs:,} cells against {reference} …")
     # MapMyCells' own Python when it has one (its packages cannot share the pipeline's: MCP-PROTOCOL §3.6)
     python = os.environ.get("MERFISHEYES_MMC_PYTHON") or sys.executable
-    r = subprocess.run([python, str(Path(__file__).with_name("map_my_cell.py")), str(query), str(work),
-                        "--reference_dir", str(reference), "--species", species,
-                        "--n_processors", str(max(1, workers))],
-                       capture_output=True, text=True)
+    try:
+        r = subprocess.run([python, str(Path(__file__).with_name("map_my_cell.py")), str(query), str(work),
+                            "--reference_dir", str(ref), "--species", species,
+                            "--n_processors", str(max(1, workers))],
+                           capture_output=True, text=True)
+    finally:
+        query.unlink(missing_ok=True)       # the cells × genes copy: GBs, and the store has it
     out = work / "mapping_output.csv"
     if r.returncode != 0 or not out.exists():
         raise SystemExit(f"MapMyCells failed ({r.returncode}): {(r.stderr or r.stdout)[-600:]}")
@@ -459,7 +469,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
                         mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
-                        log=print):
+                        scratch: Path | None = None, notes: dict | None = None, log=print):
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -511,20 +521,48 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
         log("cells: written before (resuming)")
     panel = rm.panel_of(run)
     assign = outlines and any(rm.mask_file(run, f) is not None for s in chosen for f in s.fovs[:3])
-    info = write_molecules(store, chosen, shifts, panel, keep_z=keep_z, workers=workers,
-                           resume=resume, log=log, run=run, assign=assign)
-    log(f"molecules: {info['written']:,} written ({info['blanks_left_out']:,} blanks left out) in"
-        f" {info['seconds']:,.0f} s")
-    if images:
+    # a resumed run keeps what an earlier one finished: each keeps its temporary folder
+    # (.molecules.tmp, .images.tmp) until it is done, so a finished element is one without it
+    element = store / "points" / "molecules"
+    if (resume and not (store.parent / ".molecules.tmp").exists() and (element / "zarr.json").exists()
+            and "points:n_points" in json.loads((element / "zarr.json").read_text()).get("attributes", {})):
+        n = json.loads((element / "zarr.json").read_text())["attributes"]["points:n_points"]
+        log(f"molecules: {n:,} written before (resuming)")
+    else:
+        info = write_molecules(store, chosen, shifts, panel, keep_z=keep_z, workers=workers,
+                               resume=resume, log=log, run=run, assign=assign)
+        log(f"molecules: {info['written']:,} written ({info['blanks_left_out']:,} blanks left out) in"
+            f" {info['seconds']:,.0f} s")
+    if images and resume and not (store.parent / ".images.tmp").exists() and (store / "images").is_dir() \
+            and any((d / "zarr.json").exists() for d in (store / "images").iterdir()):
+        log("images: written before (resuming)")
+    elif images:
         import raw_merfish_images
 
         import zarr
 
         if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
             zarr.consolidate_metadata(str(store))
-    if mapmycells:
-        label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), folder, workers, log, species)]
-    return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
+    if not mapmycells:
+        return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
+    # MapMyCells' files go in `scratch` (the run's work folder), else in a temporary folder: never
+    # beside the store. Its failure at the end of a long run keeps the store, without cell types
+    # (RAW-MERFISH 4e: a job never stops for what can be done later): it is noted, and
+    # meyes_mapmycells runs it on the store
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="meyes-mapmycells-", dir=scratch) as tmp:
+        try:
+            label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), Path(tmp), workers, log,
+                                                              species)]
+        except SystemExit as e:
+            why = str(e).splitlines()[0] if str(e) else "failed"
+            tail = "\n".join(str(e).splitlines()[-3:])
+            log(f"warning: cell types not mapped — {why}\n{tail}\nThe store is written without them;"
+                " MapMyCells can run on it later.")
+            if notes is not None:
+                notes["mapmycells"] = str(e).splitlines()[-1] if str(e) else "failed"
+        return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
 
 
 def main(argv=None) -> int:

@@ -177,6 +177,34 @@ def test_mapmycells_reference_needs_only_its_species(tmp_path):
         map_my_cell.resolve_reference_dir(str(tmp_path), "human")
 
 
+def test_reference_in_species_folder_or_flat(tmp_path):
+    """One place decides how a reference folder is read (map_my_cell.reference_layout): the
+    files in <species>/ are read as they are; the same files kept directly in the folder
+    (/data/allen-brain-cell-atlas) are linked into the scratch folder, and nothing is written
+    in the person's folder; what is missing is said before anything runs."""
+    import map_my_cell
+
+    files = [map_my_cell.TAXONOMY_CONFIG["mouse"][k] for k in map_my_cell.REFERENCE_FILES]
+    nested, flat = tmp_path / "nested", tmp_path / "flat"
+    for f in files:
+        (nested / f).parent.mkdir(parents=True, exist_ok=True)
+        (nested / f).write_text("n")
+        flat.mkdir(exist_ok=True)
+        (flat / Path(f).name).write_text("f")
+    assert map_my_cell.reference_layout(nested, "mouse", tmp_path / "s1") == nested
+    linked = map_my_cell.reference_layout(flat, "mouse", tmp_path / "s2")
+    assert linked == tmp_path / "s2" / "reference"
+    assert all((linked / f).read_text() == "f" for f in files)
+    assert sorted(p.name for p in flat.iterdir()) == sorted(Path(f).name for f in files)   # untouched
+    assert map_my_cell.check_reference(flat, "mouse") is None
+    (flat / "gene.csv").unlink()
+    assert "gene.csv" in map_my_cell.check_reference(flat, "mouse")
+    assert "does not exist" in map_my_cell.check_reference(tmp_path / "nowhere", "mouse")
+    assert "no taxonomy" in map_my_cell.check_reference(nested, "zebrafish")
+    with pytest.raises(FileNotFoundError, match="gene.csv"):
+        map_my_cell.reference_layout(flat, "mouse", tmp_path / "s3")
+
+
 def test_mapmycells_writes_into_our_own_store(env, tmp_path, monkeypatch):
     """The person's own store (MERFISHEYES made it here): the labels go into the store itself,
     the probabilities as numbers, the levels with DE stats, readable by anndata and the viewer."""

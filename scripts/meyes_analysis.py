@@ -532,34 +532,12 @@ def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
     species = a.get("species", "mouse")
     if species not in map_my_cell.TAXONOMY_CONFIG:
         raise SystemExit(f"No taxonomy for {species!r}: {', '.join(map_my_cell.TAXONOMY_CONFIG)}")
-    ref = Path(a["reference"]).expanduser()
-    files = {k: v for k, v in map_my_cell.TAXONOMY_CONFIG[species].items()
-             if k in ("precomputed_stats", "markers", "gene_mapping")}
-    need = {k: ref / v for k, v in files.items()}
     work = ws.dir / "mapmycells"
     work.mkdir(parents=True, exist_ok=True)
-    flat = {k: ref / Path(v).name for k, v in files.items()}
-    if not all(p.exists() for p in need.values()) and all(p.exists() for p in flat.values()):
-        # the files sit in the folder itself (/data/allen-brain-cell-atlas), not in <species>/: the
-        # layout the mapper reads is made of links in the workspace — never in the person's folders
-        ref = work / "reference"
-        for k, v in files.items():
-            link = ref / v
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.unlink(missing_ok=True)
-            try:
-                link.symlink_to(flat[k].resolve())
-            except OSError:          # Windows without the right to make links: copy the small ones
-                if flat[k].stat().st_size > 2e9:
-                    raise SystemExit(f"Cannot link {flat[k]} into {ref} on this computer: put the reference files in"
-                                     f" {Path(a['reference']).expanduser() / species}/ and try again.")
-                shutil.copyfile(flat[k], link)
-        need = {k: ref / v for k, v in files.items()}
-    missing = [f"{k}: {p}" for k, p in need.items() if not p.exists()]
-    if missing:
-        raise SystemExit(f"The reference folder {a['reference']} lacks what MapMyCells needs for {species} — "
-                         + "; ".join(missing) + f". It must hold {', '.join(files.values())}"
-                         f" (or those files directly).")
+    try:
+        ref = map_my_cell.reference_layout(a["reference"], species, work)
+    except FileNotFoundError as e:
+        raise SystemExit(str(e)[0].upper() + str(e)[1:] + ".")
     mask = pick(table, ws, a.get("cells"))
     n = int(mask.sum())
     query = work / "query.h5ad"

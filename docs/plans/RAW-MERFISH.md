@@ -651,6 +651,27 @@ which about an hour was stops. Each stop sat until someone answered:
 - Figures go into the person's folders only where they asked.
 - The check takes a decode folder outside `analysis/`.
 
+*Found on the rerun of Sam's sets (2026-12-08; 0.5.3).* The rerun built all 24
+sets (set 19 placed on 32 pairs; set 7 field 210 skipped on its own) and
+wrote 859 M molecules and the images. Then MapMyCells failed: the
+conversion's own MapMyCells step was a second copy that did not read a
+reference with its files directly in the folder. The job failed at the end
+(3 h in), and `convert` deleted `partial/` with the finished store. Now:
+- One place reads a reference folder: `map_my_cell.reference_layout`
+  (files in `<species>/`, or directly in the folder: linked into scratch,
+  nothing written in the person's folder). The conversion and
+  `meyes_mapmycells` both call it.
+- `prepare.py` checks the reference before anything runs (exit 2).
+- MapMyCells that fails at the end keeps the store without cell types. The
+  failure is in the record (`not_done.mapmycells`) and the tool's answer;
+  `meyes_mapmycells` runs it on the store later.
+- Its scratch files go in the run's work folder (else a temporary folder),
+  never beside the store, and its query copy is deleted once it has
+  answered.
+- A raw run that fails keeps `partial/`. The same call resumes it, and a
+  resume skips finished molecules and images (each keeps its `.tmp` folder
+  until done).
+
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker
 ([ONE-PIPELINE.md](ONE-PIPELINE.md)) and on the cluster

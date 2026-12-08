@@ -173,6 +173,74 @@ def test_an_interrupted_conversion_resumes(tmp_path, monkeypatch):
     assert not (tmp_path / "out" / ".molecules.tmp").exists()
 
 
+def mmc_reference(tmp_path: Path, script: str) -> tuple[Path, Path]:
+    """A reference folder with its files kept flat (as /data/allen-brain-cell-atlas) and a
+    stand-in for MapMyCells' Python running `script`."""
+    import map_my_cell
+
+    ref = tmp_path / "ref"
+    ref.mkdir()
+    for k in map_my_cell.REFERENCE_FILES:
+        (ref / Path(map_my_cell.TAXONOMY_CONFIG["mouse"][k]).name).write_text("x")
+    fake = tmp_path / "mmc_python"
+    fake.write_text(f"#!{sys.executable}\n{script}\n")
+    fake.chmod(0o755)
+    return ref, fake
+
+
+def test_a_missing_reference_is_said_before_anything_runs(tmp_path):
+    """A conversion asked to map cell types checks the reference first: a folder without the
+    taxonomy's files stops it at once (exit 2), not hours later."""
+    make_run(tmp_path / "run", grid=3)
+    ref, _ = mmc_reference(tmp_path, "")
+    (ref / "gene.csv").unlink()
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", mapmycells=ref,
+                           log=lines.append) == 2
+    assert any("MapMyCells" in str(m) and "gene.csv" in str(m) for m in lines)
+    assert not (tmp_path / "out" / "run.zarr").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in Python is a shebang script")
+def test_mapmycells_failing_at_the_end_keeps_the_store(tmp_path, monkeypatch):
+    """MapMyCells that fails after the store is written (here its Python crashes) does not
+    fail the conversion: the store is kept without cell types, the failure is noted in the
+    conversion record (not_done), and nothing of MapMyCells is left beside the store."""
+    import raw_merfish_fields as rmf
+
+    truth = make_run(tmp_path / "run", grid=3)
+    ref, fake = mmc_reference(tmp_path, "import sys; print('out of memory', file=sys.stderr); sys.exit(1)")
+    monkeypatch.setenv("MERFISHEYES_MMC_PYTHON", str(fake))
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", mapmycells=ref,
+                           log=lines.append) == 0
+    t = table(tmp_path / "out" / "run.zarr")
+    assert t.n_obs == truth["cells"] and not any("class" in c for c in t.obs.columns)
+    assert any("cell types not mapped" in str(m) for m in lines)
+    conv = rmf.read_conversion(tmp_path / "out")[1]
+    assert "out of memory" in conv["not_done"]["mapmycells"]
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["mapping.json", "run.zarr", "stats.json"]
+
+
+def test_a_resumed_run_keeps_finished_molecules(tmp_path, monkeypatch):
+    """A run that failed after its molecules were written (MapMyCells, say) resumes without
+    writing them again: a finished element has no .molecules.tmp beside it."""
+    truth = make_run(tmp_path / "run", grid=3)
+    assert not pmr.prepare_merfish_run(tmp_path / "run", tmp_path / "out", name="run", workers=1,
+                                       log=quiet).failed
+
+    def no(job):
+        raise AssertionError("molecules written again")
+
+    monkeypatch.setattr(pmr, "_spill_set", no)
+    lines = []
+    r = pmr.prepare_merfish_run(tmp_path / "run", tmp_path / "out", name="run", workers=1, resume=True,
+                                log=lines.append)
+    assert not r.failed and any("written before (resuming)" in str(m) for m in lines)
+    non_blank = sum(v for sid in truth["per_gene"] for g, v in truth["per_gene"][sid].items() if not g.startswith("blank"))
+    assert molecules(tmp_path / "out" / "run.zarr") == non_blank
+
+
 def test_bands_shrink_for_dense_wide_elements():
     import points_zarr as pz
 

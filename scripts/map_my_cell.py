@@ -35,6 +35,56 @@ TAXONOMY_CONFIG = {
     },
 }
 
+REFERENCE_FILES = ("precomputed_stats", "markers", "gene_mapping")
+
+
+def check_reference(reference, species):
+    """Why `reference` cannot be mapped against for `species`, or None when it can: its files
+    either in <species>/ as TAXONOMY_CONFIG names them, or directly in the folder
+    (/data/allen-brain-cell-atlas). Asked before a long run starts, so that it never fails
+    at the end for want of a file (RAW-MERFISH 4e)."""
+    if species not in TAXONOMY_CONFIG:
+        return f"no taxonomy for {species!r} (one of: {', '.join(TAXONOMY_CONFIG)})"
+    ref = Path(reference).expanduser()
+    if not ref.is_dir():
+        return f"the reference folder {ref} does not exist"
+    files = [TAXONOMY_CONFIG[species][k] for k in REFERENCE_FILES]
+    if all((ref / v).exists() for v in files) or all((ref / Path(v).name).exists() for v in files):
+        return None
+    missing = [Path(v).name for v in files if not (ref / v).exists() and not (ref / Path(v).name).exists()]
+    return (f"the reference folder {ref} lacks what MapMyCells needs for {species}: "
+            f"{', '.join(missing)} (in {ref / species}/ or in the folder itself)")
+
+
+def reference_layout(reference, species, scratch):
+    """The folder MapMyCells reads for `species`: `reference` itself when its files are in
+    <species>/, or else links in `scratch`/reference to the same files kept directly in
+    `reference`. Nothing is written in the person's folder. FileNotFoundError says what
+    is missing. The one place this is decided: the conversion and meyes_mapmycells both
+    call it."""
+    why = check_reference(reference, species)
+    if why:
+        raise FileNotFoundError(why)
+    ref = Path(reference).expanduser()
+    files = {k: TAXONOMY_CONFIG[species][k] for k in REFERENCE_FILES}
+    if all((ref / v).exists() for v in files.values()):
+        return ref
+    import shutil
+
+    linked = Path(scratch) / "reference"
+    for v in files.values():
+        flat, link = ref / Path(v).name, linked / v
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        try:
+            link.symlink_to(flat.resolve())
+        except OSError:          # Windows without the right to make links: copy the small ones
+            if flat.stat().st_size > 2e9:
+                raise FileNotFoundError(f"cannot link {flat} into {linked} on this computer: put the"
+                                        f" reference files in {ref / species}/ and try again")
+            shutil.copyfile(flat, link)
+    return linked
+
 
 logger = logging.getLogger(__name__)
 
