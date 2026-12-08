@@ -278,6 +278,19 @@ test("@quick Share shows the link to this view and its QR code", async ({
   // Read after the pending writes are flushed: the view as it is now
   expect(link).toBe(page.url());
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  // Said in green, with a check mark
+  const copied = panel.getByRole("button", { name: "Copied" });
+
+  await expect(copied).toHaveAttribute("data-copied", "true");
+  await expect(copied.locator("svg")).toBeVisible();
+  const [r, g, b] = (
+    await copied.evaluate((el) => getComputedStyle(el).backgroundColor)
+  )
+    .match(/[\d.]+/g)!
+    .map(Number);
+
+  expect(g).toBeGreaterThan(r);
+  expect(g).toBeGreaterThan(b);
 
   await clickScene(page);
   await expect(panel).toBeHidden();

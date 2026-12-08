@@ -8,6 +8,62 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-07
+
+### Added
+
+- **The camera is part of the link.** Once you pan, zoom or rotate the cell
+  or the molecule viewer, the page's address carries where the camera is, so
+  **Copy link to this view** opens on the same spot instead of the default
+  framing. A link's camera wins over the owner's saved default view; a link
+  made before any move carries none and opens as before.
+- **Colours by hex.** The field under every colour picker (cell types,
+  molecule genes, the labelled-molecule legend, "One colour") now shows the
+  colour as hex and can be typed or pasted into. Image channels have a hex
+  field beside their swatch.
+- **Copy or paste a set of colours.** **Colours { }** in a legend shows its
+  colours as JSON to copy, and takes a pasted mapping of names to hex colours
+  — JSON or a Python dict — to set many at once. Names the legend does not
+  have, and values that are not hex colours, are listed and skipped.
+- **How far out the cells' shapes are drawn is a setting.** "Shapes shown up
+  to (mm across)" in Advanced settings sets the widest view that still draws
+  the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
+  Past about 80,000 shapes in view, only some are drawn.
+- **Colour by a continuous column while selecting cell types.** **Colour
+  by** in the Celltype panel takes a continuous column (a score, a
+  pseudotime): the cells take its gradient while the cell type column stays
+  open, so ticking types shows it on those cells only and greys out the
+  rest, as a gene does. It works with a selection kept across columns, shows
+  in the legend with its scale bar, and is kept in the link. A selected gene
+  is shown instead of it.
+
+### Changed
+
+- **The export box is its own button, and stays on the tissue.** It moved
+  out of the Camera panel to an **Export box** button at the top right of the
+  cell and molecule viewers (2D view; `B` toggles it). The box is now anchored
+  to the region it frames, so it follows pans and zooms instead of staying
+  fixed on the screen. It is hollow: the scene inside is hovered, clicked,
+  panned and zoomed as usual, and the grip in its bar moves it. Drag an edge
+  or corner to resize it (Shift keeps its proportions), type its size in mm,
+  or press `F` to fit it to the view. `⌘/Ctrl C` copies the picture and
+  `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
+  view instead of a fixed 1 × 1 mm.
+- **"Keep selection across columns" moved to the Celltype panel**, from
+  Advanced settings, as a **Keep selection** button beside **Colour by**.
+- **A SpatialData store's continuous columns are known before they are
+  read**, from how they are stored (floating-point numbers), so they are
+  marked as numerical in the column list from the start.
+
+## [0.18.1] - 2026-12-05
+
+### Fixed
+
+- **"Unselected shapes alpha" works when the unselected cells are hidden.**
+  With "Greyed-out alpha" at 0 the outlines of cells outside the selection
+  stayed at full opacity whatever the slider said. The slider is also
+  applied at once, without the view having to move first.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added
@@ -1240,7 +1296,9 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...v0.19.0
+[0.18.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0

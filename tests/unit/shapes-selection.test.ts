@@ -14,10 +14,17 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 const VIEW = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
 /** Two square cells; the second is outside the selection. */
-async function shapes(unselected: number, mode: "outline" | "filled") {
+async function shapes(
+  unselected: number,
+  mode: "outline" | "filled",
+  unselectedCellAlpha = -0.5,
+) {
   const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
   const attrs = {
-    alpha: new THREE.BufferAttribute(Float32Array.from([1, -0.5]), 1),
+    alpha: new THREE.BufferAttribute(
+      Float32Array.from([1, unselectedCellAlpha]),
+      1,
+    ),
     // Cell 0 has a red border, cell 1 none
     border: new THREE.BufferAttribute(
       Uint8Array.from([255, 0, 0, 255, 0, 0, 0, 0]),
@@ -84,14 +91,19 @@ describe("shapes and the selection", () => {
     const grey = asDrawn(0.5);
 
     expect(grey).toBeCloseTo(0.214, 3);
-    outline
-      .slice(32, 35)
-      .forEach((v) => expect(v).toBeCloseTo(grey, 5));
+    outline.slice(32, 35).forEach((v) => expect(v).toBeCloseTo(grey, 5));
     expect(outline[35]).toBe(0.25);
   });
 
   it("at 0, the shapes of unselected cells are not drawn", async () => {
     const { outline } = await shapes(0, "outline");
+
+    expect(outline.length).toBe(4 * 2 * 4);
+  });
+
+  it("at 0, they are not drawn when the unselected cells are hidden too", async () => {
+    // "Greyed-out alpha" at 0 marks an unselected cell with -0
+    const { outline } = await shapes(0, "outline", -0);
 
     expect(outline.length).toBe(4 * 2 * 4);
   });

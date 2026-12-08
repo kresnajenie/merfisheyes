@@ -22,7 +22,7 @@ export interface AdvancedVizSettings {
   hideZeroExpression?: boolean;
 }
 
-const defaultAdvanced: AdvancedVizSettings = {
+export const defaultAdvanced: AdvancedVizSettings = {
   selectedSizeMultiplier:
     VISUALIZATION_CONFIG.SELECTED_SIZE_MULTIPLIER as number,
   greyedOutSizeMultiplier:
@@ -397,8 +397,22 @@ export function updateNumericalCelltypeVisualization(
   const baseSize = VISUALIZATION_CONFIG.POINT_BASE_SIZE;
   const baseAlpha = VISUALIZATION_CONFIG.POINT_BASE_ALPHA;
 
+  // A selection kept in other columns: the gradient is drawn on its cells
+  // only, the rest are greyed out as in the gene + cell type view
+  const mask = adv.selectionMask ?? null;
+  const [gr, gg, gb] = hexToRgb(grey);
+
   // Apply colormap with value-based alpha
   for (let i = 0; i < count; i++) {
+    if (mask && mask[i] !== 1) {
+      colors[i * 3] = gr;
+      colors[i * 3 + 1] = gg;
+      colors[i * 3 + 2] = gb;
+      sizes[i] = baseSize * adv.greyedOutSizeMultiplier;
+      alphas[i] = -(adv.greyedOutAlpha * alphaScale);
+      continue;
+    }
+
     const normalizedValue = normalizedValues[i];
 
     const [r, g, b] = colormapRgb(colormap, normalizedValue);

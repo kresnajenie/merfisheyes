@@ -14,13 +14,12 @@ import {
   markLayerContent,
   markLayerSettled,
 } from "@/lib/utils/test-hooks";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 export type ShapesMode = "outline" | "filled";
 export type ShapesStatus = "idle" | "loading" | "ready" | "error";
 
-// Polygons are drawn once a view is this narrow (µm), when cells can be told
-// apart; wider, they would be a blur of outlines.
-export const SHAPES_SHOW_WIDTH = 2000;
+export { SHAPES_SHOW_WIDTH };
 // Bucket size of the spatial index over polygons (µm).
 const GRID = 100;
 // Polygons drawn at once, at most.
@@ -102,6 +101,8 @@ export class ShapesLayer extends BaseLayer {
   ) => THREE.BufferAttribute | null = () => null;
   /** Opacity of the shapes of cells outside the selection. */
   private unselectedAlpha: () => number = () => 1;
+  /** The widest view (µm across) in which the shapes are drawn. */
+  private showWidthOf: () => number = () => SHAPES_SHOW_WIDTH;
 
   constructor(private load: () => Promise<CellPolygons>) {
     super();
@@ -112,6 +113,7 @@ export class ShapesLayer extends BaseLayer {
     this.cellColors = scene.cellColors ?? (() => null);
     this.cellAttribute = scene.cellAttribute ?? (() => null);
     this.unselectedAlpha = scene.unselectedShapesAlpha ?? (() => 1);
+    this.showWidthOf = scene.shapesShowWidth ?? (() => SHAPES_SHOW_WIDTH);
     this.lastKey = "";
   }
 
@@ -126,7 +128,7 @@ export class ShapesLayer extends BaseLayer {
       requests: 0,
       message:
         this._status === "ready" && !this._zoomedIn
-          ? `Zoom in to under ${SHAPES_SHOW_WIDTH / 1000} mm across to see them.`
+          ? `Zoom in to under ${this.showWidth / 1000} mm across to see them.`
           : undefined,
     };
   }
@@ -158,6 +160,11 @@ export class ShapesLayer extends BaseLayer {
     return this._status;
   }
   /** Whether the view is narrow enough for polygons to be drawn. */
+  /** The widest view (µm across) in which the shapes are drawn. */
+  get showWidth() {
+    return this.showWidthOf();
+  }
+
   get zoomedIn() {
     return this._zoomedIn;
   }
@@ -184,7 +191,7 @@ export class ShapesLayer extends BaseLayer {
   tick(frame: FrameInfo) {
     if (this.disposed || !this.scene) return;
     const rect = frame.view;
-    const zoomedIn = !!rect && rect.maxX - rect.minX <= SHAPES_SHOW_WIDTH;
+    const zoomedIn = !!rect && rect.maxX - rect.minX <= this.showWidth;
 
     if (zoomedIn !== this._zoomedIn) {
       this._zoomedIn = zoomedIn;
@@ -326,7 +333,10 @@ export class ShapesLayer extends BaseLayer {
     const alphaOf = (p: number) => {
       const c = cell[p];
 
-      return alphas && c >= 0 && c < alphas.length && alphas[c] < 0 ? faded : 1;
+      // "Greyed-out alpha" at 0 gives -0, which is not < 0: the sign is read
+      return alphas && c >= 0 && c < alphas.length && 1 / alphas[c] < 0
+        ? faded
+        : 1;
     };
     const shown = this.inView(rect).filter((p) => alphaOf(p) > 0);
 

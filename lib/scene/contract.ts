@@ -60,6 +60,8 @@ export interface SceneHandle {
   cellAttribute?: (name: "border" | "alpha") => THREE.BufferAttribute | null;
   /** Opacity of the shapes of cells outside the selection; 0 hides them. */
   unselectedShapesAlpha?: () => number;
+  /** The widest view (µm across) in which the cells' shapes are drawn. */
+  shapesShowWidth?: () => number;
   /**
    * The 2D view: everything is drawn on the data plane (z = 0), so molecules
    * with a z sit on their cells instead of above them. False in 3D.

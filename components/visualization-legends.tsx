@@ -14,6 +14,7 @@ import {
 import { GeneScalebar } from "@/components/gene-scalebar";
 import { ChannelScalebar } from "@/components/channel-scalebar";
 import { LegendColorActions } from "@/components/legend-color-actions";
+import { LegendColorJson } from "@/components/legend-color-json";
 import { useLegendSelection } from "@/lib/hooks/useLegendSelection";
 import { getEffectiveColumnType } from "@/lib/utils/column-type-utils";
 import {
@@ -73,6 +74,8 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
     selectionCombine,
     setSelectionCombine,
     setSelectedColumn,
+    colorColumn,
+    setColorColumn,
   } = usePanelVisualizationStore();
 
   const { getCurrentDataset } = usePanelDatasetStore();
@@ -211,12 +214,27 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
     onChipClick,
     clear: clearPicked,
   } = useLegendSelection(celltypeList);
+  // A continuous column colouring the cells while a categorical one is open
+  // (a gene, or a continuous column opened itself, wins over it)
+  const colorBy =
+    colorColumn &&
+    !selectedGene &&
+    !isNumericalColumn &&
+    colorColumn !== selectedColumn &&
+    dataset &&
+    "clusters" in dataset &&
+    (dataset as StandardizedDataset).clusters?.some(
+      (c) => c.column === colorColumn,
+    )
+      ? colorColumn
+      : null;
   const showScalebar =
     (mode.includes("gene") && selectedGene) ||
     (mode.includes("celltype") &&
       !selectedGene &&
       selectedColumn &&
-      isNumericalColumn);
+      isNumericalColumn) ||
+    !!colorBy;
 
   // Selections kept in other columns: with this column's they are one
   // selection across columns (lib/utils/multi-selection.ts)
@@ -233,6 +251,23 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
       data-ui-overlay
       className={`flex flex-col items-end gap-4 max-w-xs ${embedded ? "" : "absolute right-6 top-24 z-[var(--z-legends)]"}`}
     >
+      {/* The continuous column the cells are coloured by */}
+      {colorBy && (
+        <div className="flex flex-col items-end gap-2">
+          <div className="text-xs text-white/70 font-medium">Coloured by</div>
+          <button
+            className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-sm font-medium text-white transition-opacity hover:opacity-80"
+            data-testid="color-column-chip"
+            title="Stop colouring by this column"
+            type="button"
+            onClick={() => setColorColumn(null)}
+          >
+            {colorBy}
+            <span aria-hidden>×</span>
+          </button>
+        </div>
+      )}
+
       {/* Selected Gene Badge */}
       {hasGene &&
         (() => {
@@ -436,6 +471,11 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
             {selectedColumn || "Celltypes"} ({selectedCelltypes.size}) - Clear
             All
           </div>
+          <LegendColorJson
+            apply={handleClusterColorChange}
+            colors={storeColorPalette}
+            known={Object.keys(storeColorPalette)}
+          />
           <LegendColorActions
             apply={handleClusterColorChange}
             selected={celltypeList.filter((c) => picked.has(c))}

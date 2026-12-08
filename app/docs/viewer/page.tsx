@@ -194,8 +194,24 @@ export default function ViewerPage() {
             ],
             ["See every shortcut", "Press ?"],
             [
+              "Copy or save a region of an exact size",
+              "Export box at the top right (or B), in the 2D view: drag the grip in its bar to move it, drag an edge or corner to resize it (Shift keeps its proportions) or type its size in mm. It stays on the tissue as you pan and zoom, and the scene inside it is used as usual. Copy (⌘/Ctrl C) or Save (⌘/Ctrl S) gives a PNG with a scale bar; F fits the box to the view",
+            ],
+            [
+              "See cell shapes from further out",
+              "Advanced settings → Shapes shown up to (mm across): the widest view that still draws the cell polygons, 2 mm unless changed",
+            ],
+            [
               "Recolour several cell types or genes at once",
               "Shift- or ⌘-click their chips in the legend, then pick one colour, Spread or Shuffle",
+            ],
+            [
+              "Set a colour by its hex code",
+              "Click a chip in the legend and type or paste the hex (#rrggbb) into the field under the picker; copy it from there too",
+            ],
+            [
+              "Copy or paste a whole set of colours",
+              "Colours { } in the legend shows them as JSON to copy; paste a mapping of names to hex colours (JSON or a Python dict) and Apply",
             ],
           ]}
         />
@@ -220,12 +236,20 @@ export default function ViewerPage() {
             </li>
             <li>
               <b>A selection across columns</b> — switch on{" "}
-              <b>Keep selection across columns</b> in Advanced settings, and
+              <b>Keep selection</b> in the Celltype panel, and
               what you tick in one column stays when you open another, so you
               can select microglia and a region together. <b>Any</b> shows the
               cells in either, <b>All</b> only the cells in both. The cells are
               filled in the open column&apos;s colours with a border in the
               other&apos;s.
+            </li>
+            <li>
+              <b>A continuous column with cell types</b> — under{" "}
+              <b>Colour by</b> in the Celltype panel, pick a continuous column
+              (a score, a pseudotime). The cells take its gradient while the
+              cell type column stays open: tick types to see it on those cells
+              only, as with a gene. A gene, when one is selected, is shown
+              instead.
             </li>
             <li>
               <b>Both at once</b> — select a gene and some cell types to see the
@@ -313,9 +337,10 @@ export default function ViewerPage() {
         <Prose>
           <p>
             The page&apos;s address follows what you do: the selected gene,
-            column and cell types, the molecule genes, and the image&apos;s
-            channels, colours and bounds. <b>Copy link to this view</b> (top
-            right) and anyone opening it sees the same thing.
+            column and cell types, the molecule genes, the image&apos;s
+            channels, colours and bounds, and — once you pan, zoom or rotate
+            — where the camera is. <b>Copy link to this view</b> (top right)
+            and anyone opening it sees the same thing, from the same spot.
           </p>
         </Prose>
       </DocSection>

@@ -17,26 +17,32 @@ export function TopBarButton({
   label,
   tooltip,
   active = false,
+  disabled = false,
   onPress,
   children,
 }: {
   label: string;
   tooltip: string;
   active?: boolean;
+  disabled?: boolean;
   onPress: () => void;
   children: ReactNode;
 }) {
   return (
     <Tooltip content={tooltip} placement="bottom">
-      <Button
-        aria-label={label}
-        className={`${BUTTON} ${active ? "" : glassButton()}`}
-        color={active ? "primary" : "default"}
-        variant={active ? "shadow" : "light"}
-        onPress={onPress}
-      >
-        {children}
-      </Button>
+      {/* The span keeps the tooltip on a disabled button */}
+      <span>
+        <Button
+          aria-label={label}
+          className={`${BUTTON} ${active ? "" : glassButton()}`}
+          color={active ? "primary" : "default"}
+          isDisabled={disabled}
+          variant={active ? "shadow" : "light"}
+          onPress={onPress}
+        >
+          {children}
+        </Button>
+      </span>
     </Tooltip>
   );
 }
@@ -58,7 +64,8 @@ const Icon = ({ children }: { children: ReactNode }) => (
  * its own), always these and in this order: Camera, Hide UI, About this
  * dataset, Share. A viewer adds what only it has through `before` and
  * `afterHide`, and puts the flyouts its buttons open in `children`, which are
- * anchored to the bar.
+ * anchored to the bar. A viewer whose scene is in microns passes `exportBox`,
+ * and gets the Export box button after Camera.
  *
  * `shareUnavailable`: why this view has no link (a file read from disk). The
  * button stays where it is, disabled, and says so.
@@ -66,6 +73,7 @@ const Icon = ({ children }: { children: ReactNode }) => (
 export function ViewerTopBar({
   barRef,
   camera,
+  exportBox,
   before,
   afterHide,
   shareUnavailable,
@@ -73,6 +81,8 @@ export function ViewerTopBar({
 }: {
   barRef: RefObject<HTMLDivElement>;
   camera: { open: boolean; onToggle: () => void };
+  /** `unavailable`: why the box cannot be shown now (a 3D view). */
+  exportBox?: { active: boolean; onToggle: () => void; unavailable?: string };
   before?: ReactNode;
   afterHide?: ReactNode;
   shareUnavailable?: string;
@@ -109,6 +119,27 @@ export function ViewerTopBar({
           />
         </Icon>
       </TopBarButton>
+
+      {/* A frame of an exact size on the tissue, to copy or save (B key) */}
+      {exportBox && (
+        <TopBarButton
+          active={exportBox.active && !exportBox.unavailable}
+          disabled={!!exportBox.unavailable}
+          label="Export box"
+          tooltip={
+            exportBox.unavailable ?? "Export box: copy or save a region (B)"
+          }
+          onPress={exportBox.onToggle}
+        >
+          <Icon>
+            <path
+              d="M6 2.25v13.5a2.25 2.25 0 002.25 2.25h13.5M2.25 6h13.5A2.25 2.25 0 0118 8.25v13.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Icon>
+        </TopBarButton>
+      )}
 
       {/* Strips the overlays for a screenshot (H key) */}
       <TopBarButton

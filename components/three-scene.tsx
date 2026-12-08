@@ -12,6 +12,7 @@ import { toast } from "react-toastify";
 import gsap from "gsap";
 
 import { registerScene } from "@/lib/agent/view-targets";
+import { trackCameraPose } from "@/lib/webgl/track-camera-pose";
 import { getClusterValue } from "@/lib/StandardizedDataset";
 import { initializeScene } from "@/lib/webgl/scene-manager";
 import {
@@ -246,6 +247,7 @@ export function ThreeScene({
     clusterVersion,
     cameraResetSignal,
     savedCamera,
+    setLinkCamera,
     whiteBackground,
     orbitSpeed,
     orbitYBob,
@@ -260,8 +262,10 @@ export function ThreeScene({
     greyedOutAlpha,
     unselectedFadeZoom,
     unselectedShapesAlpha,
+    shapesShowWidthMm,
     otherSelections,
     selectionCombine,
+    colorColumn,
     expressionAlphaMin,
     expressionAlphaMax,
     hideZeroExpression,
@@ -285,8 +289,11 @@ export function ThreeScene({
     exportBoxEnabled,
     exportBoxWidthMm,
     exportBoxHeightMm,
-    exportBoxCenterPx,
-    setExportBoxCenterPx,
+    exportBoxCenter,
+    setExportBoxCenter,
+    setExportBoxEnabled,
+    setExportBoxWidthMm,
+    setExportBoxHeightMm,
   } = usePanelVisualizationStore();
 
   // Mirror orbit settings into refs (read by gsap.ticker each frame so the
@@ -363,12 +370,23 @@ export function ThreeScene({
   const unselectedShapesAlphaRef = useRef(unselectedShapesAlpha);
 
   unselectedShapesAlphaRef.current = unselectedShapesAlpha;
+  const shapesShowWidthMmRef = useRef(shapesShowWidthMm);
+
+  shapesShowWidthMmRef.current = shapesShowWidthMm;
+  // The sliders change nothing the scene draws by itself: ask for a frame
+  useEffect(() => {
+    invalidateRef.current();
+  }, [unselectedShapesAlpha, shapesShowWidthMm]);
 
   savedCameraRef.current = savedCamera;
+  const setLinkCameraRef = useRef(setLinkCamera);
+
+  setLinkCameraRef.current = setLinkCamera;
   const previousGeneRef = useRef<string | null>(null);
   const previousGene2Ref = useRef<string | null>(null);
   const previousColumnRef = useRef<string | null>(null);
   const previousColumnTypeRef = useRef<boolean>(false);
+  const previousColorColumnRef = useRef<string | null>(null);
 
   // Update refs when store values change
   useEffect(() => {
@@ -766,6 +784,18 @@ export function ThreeScene({
         controls.update();
       }
 
+      // Where the user takes the camera from here goes into the link
+      const stopTrackingPose = trackCameraPose(
+        camera,
+        controls,
+        ({ position, target, up }) =>
+          setLinkCameraRef.current(
+            viewMode === "3D"
+              ? { position, target, up, viewMode }
+              : { position, target, viewMode },
+          ),
+      );
+
       // Create tooltip
       if (!tooltipRef.current) {
         tooltipRef.current = createTooltip();
@@ -1024,6 +1054,7 @@ export function ThreeScene({
               | THREE.BufferAttribute
               | undefined) ?? null,
           unselectedShapesAlpha: () => unselectedShapesAlphaRef.current,
+          shapesShowWidth: () => shapesShowWidthMmRef.current * 1000,
         },
       );
       const sceneHandle = host.handle;
@@ -1035,6 +1066,7 @@ export function ThreeScene({
 
       // Cleanup on unmount
       return () => {
+        stopTrackingPose();
         removeLayers();
         host.dispose();
         hostRef.current = null;
@@ -1114,6 +1146,21 @@ export function ThreeScene({
       }),
     [panelId],
   );
+
+  // A pose that arrives once the scene is up (a shared link is read after the
+  // dataset is ready) is taken here; one already there was taken at init
+  useEffect(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+
+    if (!savedCamera || !camera || !controls) return;
+    if (savedCamera.viewMode !== viewMode) return;
+    camera.position.set(...savedCamera.position);
+    if (savedCamera.up) camera.up.set(...savedCamera.up);
+    controls.target.set(...savedCamera.target);
+    controls.update();
+    invalidateRef.current?.();
+  }, [savedCamera, viewMode]);
 
   // Camera reset: snap controls.target back to the initial lookAt captured at
   // scene init. Triggered by cameraResetSignal (Reset View button) or R key.
@@ -1381,6 +1428,35 @@ export function ThreeScene({
         });
       }
 
+      // A continuous column colours the cells while a categorical one stays
+      // open, as a gene does; a gene, or a continuous column opened itself,
+      // wins over it
+      const colorCluster =
+        colorColumn && colorColumn !== selectedColumn && !selectedGene
+          ? dataset.clusters?.find((c) => c.column === colorColumn)
+          : undefined;
+      const colorBy =
+        colorCluster &&
+        !(
+          selectedColumn &&
+          getEffectiveColumnType(
+            selectedColumn,
+            dataset,
+            columnTypeOverrides,
+          ) === "numerical"
+        )
+          ? colorColumn
+          : null;
+
+      if (colorBy && !pinnedTooltipColumns.has(colorBy)) {
+        pinnedClustersRef.current.push({
+          column: colorBy,
+          cluster: colorCluster!,
+          palette: {},
+          isNumerical: true,
+        });
+      }
+
       // Build advanced settings from store
       const adv: AdvancedVizSettings = {
         selectedSizeMultiplier,
@@ -1625,6 +1701,33 @@ export function ThreeScene({
         } finally {
           if (geneToastId != null) toast.dismiss(geneToastId);
         }
+      } else if (colorBy) {
+        // The continuous column's gradient, on the selected cells when some
+        // are: this column's cell types with what is kept in others
+        const colorChanged = previousColorColumnRef.current !== colorBy;
+
+        previousColorColumnRef.current = colorBy;
+        result = updateNumericalCelltypeVisualization(
+          dataset,
+          colorBy,
+          1, // opacity is the cloud's uOpacity uniform
+          sizeScale,
+          numericalScaleMin,
+          numericalScaleMax,
+          colorChanged ? setNumericalScaleMin : undefined,
+          colorChanged ? setNumericalScaleMax : undefined,
+          {
+            ...adv,
+            selectionMask:
+              crossMask ??
+              selectionMask(
+                dataset,
+                [[selectedColumn ?? "", effectiveCelltypes]],
+                "any",
+              ),
+          },
+          colormap,
+        );
       } else if (hasCelltypeMode) {
         // Celltype mode only
 
@@ -1707,6 +1810,7 @@ export function ThreeScene({
     selectedCelltypes,
     otherSelections,
     selectionCombine,
+    colorColumn,
     geneEverywhere,
     hiddenCelltypes,
     colorPalette,
@@ -1898,12 +2002,16 @@ export function ThreeScene({
         }
         controlsRef={controlsRef}
         rendererRef={rendererRef}
-        setCenterPx={setExportBoxCenterPx}
+        setCenter={setExportBoxCenter}
+        setEnabled={setExportBoxEnabled}
+        setHeightMm={setExportBoxHeightMm}
+        setWidthMm={setExportBoxWidthMm}
+        shortcuts={panelId !== "right"}
         state={{
           enabled: exportBoxEnabled,
           widthMm: exportBoxWidthMm,
           heightMm: exportBoxHeightMm,
-          centerPx: exportBoxCenterPx,
+          center: exportBoxCenter,
         }}
       />
     </>

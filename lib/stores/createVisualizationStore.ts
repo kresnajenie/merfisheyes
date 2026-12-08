@@ -17,6 +17,7 @@ import {
   readWhiteBackground,
   writeWhiteBackground,
 } from "@/lib/utils/scene-background";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
@@ -42,12 +43,18 @@ export interface VisualizationState {
   otherSelections: Record<string, string[]>;
   /** A cell is selected when it matches any column, or all of them. */
   selectionCombine: SelectionCombine;
+  /**
+   * A continuous column the cells are coloured by while a categorical one
+   * stays open for selecting cell types, as a gene is. A gene wins over it.
+   */
+  colorColumn: string | null;
   /** Keep a column's selection when another is opened; off by default. */
   selectAcrossColumns: boolean;
   setSelectAcrossColumns: (on: boolean) => void;
   setOtherSelections: (selections: Record<string, string[]>) => void;
   clearOtherSelection: (column: string) => void;
   setSelectionCombine: (combine: SelectionCombine) => void;
+  setColorColumn: (column: string | null) => void;
   // When true, a selected gene is rendered on every cell even while
   // celltypes are selected (bypasses the combined gene+celltype view).
   geneEverywhere: boolean;
@@ -77,6 +84,10 @@ export interface VisualizationState {
     viewMode: CellViewMode;
   } | null;
   setSavedCamera: (camera: VisualizationState["savedCamera"]) => void;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: VisualizationState["savedCamera"];
+  setLinkCamera: (camera: VisualizationState["savedCamera"]) => void;
   // 3D orbit (O key). orbitSpeed is a multiplier on the base azimuth period
   // (1.0 = 4.5s/rev); orbitYBob is the vertical bob amplitude as a fraction
   // of the camera→target XZ radius (0 = flat ring, 0.3 = current default).
@@ -118,6 +129,8 @@ export interface VisualizationState {
   unselectedFadeZoom: number;
   /** Opacity of the shapes of cells outside the selection; 0 hides them. */
   unselectedShapesAlpha: number;
+  /** The widest view (mm across) in which the cells' shapes are drawn. */
+  shapesShowWidthMm: number;
   hideZeroExpression: boolean;
   /** Scene background white instead of black; a per-browser preference. */
   whiteBackground: boolean;
@@ -214,11 +227,11 @@ export interface VisualizationState {
   exportBoxHeightMm: number;
   // Center position in CSS px relative to the scene container.
   // null = use viewport center on the next render.
-  exportBoxCenterPx: { x: number; y: number } | null;
+  exportBoxCenter: { x: number; y: number } | null;
   setExportBoxEnabled: (enabled: boolean) => void;
   setExportBoxWidthMm: (mm: number) => void;
   setExportBoxHeightMm: (mm: number) => void;
-  setExportBoxCenterPx: (pos: { x: number; y: number } | null) => void;
+  setExportBoxCenter: (pos: { x: number; y: number } | null) => void;
 
   // Two-gene coexpression mode.
   coexpressEnabled: boolean;
@@ -263,6 +276,7 @@ const initialState = {
   selectedCelltypes: new Set<string>(),
   otherSelections: {} as Record<string, string[]>,
   selectionCombine: "any" as SelectionCombine,
+  colorColumn: null as string | null,
   selectAcrossColumns: readSelectAcrossColumns(),
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
   numericalScaleMax: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MAX,
@@ -275,6 +289,7 @@ const initialState = {
   clusterVersion: 0,
   cameraResetSignal: 0,
   savedCamera: null as VisualizationState["savedCamera"],
+  linkCamera: null as VisualizationState["savedCamera"],
   orbitSpeed: 1.0,
   orbitYBob: 0.3,
   targetFilterEnabled: false,
@@ -306,6 +321,7 @@ const initialState = {
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
   unselectedShapesAlpha: 1 as number,
+  shapesShowWidthMm: (SHAPES_SHOW_WIDTH / 1000) as number,
   hideZeroExpression: false,
   whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
@@ -326,7 +342,7 @@ const initialState = {
   exportBoxEnabled: false,
   exportBoxWidthMm: 1,
   exportBoxHeightMm: 1,
-  exportBoxCenterPx: null as { x: number; y: number } | null,
+  exportBoxCenter: null as { x: number; y: number } | null,
   transformColumn: null as string | null,
   activeSampleId: null as string | null,
   sampleTransforms: new Map<string, SampleTransform>(),
@@ -570,6 +586,10 @@ export function createVisualizationStoreInstance() {
       set({ selectionCombine: combine });
     },
 
+    setColorColumn: (column) => {
+      set({ colorColumn: column });
+    },
+
     setSelectAcrossColumns: (on) => {
       writeSelectAcrossColumns(on);
       // Off, what was kept for the other columns goes with it
@@ -805,7 +825,7 @@ export function createVisualizationStoreInstance() {
     setExportBoxWidthMm: (mm) => set({ exportBoxWidthMm: Math.max(0.01, mm) }),
     setExportBoxHeightMm: (mm) =>
       set({ exportBoxHeightMm: Math.max(0.01, mm) }),
-    setExportBoxCenterPx: (pos) => set({ exportBoxCenterPx: pos }),
+    setExportBoxCenter: (pos) => set({ exportBoxCenter: pos }),
 
     setCoexpressEnabled: (on) => {
       set({ coexpressEnabled: on });
@@ -870,6 +890,10 @@ export function createVisualizationStoreInstance() {
 
     setSavedCamera: (camera) => {
       set({ savedCamera: camera });
+    },
+
+    setLinkCamera: (camera) => {
+      set({ linkCamera: camera });
     },
 
     setWhiteBackground: (white) => {
