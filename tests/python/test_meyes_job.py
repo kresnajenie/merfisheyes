@@ -87,8 +87,8 @@ def test_a_stop_file_stops_the_step_and_what_it_started(tmp_path):
                          **({} if os.name == "nt" else {"start_new_session": True}))
     wait(d, "running")
     t = time.time()
-    while not pids.exists() and time.time() - t < 10:
-        time.sleep(0.1)
+    while not (pids.exists() and pids.read_text().strip()) and time.time() - t < 10:
+        time.sleep(0.1)                                            # created before it is written
     grandchild = int(pids.read_text())
     (d / "stop").write_text("")
     wait(d, "stopped", 10)
