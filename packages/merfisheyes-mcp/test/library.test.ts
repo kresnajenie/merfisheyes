@@ -307,3 +307,24 @@ it("measuredPrefix: every gene starting so, its datasets as measured() gives the
   expect(await index.measuredPrefix("g")).toEqual({ symbols: [], truncated: false });
   expect(await index.measuredPrefix("gad", { limit: 0 })).toEqual({ symbols: [], truncated: true });
 });
+
+it("filters on an H&E or IF image, leaving out rows that record neither", async () => {
+  const index = await libraryIndex(FIXTURE);
+  // the fixture predates the image columns: every row reads them as null
+  expect(index.rows.every((r) => r.hne_image === null && r.if_image === null)).toBe(true);
+  const rows = index.rows.map((r, i) => ({
+    ...r,
+    hne_image: i < 10 ? (i % 2 === 0) : null,
+    if_image: i >= 5 && i < 15 ? (i % 3 === 0 ? "true" : "false") : null,
+  })) as unknown as typeof index.rows;
+  const withImages = { ...index, rows };
+  const he = await search(withImages, { collapse_rereleases: false, image: ["he"] });
+
+  expect(he.total).toBe(5); // rows 0, 2, 4, 6, 8
+  expect(he.notes.join(" ")).toMatch(/53 datasets .* record no image information/);
+  const either = await search(withImages, { collapse_rereleases: false, image: ["he", "if"] });
+
+  // known: rows 0–14; true: H&E 0,2,4,6,8 or IF 6,9,12 → 0,2,4,6,8,9,12
+  expect(either.total).toBe(7);
+  expect(either.notes.join(" ")).toMatch(/48 datasets .* record no image information/);
+});

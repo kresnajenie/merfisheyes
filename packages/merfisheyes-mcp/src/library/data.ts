@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 
 import {
-  type AsyncBuffer,
-  type FileMetaData,
   asyncBufferFromUrl,
   cachedAsyncBuffer,
+  parquetMetadata,
   parquetMetadataAsync,
   parquetReadObjects,
+  type AsyncBuffer,
+  type FileMetaData,
 } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 
@@ -64,6 +65,8 @@ export const CATALOG_COLUMNS = [
   "doi",
   "pmid",
   "modality",
+  "hne_image",
+  "if_image",
   "obs_unit",
   "timepoint",
   "timepoint_kind",
@@ -211,9 +214,12 @@ async function readParquet(
   buf: ArrayBuffer,
   columns: readonly string[],
 ): Promise<Record<string, unknown>[]> {
+  // an index built before a column existed still loads: the column reads as null
+  const have = new Set(parquetMetadata(buf).schema.map((s) => s.name));
+
   return (await parquetReadObjects({
     file: buf,
-    columns: [...columns],
+    columns: columns.filter((c) => have.has(c)),
     compressors,
   })) as Record<string, unknown>[];
 }

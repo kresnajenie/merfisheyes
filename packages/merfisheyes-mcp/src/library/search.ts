@@ -34,6 +34,8 @@ export interface Filters {
   kind?: string[];
   metadata_from?: string[];
   modality?: string;
+  /** Has an H&E ("he") or immunofluorescence ("if") image: any listed. */
+  image?: ("he" | "if")[];
   sex?: string;
   age_days_min?: number;
   age_days_max?: number;
@@ -492,6 +494,18 @@ export async function search(
 
         return d >= lo && d <= hi;
       },
+    );
+  }
+  if (f.image?.length) {
+    // SpatialData-DB booleans; our rows record none (null): left out, said so
+    const col = { he: "hne_image", if: "if_image" } as const;
+    const fact = (v: unknown) => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
+    const want = f.image.map((k) => col[k]);
+
+    sparse(
+      "image information",
+      (r) => want.some((c) => fact(r[c]) !== null),
+      (r) => want.some((c) => fact(r[c]) === true),
     );
   }
   if (f.sex) {

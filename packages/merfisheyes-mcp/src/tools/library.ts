@@ -58,6 +58,10 @@ const filterShape = {
     .string()
     .optional()
     .describe('"RNA", "protein", "Metabolomics", "Epigenomics"'),
+  image: z
+    .array(z.enum(["he", "if"]))
+    .optional()
+    .describe('Has an H&E ("he") or immunofluorescence ("if") image, any listed; rows that record neither are left out'),
   sex: z.enum(["male", "female"]).optional(),
   age_days_min: z
     .number()
