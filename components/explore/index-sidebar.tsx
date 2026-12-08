@@ -573,6 +573,58 @@ function AgeFilter({
   );
 }
 
+/** A facet chosen one value at a time ("any" or one), with counts. */
+function RadioFacet({
+  title,
+  name,
+  facet,
+  selected,
+  onPick,
+}: {
+  title: string;
+  name: string;
+  facet?: Facet;
+  selected?: string;
+  onPick: (v: string | undefined) => void;
+}) {
+  const values = facet?.values ?? [];
+
+  if (values.length === 0 && !selected) return null;
+  const list = [
+    { value: "", count: undefined as number | undefined },
+    ...(selected && !values.some((v) => v.value === selected)
+      ? [{ value: selected, count: 0 }]
+      : []),
+    ...values,
+  ];
+
+  return (
+    <section className="flex flex-col gap-1 border-t border-default-200 py-3">
+      <h3 className={HEADING}>{title}</h3>
+      {list.map((v) => (
+        <label
+          key={v.value || "any"}
+          className="flex items-center gap-2 min-h-8 text-sm cursor-pointer"
+        >
+          <input
+            checked={(selected ?? "") === v.value}
+            className={`w-4 h-4 ${ACCENT}`}
+            name={name}
+            type="radio"
+            onChange={() => onPick(v.value || undefined)}
+          />
+          <span
+            className={`flex-1 ${(selected ?? "") === v.value && v.value ? "font-semibold" : ""}`}
+          >
+            {v.value || "any"}
+          </span>
+          {v.count !== undefined && <Count n={v.count} />}
+        </label>
+      ))}
+    </section>
+  );
+}
+
 function SidebarPanel({
   value,
   onChange,
@@ -584,8 +636,6 @@ function SidebarPanel({
   facets: SidebarFacets | null;
   loading: boolean;
 }) {
-  const sex = facets?.sex.values ?? [];
-
   return (
     <div
       aria-busy={loading}
@@ -614,6 +664,13 @@ function SidebarPanel({
           onChange({ ...value, organism: toggle(value.organism, v) })
         }
       />
+      <RadioFacet
+        facet={facets?.modality}
+        name="sidebar-modality"
+        selected={value.modality}
+        title="Modality"
+        onPick={(v) => onChange({ ...value, modality: v })}
+      />
       <TissueTree
         selected={value.tissue}
         tree={facets?.tissue.tree ?? []}
@@ -636,6 +693,17 @@ function SidebarPanel({
         }
       />
       <Checklist
+        facet={facets?.image}
+        selected={value.images}
+        title="Images"
+        onToggle={(v) =>
+          onChange({
+            ...value,
+            images: toggle(value.images, v) as SidebarFilters["images"],
+          })
+        }
+      />
+      <Checklist
         facet={facets?.disease}
         selected={value.disease}
         title="Disease"
@@ -643,32 +711,13 @@ function SidebarPanel({
           onChange({ ...value, disease: toggle(value.disease, v) })
         }
       />
-      {sex.length > 0 && (
-        <section className="flex flex-col gap-1 border-t border-default-200 py-3">
-          <h3 className={HEADING}>Sex</h3>
-          {[{ value: "", count: undefined }, ...sex].map((s) => (
-            <label
-              key={s.value || "any"}
-              className="flex items-center gap-2 min-h-8 text-sm cursor-pointer"
-            >
-              <input
-                checked={(value.sex ?? "") === s.value}
-                className={`w-4 h-4 ${ACCENT}`}
-                name="sidebar-sex"
-                type="radio"
-                onChange={() =>
-                  onChange({
-                    ...value,
-                    sex: (s.value || undefined) as SidebarFilters["sex"],
-                  })
-                }
-              />
-              <span className="flex-1">{s.value || "any"}</span>
-              {s.count !== undefined && <Count n={s.count} />}
-            </label>
-          ))}
-        </section>
-      )}
+      <RadioFacet
+        facet={facets?.sex}
+        name="sidebar-sex"
+        selected={value.sex}
+        title="Sex"
+        onPick={(v) => onChange({ ...value, sex: v as SidebarFilters["sex"] })}
+      />
       <Checklist
         facet={facets?.metadataFrom}
         labelOf={(v) => METADATA_LABELS[v] ?? v}

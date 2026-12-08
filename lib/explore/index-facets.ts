@@ -23,6 +23,10 @@ export interface FacetRow {
   meyes_metadata_from?: unknown;
   timepoint_kind?: unknown;
   timepoint_days?: unknown;
+  /** "RNA", "protein", … or several joined by "|" */
+  modality?: unknown;
+  hne_image?: unknown;
+  if_image?: unknown;
 }
 
 export interface FacetSource {
@@ -67,6 +71,11 @@ export interface SidebarFacets {
   disease: Facet;
   sex: Facet;
   metadataFrom: Facet;
+  /** A dataset of several modalities counts under each. */
+  modality: Facet;
+  /** Datasets recording each image; `unrecorded`: neither fact recorded.
+   * Empty until the index loads the image columns. */
+  image: Facet;
   tissue: { tree: TissueNode[]; unrecorded: number };
   age: {
     recorded: number;
@@ -109,6 +118,64 @@ function count(
         ? { value, label: l, count: n }
         : { value, count: n };
     });
+
+  return { values, unrecorded };
+}
+
+/** A facet whose value may list several, joined by "|". */
+function countSplit(rows: FacetRow[], get: (r: FacetRow) => unknown): Facet {
+  const m = new Map<string, number>();
+  let unrecorded = 0;
+
+  for (const r of rows) {
+    const parts = (text(get(r)) ?? "")
+      .split("|")
+      .map((p) => p.trim())
+      .filter((p) => p && p !== "unknown");
+
+    if (parts.length === 0) unrecorded++;
+    for (const p of new Set(parts)) m.set(p, (m.get(p) ?? 0) + 1);
+  }
+
+  return {
+    values: [...m.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([value, count]) => ({ value, count })),
+    unrecorded,
+  };
+}
+
+const IMAGE_LABELS = { he: "H&E image", if: "Immunofluorescence image" };
+
+const flag = (v: unknown): boolean | null =>
+  v === true || v === "true" || v === "True"
+    ? true
+    : v === false || v === "false" || v === "False"
+      ? false
+      : null;
+
+/** How many datasets record each image; none when the columns are absent. */
+export function imageFacet(rows: FacetRow[]): Facet {
+  let he = 0;
+  let iff = 0;
+  let unrecorded = 0;
+
+  for (const r of rows) {
+    const h = flag(r.hne_image);
+    const i = flag(r.if_image);
+
+    if (h === null && i === null) unrecorded++;
+    if (h) he++;
+    if (i) iff++;
+  }
+  const values = (
+    [
+      ["he", he],
+      ["if", iff],
+    ] as const
+  )
+    .filter(([, n]) => n > 0)
+    .map(([value, count]) => ({ value, label: IMAGE_LABELS[value], count }));
 
   return { values, unrecorded };
 }
@@ -189,16 +256,19 @@ export async function sidebarFacets(
   const rowsOf = (ids: Set<string>) =>
     [...ids].map((id) => src.row(id)).filter((r): r is FacetRow => !!r);
 
-  const [all, org, tech, dis, sex, from, tis, age] = await Promise.all([
-    src.match(f),
-    src.match(without(f, "organism")),
-    src.match(without(f, "technology")),
-    src.match(without(f, "disease")),
-    src.match(without(f, "sex")),
-    src.match(without(f, "metadataFrom")),
-    src.match(without(f, "tissue")),
-    src.match(without(f, "age")),
-  ]);
+  const [all, org, tech, dis, sex, from, tis, age, mod, img] =
+    await Promise.all([
+      src.match(f),
+      src.match(without(f, "organism")),
+      src.match(without(f, "technology")),
+      src.match(without(f, "disease")),
+      src.match(without(f, "sex")),
+      src.match(without(f, "metadataFrom")),
+      src.match(without(f, "tissue")),
+      src.match(without(f, "age")),
+      src.match(without(f, "modality")),
+      src.match(without(f, "images")),
+    ]);
 
   return {
     release: src.release,
@@ -214,6 +284,8 @@ export async function sidebarFacets(
     disease: count(rowsOf(dis.ids), (r) => r.disease),
     sex: count(rowsOf(sex.ids), (r) => r.meyes_sex),
     metadataFrom: count(rowsOf(from.ids), (r) => r.meyes_metadata_from),
+    modality: countSplit(rowsOf(mod.ids), (r) => r.modality),
+    image: imageFacet(rowsOf(img.ids)),
     tissue: tissueTree(rowsOf(tis.ids)),
     age: ageSummary(rowsOf(age.ids)),
   };

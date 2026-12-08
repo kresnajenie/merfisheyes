@@ -645,6 +645,15 @@ unchanged. Seen on a local dev server against the 11-23 index (desktop,
 phone, drawer); the result grid needs the production database, so results
 are to be checked on dev.
 
+*Modality and images added 2026-12-07 (user):* `modality=` (one; a dataset
+of several counts under each — RNA 7,893, protein 4,471, metabolomics 428,
+epigenomics 52 on the 11-23 index) and `image=he|if` (an H&E or
+immunofluorescence image recorded; SpatialData-DB's `hne_image` /
+`if_image`). Images are filtered by the package's `image` filter, which the
+MCP session is adding (with the two columns loaded and a "left out" note);
+until it lands the sidebar shows no image section, so nothing filters out
+of sight.
+
 **Gate:** a person finds "mouse hippocampus, 1–12 months, measures Gad1"
 in under the BUDGETS.md interaction budget; an upload with a free-text
 tissue is turned into a term or held for review.

@@ -12,7 +12,11 @@ import {
   toLibraryFilters,
   without,
 } from "@/lib/explore/index-query";
-import { sidebarFacets, tissueTree } from "@/lib/explore/index-facets";
+import {
+  imageFacet,
+  sidebarFacets,
+  tissueTree,
+} from "@/lib/explore/index-facets";
 
 /**
  * The Explore sidebar's filters and counts (docs/plans/METADATA.md steps 6
@@ -173,5 +177,57 @@ describe("sidebar counts", () => {
 
     expect(r.total).toBe(0);
     expect(r.unknown).toMatch(/unicorn/);
+  });
+});
+
+describe("modality and images", () => {
+  it("reads one modality and the image kinds it knows", () => {
+    const f = parseSidebar(
+      new URLSearchParams("modality=protein&image=he&image=if&image=xray"),
+    );
+
+    expect(f).toEqual({ modality: "protein", images: ["he", "if"] });
+    expect(indexOnly(f)).toBe(true);
+    expect(sidebarParams(f).toString()).toBe("modality=protein&image=he&image=if");
+    expect(toLibraryFilters(f)).toMatchObject({ modality: "protein", image: ["he", "if"] });
+  });
+
+  it("counts a dataset of several modalities under each, and images where recorded", async () => {
+    const rows: Record<string, FacetRow> = {
+      r1: { modality: "RNA", hne_image: true, if_image: false },
+      r2: { modality: "RNA|protein", hne_image: "True", if_image: "True" },
+      r3: { modality: "protein", hne_image: false },
+      r4: { modality: "unknown" },
+    };
+    const src: FacetSource = {
+      release: "t",
+      row: (id) => rows[id],
+      technologyLabel: () => undefined,
+      match: async () => ({ ids: new Set(Object.keys(rows)), notes: [] }),
+    };
+    const r = await sidebarFacets(src, {});
+
+    expect(r.modality).toEqual({
+      // equal counts: alphabetical, case aside
+      values: [
+        { value: "protein", count: 2 },
+        { value: "RNA", count: 2 },
+      ],
+      unrecorded: 1,
+    });
+    expect(r.image).toEqual({
+      values: [
+        { value: "he", label: "H&E image", count: 2 },
+        { value: "if", label: "Immunofluorescence image", count: 1 },
+      ],
+      unrecorded: 1,
+    });
+  });
+
+  it("offers no image values while the index has no image columns", () => {
+    expect(imageFacet([{ organism: "mouse" }, { organism: "human" }])).toEqual({
+      values: [],
+      unrecorded: 2,
+    });
   });
 });
