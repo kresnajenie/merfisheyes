@@ -8,11 +8,17 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-11-14): steps
-1–4 done and released; 0.1.0 on npm; D1a built, not committed. After the
-meeting with Tim Treis: metadata has its own plan
-([METADATA.md](METADATA.md)), and the site itself becomes the MCP server
-(pillar E).** Keep it current: a step that changes a fact or a decision edits this file in the
+decisions taken, the steps with their gates. **Status (2026-12-07):
+- The package is at 0.5.2 (npm 0.5.0 published; 0.5.1 and 0.5.2 wait for
+  the user).
+- `/mcp` (pillar E1–E3) has been live on www since 11-16. It serves the
+  package's tools and requires sign-in.
+- The library search (B) answers from the published index (meyes-index-2026-11-23).
+- Raw MERFISH runs (D) have their own plan ([RAW-MERFISH.md](RAW-MERFISH.md)).
+- Next: `/mcp` reports the package's version and logs each tool call, then
+  feature/mcp merges into develop and a fresh Claude session tests it on dev
+  ([§E, 2026-12-07](#pillar-e--the-site-is-the-mcp-server-a-connector-no-install)).
+- The index's daily rebuild waits until `/mcp` is dialed in.** Keep it current: a step that changes a fact or a decision edits this file in the
 same commit. Branch: `feature/mcp` (from `bil/pipeline-dry-run`). The
 contract the steps build is [docs/specs/MCP-PROTOCOL.md](../specs/MCP-PROTOCOL.md).
 
@@ -784,6 +790,36 @@ no `open`, API failures as tool errors); a local site answers 401 with the
 for CI (consent for `/mcp` limited to one project, tools as that person,
 a `/mcp` token refused by the agent API, disconnect refuses it). Left for
 the gate: that suite in CI, then connecting from claude.ai once released.
+
+**Live, and dialed in (2026-12-07).** E1–E3 reached www with the 11-16
+release. A session connected with `claude mcp add --transport http` asked
+one library question on the live site ("mouse brain, Gad1 in ≥ 5 % of
+cells" → 1,067 datasets) and got its answer in one call from
+meyes-index-2026-11-23.
+
+Decided by the user:
+- **Sign-in stays required** (it may change later).
+- **Each tool call is logged to a table, without its arguments.**
+
+Built:
+- **The version.** `/mcp` reports the package's version (`VERSION` from
+  `src/config.ts`), which said 0.4.0 by hand.
+- **The usage log.** Each call through `/mcp` writes one `agent_tool_calls`
+  row: tool, user, grant, client name, milliseconds, `ok` or `error`, and the
+  version. Never the arguments or an error's text: either can hold what
+  someone asked. The tools are timed where they are registered
+  (`timeTools`, `lib/mcp/server.ts`), and the row is written after the
+  response (`lib/mcp/usage.ts`, `next/server` `after`). A failed write is
+  only logged, so it never changes an answer.
+- **The newest index.** It is `.index/latest/`, the package's default
+  address; a rebuild is picked up when its `release_info.json` changes.
+
+Next:
+1. feature/mcp → develop. feature/metadata follows; it brings `matchIds`
+   and the image filter into the same package files.
+2. A fresh Claude session on dev answers library questions whose answers
+   are worked out independently from `catalog.parquet`.
+3. E4 (long queries as jobs) and E5 (a tab driven through the site).
 
 ### Pillar F — Compute and writes
 

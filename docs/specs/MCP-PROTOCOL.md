@@ -455,6 +455,15 @@ connector (`<issuer>/mcp`); a token is for exactly one (RFC 8707), so a
   server code can fill — the same visibility, scopes, rate limits and
   answers as over HTTP; failures become tool errors with the connector's
   advice (reconnect, not `meyes_sign_in`).
+- **Version:** `serverInfo.version` is the package's `VERSION`
+  (`src/config.ts`), the same number as the npm package.
+- **Usage log:** each tool call writes one row to `agent_tool_calls`
+  (`lib/mcp/usage.ts`): the tool's name, the user, the grant and the
+  client's name (for a signed-in caller), its duration in milliseconds,
+  `ok` or `error`, and the version. **Never the arguments or an error's
+  text**, because either can hold what someone asked. The row is written
+  after the answer is sent (`after`). A failed write is only logged to the
+  console, so it never changes or delays an answer.
 
 ## 7. The bridge (step 5)
 
