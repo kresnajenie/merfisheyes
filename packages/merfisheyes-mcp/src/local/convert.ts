@@ -183,8 +183,23 @@ export function startDetached(
   const runner = prepare ? join(dirname(prepare), "meyes_job.py") : null;
 
   if (!runner || !existsSync(runner)) throw new Error(PIPELINE_MISSING);
+  // a step started again keeps what its earlier runs logged (why each one ended), in earlier.txt
+  const read = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
+  const before = read("earlier.txt");
+  const last = read("log.txt");
+  const was = runnerState(dir);
+
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
+  if (before || last) {
+    const when = was?.started ? new Date(was.started * 1000).toISOString() : "?";
+    const how = `${was?.state ?? "?"}${was?.code !== undefined ? `, exit ${was.code}` : ""}`;
+
+    writeFileSync(
+      join(dir, "earlier.txt"),
+      before + (last ? `=== a run started ${when} (${how}) ===\n${last}\n` : ""),
+    );
+  }
   const child = spawn(
     python,
     [runner, dir, ...(nice ? ["--nice", String(nice)] : []), ...(what ? ["--what", what] : []), "--", python, ...args],
@@ -603,9 +618,20 @@ export interface Converted {
   /** True when an earlier conversion of the same input was reused. */
   reused: boolean;
   seconds: number;
-  /** A raw run's work folder, kept beside the store, and its size. */
+  /** A raw run's work folder, kept in the output's .merfisheyes/, and its size. */
   kept?: { work: string; gb: number } | null;
+  /** A raw run: sets the conversion left out (set → why), to try again. */
+  leftOut?: Record<string, string>;
+  /** A raw run: fields skipped because their decoded files cannot be read (set → fields). */
+  fieldsSkipped?: Record<string, string[]>;
+  /** A raw run: sets converted with a caveat to check (set → what). */
+  flagged?: Record<string, string>;
 }
+
+/** Inside an output folder: what MERFISHEYES keeps for it (the job, its
+ * work files, the store while it is written), never part of the dataset —
+ * the viewer, an upload and a dropped folder all skip dot-folders. */
+export const MANAGED = ".merfisheyes";
 
 const EXIT: Record<number, string> = {
   2: "MERFISHEYES does not recognise this as spatial data: it opens a SpatialData store, an .h5ad (with obsm['spatial']), a Xenium export, a MERSCOPE region, a Visium output, a raw MERFISH run (final_spots/ + final_mats/) or a molecule table (gene, x, y columns)",
@@ -639,6 +665,9 @@ export interface ConvertOptions {
   rawImages?: number[];
   /** A raw run: leave out cells with fewer molecules. */
   minMolecules?: number;
+  /** A run saved field by field: stop at the first field or set that cannot
+   * be read or placed (default: skip it and report it at the end). */
+  strict?: boolean;
   /** Leiden clusters and their DE stats in the table. */
   cluster?: boolean;
   /** Cell types with MapMyCells against this reference folder. */
@@ -680,7 +709,7 @@ function folderBytes(dir: string): number {
   return n;
 }
 
-/** The work folder a raw run's conversion kept beside its store (the baseline
+/** The work folder a raw run's conversion kept (in the output's .merfisheyes/, or beside it before 0.5.2: the baseline
  * shape a later conversion with more sets reuses), and its size — or null. */
 export function keptWork(store: string): { work: string; gb: number } | null {
   const rec = readConversion(store);
@@ -743,6 +772,7 @@ export async function convert(
     library: opts.library,
     rawImages: opts.rawImages,
     minMolecules: opts.minMolecules || undefined,
+    strict: opts.strict || undefined,
     cluster: opts.cluster,
     mapmycells: opts.mapmycells
       ? { reference: resolve(opts.mapmycells.reference), species: opts.mapmycells.species ?? "mouse" }
@@ -757,7 +787,11 @@ export async function convert(
   const folder = opts.out
     ? resolve(opts.out)
     : join(cacheRoot(), `${name}-${id}`);
-  const stamp = join(folder, ".merfisheyes-source.json");
+  const managedDir = join(folder, MANAGED);
+  // what the folder was converted from (older conversions kept it at the top)
+  const stamp = [join(managedDir, "source.json"), join(folder, ".merfisheyes-source.json")].find((f) =>
+    existsSync(f),
+  ) ?? join(managedDir, "source.json");
   const print = fingerprint(abs);
   const same = (file: string) => {
     try {
@@ -775,14 +809,18 @@ export async function convert(
   // a folder converted from this run before (by this tool, or by prepare.py
   // by hand: its store records the run) may be converted again, e.g. with
   // more sets; the work folder of that conversion is used again
-  const before = opts.out && existsSync(folder) ? readConversion(folder) : null;
+  const before = existsSync(folder) ? readConversion(folder) : null;
   const ours =
     existsSync(stamp) ||
+    existsSync(managedDir) ||
     (before !== null && (String(before.run) === abs || abs.startsWith(`${String(before.run)}/`)));
 
-  if (existsSync(stamp) && same(stamp))
+  // reused unless it left sets out: the same call again tries only those
+  const incomplete = Object.keys((before?.left_out as Record<string, string>) ?? {}).length > 0;
+
+  if (existsSync(stamp) && same(stamp) && !incomplete)
     return { folder, reused: true, seconds: 0 };
-  if (opts.out && existsSync(folder) && readdirSync(folder).length && !ours)
+  if (opts.out && existsSync(folder) && readdirSync(folder).some((n) => n !== MANAGED) && !ours)
     throw new Error(
       `${folder} is not empty and holds no earlier conversion of ${abs}: give a new or empty folder.`,
     );
@@ -797,15 +835,17 @@ export async function convert(
   const { python, managed } = await pipelinePython(requirements);
 
   if (options.mapmycells) process.env.MERFISHEYES_MMC_PYTHON = mapmycellsPython(); // SetupNeeded when not set up
-  // One work folder per output, kept when the server stops mid-way: a raw
-  // run resumes there; anything else starts again. A run saved field by
-  // field keeps its baseline shape in <output>.work (or where its store
-  // says), so a later conversion with more sets builds only those.
-  const work = `${folder}.partial`;
-  const marker = `${work}.json`; // beside it: prepare.py wants the folder empty
-  const runner = `${work}.job`;
+  // Everything but the result goes in <output>/.merfisheyes/: the store is
+  // written in partial/ (kept when the server stops mid-way: a raw run
+  // resumes there; anything else starts again) and moved up when it is
+  // done; the job's status and log in job/; a run saved field by field
+  // keeps its baseline shape in work/ (or where its store says, e.g. an
+  // older <output>.work), so a later conversion builds only the sets it lacks.
+  const work = join(managedDir, "partial");
+  const marker = join(managedDir, "partial.json"); // beside it: prepare.py wants the folder empty
+  const runner = join(managedDir, "job");
   const baseline =
-    before && typeof before.work === "string" && existsSync(before.work) ? before.work : `${folder}.work`;
+    before && typeof before.work === "string" && existsSync(before.work) ? before.work : join(managedDir, "work");
   const was = existsSync(marker) && same(marker) ? runnerState(runner) : null;
   let result: { code: number; output: string[]; state?: string };
   const started = Date.now();
@@ -849,6 +889,7 @@ export async function convert(
         ? ["--raw-images", options.rawImages.length ? options.rawImages.join(",") : "none"]
         : []),
       ...(options.minMolecules ? ["--min-molecules", String(options.minMolecules)] : []),
+      ...(options.strict ? ["--strict"] : []),
       ...(options.cluster ? ["--cluster"] : []),
       ...(options.mapmycells
         ? ["--mapmycells", options.mapmycells.reference, "--species", options.mapmycells.species]
@@ -897,8 +938,17 @@ export async function convert(
     );
   }
   rmSync(marker, { force: true });
+  // the result replaces what an earlier conversion wrote under the same
+  // names (the store, mapping.json, stats.json); anything else the person
+  // keeps in the folder stays
+  for (const name of readdirSync(work)) {
+    rmSync(join(folder, name), { recursive: true, force: true });
+    renameSync(join(work, name), join(folder, name));
+  }
+  rmSync(work, { recursive: true, force: true });
+  rmSync(join(folder, ".merfisheyes-source.json"), { force: true }); // an older conversion's
   writeFileSync(
-    join(work, ".merfisheyes-source.json"),
+    join(managedDir, "source.json"),
     JSON.stringify(
       {
         input: abs,
@@ -910,8 +960,18 @@ export async function convert(
       2,
     ),
   );
-  rmSync(folder, { recursive: true, force: true });
-  renameSync(work, folder);
+  const rec = readConversion(folder);
+  const leftOut = (rec?.left_out as Record<string, string>) ?? {};
+  const fieldsSkipped = (rec?.fields_skipped as Record<string, string[]>) ?? {};
+  const flagged = (rec?.flagged as Record<string, string>) ?? {};
 
-  return { folder, reused: false, seconds: (Date.now() - started) / 1000, kept: keptWork(folder) };
+  return {
+    folder,
+    reused: false,
+    seconds: (Date.now() - started) / 1000,
+    kept: keptWork(folder),
+    ...(Object.keys(leftOut).length ? { leftOut } : {}),
+    ...(Object.keys(fieldsSkipped).length ? { fieldsSkipped } : {}),
+    ...(Object.keys(flagged).length ? { flagged } : {}),
+  };
 }

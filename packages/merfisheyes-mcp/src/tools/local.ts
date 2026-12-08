@@ -50,6 +50,7 @@ type OpenArgs = {
   library?: string;
   raw_images?: number[];
   min_molecules?: number;
+  strict?: boolean;
   cluster?: boolean;
   mapmycells?: { reference: string; species?: "mouse" | "human" };
   metadata?: Record<string, string>;
@@ -75,6 +76,7 @@ async function openAndDescribe(
     library: a.library,
     rawImages: a.raw_images,
     minMolecules: a.min_molecules,
+    strict: a.strict,
     cluster: a.cluster ?? (raw ? true : undefined),
     mapmycells: a.mapmycells,
     onRunner,
@@ -186,6 +188,12 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
           .max(100000)
           .optional()
           .describe("Raw run: leave out cells with fewer molecules"),
+        strict: z
+          .boolean()
+          .optional()
+          .describe(
+            "Field run: stop at the first field or set that cannot be read or placed (default: skip it, convert the rest, report it at the end)",
+          ),
         cluster: z
           .boolean()
           .optional()
@@ -409,7 +417,15 @@ function openedText(
   path: string,
   served: string,
   link: string,
-  converted: { reused: boolean; folder: string; seconds: number; kept?: { work: string; gb: number } | null } | null,
+  converted: {
+    reused: boolean;
+    folder: string;
+    seconds: number;
+    kept?: { work: string; gb: number } | null;
+    leftOut?: Record<string, string>;
+    fieldsSkipped?: Record<string, string[]>;
+    flagged?: Record<string, string>;
+  } | null,
   open: boolean,
 ): string {
   return [
@@ -418,9 +434,30 @@ function openedText(
           converted.reused
             ? `${path} was converted before and has not changed since: reusing ${converted.folder}.`
             : `Converted ${path} with MERFISHEYES's pipeline in ${Math.round(converted.seconds)} s into ${converted.folder} (the input is unchanged). The conversion validated the store: there is nothing to check by hand.`,
+          ...(converted.leftOut
+            ? [
+                `Left out (the conversion went on without them; tell the person each and why): ${Object.entries(converted.leftOut)
+                  .map(([k, why]) => `set ${k} — ${why}`)
+                  .join("; ")}. The same call again, into the same output, tries only these sets (the others are reused) and writes the store again.`,
+              ]
+            : []),
+          ...(converted.flagged
+            ? [
+                `Converted with a caveat (tell the person; show them in the view): ${Object.entries(converted.flagged)
+                  .map(([k, why]) => `set ${k} — ${why}`)
+                  .join("; ")}.`,
+              ]
+            : []),
+          ...(converted.fieldsSkipped
+            ? [
+                `Fields skipped, their decoded files cannot be read (holes one field wide; tell the person): ${Object.entries(converted.fieldsSkipped)
+                  .map(([k, f]) => `set ${k}: ${f.join(", ")}`)
+                  .join("; ")}. Once they are decoded again, the same call rebuilds only those sets.`,
+              ]
+            : []),
           ...(converted.kept && !converted.reused
             ? [
-                `Its work folder ${converted.kept.work} (${converted.kept.gb} GB) is kept: a later conversion with more sets of this run builds only those from it. Ask the person whether to delete it now (meyes_job with tidy="${converted.folder}"); if they do, more sets later means building every set again.`,
+                `Its work files ${converted.kept.work} (${converted.kept.gb} GB) are kept: adding sets, or redoing ones left out, builds only those from them. Ask the person whether they are done with this run (then meyes_job with tidy="${converted.folder}" deletes them; more sets later means building every set again) or still reprocessing it (keep them).${converted.leftOut ? " Sets were left out: keeping them is what lets those be added without building everything again." : ""}`,
               ]
             : []),
         ]

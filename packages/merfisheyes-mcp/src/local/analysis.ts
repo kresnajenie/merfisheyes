@@ -9,6 +9,7 @@ import {
   cacheRoot,
   findPrepare,
   follow,
+  MANAGED,
   PIPELINE_MISSING,
   pipelinePython,
   runnerState,
@@ -118,15 +119,19 @@ export function resumeWith(
  * client may cut a tool call off after a few minutes). */
 export const WAIT_MS = Number(process.env.MERFISHEYES_JOB_WAIT_MS || 45_000);
 
-/** The workspace of a dataset: beside the cache, one per store. */
+/** The workspace of a dataset (labels, embeddings, figures, MapMyCells'
+ * answers): in the .merfisheyes/ folder of an output MERFISHEYES converted
+ * (kept with the dataset, gone with it), else in the cache — a store
+ * opened from elsewhere, maybe someone else's, is never written beside. A
+ * workspace made in the cache before stays there. */
 export function workspaceFor(d: OpenedDataset): string {
   const id = createHash("sha256").update(d.store).digest("hex").slice(0, 10);
+  const name = basename(d.store).replace(/\.zarr$/, "");
+  const cached = join(dirname(cacheRoot()), "analysis", `${name}-${id}`);
+  const folder = d.store.endsWith(".zarr") ? dirname(d.store) : d.store;
+  const managed = join(folder, MANAGED);
 
-  return join(
-    dirname(cacheRoot()),
-    "analysis",
-    `${basename(d.store).replace(/\.zarr$/, "")}-${id}`,
-  );
+  return !existsSync(cached) && existsSync(managed) ? join(managed, "analysis", name) : cached;
 }
 
 /** A script of MERFISHEYES's pipeline, beside prepare.py. */

@@ -47,7 +47,8 @@ import shutil
 import sys
 import time
 import zipfile
-from concurrent.futures import ProcessPoolExecutor
+import errno
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -141,6 +142,19 @@ class NotFields(Exception):
     """Not a field-by-field raw run, or a choice only the person can make."""
 
 
+class LeftOut(Exception):
+    """A set this conversion cannot place or read: left out, and the other sets go on (a long
+    conversion never stops to ask; the end says what was left out, and converting the same
+    output again tries only those sets). With strict, the conversion stops instead."""
+
+
+def fatal(e: BaseException) -> bool:
+    """Errors that are this computer's, not the data's: a full disk or no memory stops the
+    conversion whatever strict says (every later set would fail the same way)."""
+    return isinstance(e, (MemoryError, KeyboardInterrupt)) or (
+        isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS))
+
+
 IMAGE_DIRS = ("image", "images", "raw", "data")
 ANALYSIS_DIRS = ("analysis", "analyses", "processed", "output")
 UP = 6                  # how far above the folder the person named a run's root is looked for
@@ -207,6 +221,7 @@ class FieldSet:
     decode_dir: Path | None = None    # chosen
     mask_dir: Path | None = None
     positions: int = 0                # fields with an xml: what a complete decode covers
+    broken: dict = field(default_factory=dict)   # field → why its decoded file cannot be read: skipped
     _files: dict = field(default_factory=dict, repr=False)
 
     def _of(self, kind: str) -> dict[str, str]:
@@ -217,8 +232,29 @@ class FieldSet:
         return self._files[kind]
 
     def fields(self) -> list[str]:
-        """Fields with both a decoded file and an xml, in field order."""
-        return sorted(set(self._of("decoded")) & set(self._of("xml")), key=int)
+        """Fields with both a decoded file and an xml, in field order (not those found broken)."""
+        return sorted(set(self._of("decoded")) & set(self._of("xml")) - set(self.broken), key=int)
+
+    def find_broken(self, fovs: list[str] | None = None) -> dict[str, str]:
+        """Fields whose decoded file is not a readable zip holding the candidates (X3d, icodesN,
+        scoreA) — Sam's set 7 field 210 holds no scoreA — read from each zip's directory alone,
+        a few at a time (one small read a file). Recorded in `broken`, and left out of fields()."""
+        fovs = fovs if fovs is not None else self.fields()
+
+        def why(f):
+            try:
+                with np.load(self.decoded(f), allow_pickle=False) as z:
+                    missing = DECODED_MEMBERS - set(z.files)
+                return f"no {', '.join(sorted(missing))} in the file" if missing else None
+            except Exception as e:  # noqa: BLE001 — truncated, not a zip, unreadable
+                if fatal(e):
+                    raise
+                return f"unreadable ({type(e).__name__}: {e})"
+        with ThreadPoolExecutor(16) as ex:
+            for f, w in zip(fovs, ex.map(why, fovs)):
+                if w:
+                    self.broken[f] = w
+        return {f: self.broken[f] for f in fovs if f in self.broken}
 
     def decoded(self, fov: str) -> Path:
         return self.decode_dir / self._of("decoded")[fov]
@@ -579,6 +615,8 @@ def _peak(p0, g0, p1, g1):
     """The displacement peak between two fields' same-gene molecules (µm, sub-bin) and its
     sharpness: the peak over the tallest bin more than 2 µm from it (chance coincidences make
     peaks of their own — a ratio over the median bin, mostly empty, calls them sharp)."""
+    if not len(p0) or not len(p1):
+        return 0.0, None
     lo, hi = p1.min(0) - SEARCH_UM, p1.max(0) + SEARCH_UM
     near = (p0 > lo).all(1) & (p0 < hi).all(1)
     p0, g0 = p0[near], g0[near]
@@ -601,11 +639,19 @@ def _peak(p0, g0, p1, g1):
     return float(h.max() / max(elsewhere.max() if elsewhere.size else 0, 1.0)), close.mean(0) if len(close) else centre
 
 
-def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: tuple | None = None) -> dict:
+def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: tuple | None = None,
+              trusted: bool = False, n_pairs: int = PAIRS) -> dict:
     """Orientation, pixel size and the camera's rotation and scale for one set, from the
-    overlaps of up to PAIRS neighbouring fields chosen where the tissue is (largest decoded
+    overlaps of up to n_pairs neighbouring fields chosen where the tissue is (largest decoded
     files). `known` (pixel size, orientation), from another set of the run on the same scope,
-    is only confirmed — every orientation is tried only when it does not line up."""
+    is only confirmed — every orientation is tried only when it does not line up.
+
+    Not settled on PAIRS pairs, twice as many are tried. Still not settled, a `trusted` known
+    orientation (other sets of this run lined it up) is taken when it leads clearly — at least
+    half the pairs, and twice as many as the next — and the frame says so (`settled_by_run`):
+    Sam's sets 10 and 19 lined up 62 % of pairs with the run's orientation and 31 % with the
+    next; the other pairs, 60–235 k molecules a field, had no peak standing out of the chance
+    matches. Anything less raises NotFields (the set is left out)."""
     cut = max(cut, PLACE_CUT)
     fovs = fs.fields()
     stage = np.array([xml[f]["stage"] for f in fovs])
@@ -619,9 +665,9 @@ def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: 
             if g != f and abs(np.abs(d).max() - step) < 0.2 * step and np.abs(d).min() < 0.2 * step:
                 if (g, f) not in pairs and (f, g) not in pairs:
                     pairs.append((f, g))
-        if len(pairs) >= PAIRS:
+        if len(pairs) >= n_pairs:
             break
-    pairs = pairs[:PAIRS]
+    pairs = pairs[:n_pairs]
     info = xml[fovs[0]]
     w = info["pixels"]
     # pixel sizes the xml lists that tile: neighbours overlapping by 2–40 % of a field (a
@@ -633,6 +679,9 @@ def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: 
         x, c, _, _ = molecules(fs.decoded(f), cut, info["z_step"] or 1.0,
                                min(cands))
         mol[f] = (x[:, 1:3], c)
+    if not pairs or not any(len(m[0]) for m in mol.values()):
+        raise LeftOut(f"set {fs.id}: {'no two fields neighbour each other' if not pairs else f'no molecule scores ≥ {cut} in the fields placed by'}: nothing to place its fields by")
+
     def score(px, o):
         res = []
         for a, b in pairs:
@@ -660,6 +709,16 @@ def fit_frame(fs: FieldSet, xml: dict[str, dict], cut: float, log=print, known: 
     log(f"set {fs.id}: {len(pairs)} neighbour pairs; orientation {o} at {px} µm/px lines up {agree[best]:.0%}"
         f" of them (peaks {sharp:.0f}× the background); next, {second[1]} at {second[0]}: {agree[second]:.0%}")
     if agree[best] < 0.75 or agree[second] > 0.8 * agree[best]:
+        if n_pairs == PAIRS and len(pairs) == PAIRS:
+            log(f"set {fs.id}: not settled on {PAIRS} pairs: trying {2 * PAIRS}")
+            return fit_frame(fs, xml, cut, log, known=known, trusted=trusted, n_pairs=2 * PAIRS)
+        if trusted and known and tuple(best) == tuple(known) and agree[best] >= 0.5 \
+                and agree[second] <= 0.5 * agree[best]:
+            log(f"set {fs.id}: placed with the run's orientation {o}, which other sets lined up: here it lines up"
+                f" {agree[best]:.0%} of {len(pairs)} pairs, the next ({second[1]}) {agree[second]:.0%} — check its seams")
+            frame = _camera(fs, best, scores[best], pairs, stage, idx, info, w, agree[best],
+                            [second[1], second[0], float(agree[second])], log)
+            return {**frame, "settled_by_run": True}
         raise NotFields(f"set {fs.id}: the overlaps do not settle the fields' orientation ({o} lines up"
                         f" {agree[best]:.0%} of neighbour pairs, {second[1]} {agree[second]:.0%}) — is the tissue sparse"
                         " here, or are the stage positions wrong?")
@@ -793,6 +852,28 @@ def do_field(task: dict) -> dict:
                      Mgenes=np.array(task["genes"]), Mcounts=counts, Xum=xum.astype(np.float64))
             rep.update(cells=len(labels), in_cells=float(inside.mean()) if len(lab) else 0.0)
     return rep
+
+
+def safe_field(task: dict) -> dict:
+    """do_field, a field that fails being skipped rather than the set: a mask that cannot be read
+    leaves the field's molecules without cells; anything else leaves the field out (reported).
+    A full disk or no memory is raised: it is this computer's, not the field's."""
+    try:
+        return do_field(task)
+    except Exception as e:  # noqa: BLE001
+        if fatal(e):
+            raise
+        why = f"{type(e).__name__}: {e}"
+    if task.get("mask"):
+        try:
+            return {**do_field({**task, "mask": None}), "mask_skipped": why}
+        except Exception as e:  # noqa: BLE001
+            if fatal(e):
+                raise
+            why = f"{type(e).__name__}: {e}"
+    for k in ("out_spots", "out_codes", "out_mat"):
+        Path(task[k]).unlink(missing_ok=True)
+    return {"fov": task["fov"], "skipped": why, "candidates": 0, "molecules": 0, "kept": 0, "cells": 0}
 
 
 def _write_member(z: zipfile.ZipFile, name: str, arrays, dtype, cols: int | None, n: int):
@@ -1113,17 +1194,32 @@ def raw_images(fs: FieldSet, xml: dict, frame: dict, corner: np.ndarray, px: flo
     return {"round": rnd, "um_per_px": um, "stacks": len(tasks), "missing": len(missing)}
 
 
+def _stamp(path: Path) -> list | None:
+    try:
+        st = path.stat()
+        return [st.st_size, round(st.st_mtime)]
+    except OSError:
+        return None
+
+
 def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: float = -0.5,
-          workers: int = 8, colours: list[int] | None = None, log=print) -> dict:
+          workers: int = 8, colours: list[int] | None = None, strict: bool = False, log=print) -> dict:
     """The baseline shape of the chosen sets in WORK (resumable: a set already written is
     kept). `colours`: which colours of the raw stacks become images ([-1]: the last, DAPI on
-    the storm-control scopes; None: no images)."""
+    the storm-control scopes; None: no images).
+
+    Never stops to ask: a field whose decoded file cannot be read is skipped (a hole one field
+    wide), a set that cannot be placed or holds no molecules is left out, and the report says
+    which and why (`left_out`, each set's `fields_skipped`). Building again into the same WORK
+    tries the left-out sets again and rebuilds a set whose skipped fields' files have changed
+    (re-decoded); the rest are kept. `strict`: stop at the first such problem instead."""
     work = Path(work)
     for d in ("final_spots", "final_mats", "Segmentation2d", ".fields"):
         (work / d).mkdir(parents=True, exist_ok=True)
     report_file = work / "fields_report.json"
     report = json.loads(report_file.read_text()) if report_file.exists() else {"run": str(run.root),
                                                                                "library": run.library, "sets": {}}
+    report.setdefault("left_out", {})
     chosen = [s for s in run.sets if not sets or s.id in sets]
     timed: list[tuple[int, float]] = []          # (fields, seconds) of each set built by this call
 
@@ -1140,7 +1236,9 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
         store_s = RATES["convert_s_per_mmol"] * mol / 1e6
         steps = ([f"{_hm(build_s)} to build {len(rest)} more at ~{per_field:.2f} s a field here"] if rest else []) \
             + [f"~{_hm(store_s)} to write the store (~{mol / 1e9:.2f} B molecules)"]
-        return f"{len(done_ids)} of {len(chosen)} sets done; about {_hm(build_s + store_s)} left: {', then '.join(steps)}"
+        out_ = [x.id for x in chosen if x.id in report["left_out"]]
+        gone = f" ({len(out_)} left out: set {', '.join(out_)})" if out_ else ""
+        return f"{len(done_ids)} of {len(chosen)} sets done{gone}; about {_hm(build_s + store_s)} left: {', then '.join(steps)}"
 
     for fs in chosen:
         out = work / "final_spots" / f"spots_final_set{fs.id}.npz"
@@ -1150,6 +1248,11 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
             was = {k: report["sets"][fs.id].get(k, v) for k, v in answers.items()}   # older reports: no cut
             if was != answers:
                 log(f"set {fs.id}: written before with {was}, now {answers}: built again")
+                out.unlink()
+                del report["sets"][fs.id]
+            elif any(_stamp(fs.decoded(f)) != v.get("file") for f, v in
+                     (report["sets"][fs.id].get("fields_skipped") or {}).items() if f in fs._of("decoded")):
+                log(f"set {fs.id}: a field skipped before has a new decoded file: built again")
                 out.unlink()
                 del report["sets"][fs.id]
         if out.exists() and fs.id in report["sets"]:
@@ -1164,69 +1267,105 @@ def build(run: FieldsRun, work: Path, *, sets: list[str] | None = None, cut: flo
             log(f"set {fs.id}: written before")
             continue
         t0 = time.time()
-        fovs = fs.fields()
-        # a set built again starts clean: masks and cell tables a stopped run left are not kept
-        # (a truncated mask from a killed worker, or one named another way, would be read first)
-        for f in fovs:
-            for stale in [*(work / "Segmentation2d").glob(f"{fs.name(f)}--*--segm.npz"),
-                          work / "final_mats" / f"{fs.name(f)}--mat.npz"]:
-                stale.unlink(missing_ok=True)
-        xml = {f: read_xml(fs.xml(f)) for f in fovs}
-        log(f"set {fs.id}: {len(fovs)} fields (decoded and positioned) from {fs.decode_dir.name},"
-            f" masks {'from ' + fs.mask_dir.name if fs.mask_dir else 'none'} ({time.time() - t0:.0f} s for the xml)")
-        known = next(((r["um_per_px"], r["orientation"]) for r in report["sets"].values()), None) \
-            or from_flags(xml, fovs)
-        frame = fit_frame(fs, xml, cut, log, known=known)
-        stage = np.array([xml[f]["stage"] for f in fovs])
-        corner, px = place(frame, stage)
-        w = frame["pixels"]
-        centres = corner + (w - 1) / 2
-        with np.load(fs.decoded(fovs[0]), allow_pickle=False) as d:
-            genes = [str(g) for g in d["gns_names"]]
-        tmp = work / ".fields" / f"set{fs.id}"
-        tmp.mkdir(exist_ok=True)
-        tasks = [{"set": fs.id, "fov": f, "index": i, "frame": frame, "px": px, "cut": cut, "name": fs.name(f),
-                  "decoded": str(fs.decoded(f)), "corner": corner[i], "centres": centres, "panel": len(genes),
-                  "genes": genes, "mask": str(fs.mask(f)) if fs.mask(f) else None,
-                  "out_spots": str(tmp / f"{f}.xf.npy"), "out_codes": str(tmp / f"{f}.code.npy"),
-                  "out_mask": str(work / "Segmentation2d" / f"{fs.name(f)}--H_set{fs.id}--segm.npz")
-                  if fs.mask(f) else None,
-                  "out_mat": str(work / "final_mats" / f"{fs.name(f)}--mat.npz")} for i, f in enumerate(fovs)]
-        reps = []
-        with ProcessPoolExecutor(max(1, workers)) as pool:
-            for k, r in enumerate(pool.map(do_field, tasks, chunksize=2), 1):
-                reps.append(r)
-                if k % 25 == 0 or k == len(tasks):
-                    log(f"set {fs.id}: {k}/{len(tasks)} fields ({time.time() - t0:.0f} s)")
-        # the set's spot file, in field order, members stored (read in place)
-        n = sum(r["kept"] for r in reps)
-        names = np.array(genes, dtype="S13")
-        part = work / "final_spots" / f".spots_final_set{fs.id}.npz"
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-            _write_member(z, "XF", (np.load(t["out_spots"]) for t in tasks), np.float32, 5, n)
-            _write_member(z, "genes", (names[np.load(t["out_codes"])] for t in tasks), "S13", None, n)
-            for key, val in {"pix_size": np.array([frame["z_step"], px, px]),
-                             "fov_size": np.array([frame.get("planes") or 32, w, w], float),
-                             "pos_fovs_pix": corner.astype(np.float32),
-                             "fovs": np.array([fs.name(f) for f in fovs])}.items():
-                with z.open(f"{key}.npy", "w") as fh:
-                    np.lib.format.write_array(fh, val, allow_pickle=False)
-        part.replace(out)
-        shutil.rmtree(tmp, ignore_errors=True)
-        cand = sum(r["candidates"] for r in reps)
-        merged = sum(r["molecules"] for r in reps)
-        report["sets"][fs.id] = {
-            **frame, **answers, "fields": len(fovs), "positions": fs.positions,
-            "candidates_over_cut": cand, "molecules_after_merge": merged, "molecules_kept": n,
-            "cells_in_masks": sum(r["cells"] for r in reps), "seconds": round(time.time() - t0)}
-        if colours is not None:
-            report["sets"][fs.id]["images"] = raw_images(fs, xml, frame, corner, px, centres, work, colours,
-                                                        workers, log)
-        report_file.write_text(json.dumps(report, indent=1, default=float) + "\n")
-        log(f"set {fs.id}: {cand:,} candidates ≥ {cut} → {merged:,} molecules (repeats merged) → {n:,} after the"
-            f" overlap rule; {sum(r['cells'] for r in reps):,} cells in the masks; {time.time() - t0:.0f} s")
+        try:
+            fs.broken.clear()
+            broken = fs.find_broken()
+            if broken:
+                listed = "; ".join(f"field {f}: {w}" for f, w in list(broken.items())[:5])
+                if strict:
+                    raise NotFields(f"set {fs.id}: {len(broken)} decoded files cannot be read ({listed})")
+                log(f"set {fs.id}: {len(broken)} field(s) skipped, their decoded files cannot be read — {listed}")
+            fovs = fs.fields()
+            if not fovs:
+                raise LeftOut(f"set {fs.id}: no field's decoded file can be read")
+            # a set built again starts clean: masks and cell tables a stopped run left are not kept
+            # (a truncated mask from a killed worker, or one named another way, would be read first)
+            for f in fovs:
+                for stale in [*(work / "Segmentation2d").glob(f"{fs.name(f)}--*--segm.npz"),
+                              work / "final_mats" / f"{fs.name(f)}--mat.npz"]:
+                    stale.unlink(missing_ok=True)
+            xml = {f: read_xml(fs.xml(f)) for f in fovs}
+            log(f"set {fs.id}: {len(fovs)} fields (decoded and positioned) from {fs.decode_dir.name},"
+                f" masks {'from ' + fs.mask_dir.name if fs.mask_dir else 'none'} ({time.time() - t0:.0f} s for the xml)")
+            # the run's own orientation (from sets whose overlaps settled it) is trusted; the
+            # camera flags' is a guess the overlaps must confirm in full
+            run_known = next(((r["um_per_px"], r["orientation"]) for r in report["sets"].values()
+                              if not r.get("settled_by_run")), None)
+            frame = fit_frame(fs, xml, cut, log, known=run_known or from_flags(xml, fovs), trusted=bool(run_known))
+            stage = np.array([xml[f]["stage"] for f in fovs])
+            corner, px = place(frame, stage)
+            w = frame["pixels"]
+            centres = corner + (w - 1) / 2
+            with np.load(fs.decoded(fovs[0]), allow_pickle=False) as d:
+                genes = [str(g) for g in d["gns_names"]]
+            tmp = work / ".fields" / f"set{fs.id}"
+            tmp.mkdir(exist_ok=True)
+            tasks = [{"set": fs.id, "fov": f, "index": i, "frame": frame, "px": px, "cut": cut, "name": fs.name(f),
+                      "decoded": str(fs.decoded(f)), "corner": corner[i], "centres": centres, "panel": len(genes),
+                      "genes": genes, "mask": str(fs.mask(f)) if fs.mask(f) else None,
+                      "out_spots": str(tmp / f"{f}.xf.npy"), "out_codes": str(tmp / f"{f}.code.npy"),
+                      "out_mask": str(work / "Segmentation2d" / f"{fs.name(f)}--H_set{fs.id}--segm.npz")
+                      if fs.mask(f) else None,
+                      "out_mat": str(work / "final_mats" / f"{fs.name(f)}--mat.npz")} for i, f in enumerate(fovs)]
+            reps = []
+            with ProcessPoolExecutor(max(1, workers)) as pool:
+                for k, r in enumerate(pool.map(safe_field, tasks, chunksize=2), 1):
+                    reps.append(r)
+                    if k % 25 == 0 or k == len(tasks):
+                        log(f"set {fs.id}: {k}/{len(tasks)} fields ({time.time() - t0:.0f} s)")
+            failed = {r["fov"]: r["skipped"] for r in reps if "skipped" in r}
+            if failed and strict:
+                raise NotFields(f"set {fs.id}: field {next(iter(failed))} failed: {next(iter(failed.values()))}")
+            for f, w in failed.items():
+                log(f"set {fs.id}: field {f} skipped — {w}")
+            for r in reps:
+                if "mask_skipped" in r:
+                    log(f"set {fs.id}: field {r['fov']}: its mask cannot be read, molecules kept without cells — {r['mask_skipped']}")
+            n = sum(r["kept"] for r in reps)
+            if n == 0:
+                raise LeftOut(f"set {fs.id}: no molecule scores ≥ {cut} in any of its {len(fovs)} fields")
+            # the set's spot file, in field order, members stored (read in place)
+            built = [t for t in tasks if t["fov"] not in failed]
+            names = np.array(genes, dtype="S13")
+            part = work / "final_spots" / f".spots_final_set{fs.id}.npz"
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+                _write_member(z, "XF", (np.load(t["out_spots"]) for t in built), np.float32, 5, n)
+                _write_member(z, "genes", (names[np.load(t["out_codes"])] for t in built), "S13", None, n)
+                for key, val in {"pix_size": np.array([frame["z_step"], px, px]),
+                                 "fov_size": np.array([frame.get("planes") or 32, w, w], float),
+                                 "pos_fovs_pix": corner.astype(np.float32),
+                                 "fovs": np.array([fs.name(f) for f in fovs])}.items():
+                    with z.open(f"{key}.npy", "w") as fh:
+                        np.lib.format.write_array(fh, val, allow_pickle=False)
+            part.replace(out)
+            shutil.rmtree(tmp, ignore_errors=True)
+            cand = sum(r["candidates"] for r in reps)
+            merged = sum(r["molecules"] for r in reps)
+            report["sets"][fs.id] = {
+                **frame, **answers, "fields": len(fovs), "positions": fs.positions,
+                "candidates_over_cut": cand, "molecules_after_merge": merged, "molecules_kept": n,
+                "cells_in_masks": sum(r["cells"] for r in reps), "seconds": round(time.time() - t0),
+                "fields_skipped": {f: {"why": w, "file": _stamp(fs.decoded(f))} for f, w in {**broken, **failed}.items()},
+                "masks_skipped": {r["fov"]: r["mask_skipped"] for r in reps if "mask_skipped" in r}}
+            report["left_out"].pop(fs.id, None)
+            if colours is not None:
+                report["sets"][fs.id]["images"] = raw_images(fs, xml, frame, corner, px, centres, work, colours,
+                                                            workers, log)
+            report_file.write_text(json.dumps(report, indent=1, default=float) + "\n")
+            log(f"set {fs.id}: {cand:,} candidates ≥ {cut} → {merged:,} molecules (repeats merged) → {n:,} after the"
+                f" overlap rule; {sum(r['cells'] for r in reps):,} cells in the masks; {time.time() - t0:.0f} s")
+        except Exception as e:  # noqa: BLE001 — one set's trouble is not the run's
+            if strict or fatal(e):
+                raise
+            why = str(e) if isinstance(e, (LeftOut, NotFields)) else f"{type(e).__name__}: {e}"
+            report["left_out"][fs.id] = why
+            report_file.write_text(json.dumps(report, indent=1, default=float) + "\n")
+            shutil.rmtree(work / ".fields" / f"set{fs.id}", ignore_errors=True)
+            log(f"set {fs.id}: left out — {why}")
+            log(f"progress: {left({x.id for x in chosen if x.id in report['sets'] or x.id in report['left_out']})}")
+            continue
         timed.append((len(fovs), time.time() - t0))
-        log(f"progress: {left({x.id for x in chosen if x.id in report['sets']})}")
+        log(f"progress: {left({x.id for x in chosen if x.id in report['sets'] or x.id in report['left_out']})}")
     return report
 
 
@@ -1316,6 +1455,17 @@ def _sets_spec(spec, have: list[str]) -> list[str]:
     return [h for h in have if h in want]
 
 
+def _rel(p: Path | None, analysis: Path) -> str | None:
+    """A folder as the answers name it: relative to analysis/, or its full path when it is
+    elsewhere (a decode folder the person keeps outside the run)."""
+    if p is None:
+        return None
+    try:
+        return str(Path(p).relative_to(analysis))
+    except ValueError:
+        return str(p)
+
+
 def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> dict:
     """What a field-by-field run holds and what to ask before converting it: its sets (with
     any not fully decoded), the choices the folders leave open, the decoder's scores (the
@@ -1377,7 +1527,7 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
     f0 = sample.fields()[0]
     template = sample.decoded(f0).name.replace(sample.name(f0), "{}", 1)
     for fs in run.sets:
-        rel = str(fs.decode_dir.relative_to(Path(inv["analysis"]))) if fs.decode_dir else None
+        rel = _rel(fs.decode_dir, Path(inv["analysis"]))
         n_dec = fs.decode_dirs.get(rel) or 0
         size = None
         if fs is not sample and "{}" in template and n_dec:
@@ -1395,10 +1545,9 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
             fovs = fs.fields()
             n_dec = len(fovs)
             size = sum(fs.decoded(f).stat().st_size for f in fovs)
-        n_mask = fs.mask_dirs.get(str(fs.mask_dir.relative_to(Path(inv["analysis"])))) if fs.mask_dir else 0
+        n_mask = fs.mask_dirs.get(_rel(fs.mask_dir, Path(inv["analysis"]))) if fs.mask_dir else 0
         row = {"set": fs.id, "positions": fs.positions, "decoded": n_dec, "decoded_bytes": size,
-               "decode_dir": str(fs.decode_dir.relative_to(Path(inv["analysis"]))) if fs.decode_dir else None,
-               "masks": n_mask, "mask_dir": str(fs.mask_dir.relative_to(Path(inv["analysis"]))) if fs.mask_dir else None}
+               "decode_dir": rel, "masks": n_mask, "mask_dir": _rel(fs.mask_dir, Path(inv["analysis"]))}
         if fs.positions and n_dec < 0.9 * fs.positions:
             flags.append(f"set {fs.id}: {n_dec} of {fs.positions} fields decoded — still being decoded, or"
                          " fields left out on purpose? (ask: convert it as it is, or leave it out)")
@@ -1489,6 +1638,8 @@ def main(argv=None) -> int:
     ap.add_argument("--decoded", action="append", default=[], help="SET=FOLDER (relative to analysis/), e.g. 11=decode_BRBB_PVT3_7_set11new")
     ap.add_argument("--masks", help="the masks folder (relative to analysis/), or none")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--strict", action="store_true",
+                    help="stop at the first field or set that cannot be read or placed (default: skip it and say so)")
     ap.add_argument("--images", default="-1",
                     help="colours of the raw stacks to make images of, e.g. -1 (the last: DAPI) or 0,3; 'none' for none")
     ap.add_argument("--inventory", action="store_true", help="only say what the run holds and what must be asked")
@@ -1518,7 +1669,7 @@ def main(argv=None) -> int:
             print("QUESTION:", q["text"])
         return 2
     colours = None if a.images.lower() == "none" else [int(c) for c in a.images.split(",")]
-    build(run, a.work, sets=chosen, cut=a.score, workers=a.workers, colours=colours)
+    build(run, a.work, sets=chosen, cut=a.score, workers=a.workers, colours=colours, strict=a.strict)
     return 0
 
 

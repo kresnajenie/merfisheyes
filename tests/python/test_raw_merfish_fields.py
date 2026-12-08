@@ -278,7 +278,7 @@ def test_a_folder_inside_the_run_converts_the_run_and_the_store_remembers(tmp_pa
     assert conv["run"] == str(root) and conv["sets"] == ["1"] and conv["score"] == -0.5
     assert conv["decoded"] == {"1": "decode_LIB_run/decode_LIB_run_set1"}
     assert conv["masks"] == "preprocessing/SegmentationCellpose4" and conv["layout"] == "fields"
-    assert Path(conv["work"]) == (tmp_path / "out.work").resolve()
+    assert Path(conv["work"]) == (tmp_path / "out" / ".merfisheyes" / "work").resolve()   # nothing beside the output
     assert json.loads((tmp_path / "out" / "stats.json").read_text())["input"] == "merfish_fields"
     # the run as the person knows it, not the work folder its baseline shape was built in
     meta = json.loads((store / "zarr.json").read_text())["attributes"]["meyes_metadata"]
@@ -331,7 +331,7 @@ def test_the_check_asks_and_estimates_and_a_store_asks_only_for_the_rest(tmp_pat
 
     lines = []
     assert prepare.prepare(tmp_path / "run", tmp_path / "out2", sets="1-2", workers=2, log=lines.append,
-                           fields={"score": -0.5, "work": tmp_path / "out.work"}) == 0, lines
+                           fields={"score": -0.5, "work": tmp_path / "out" / ".merfisheyes" / "work"}) == 0, lines
     assert any(l == "set 1: written before" for l in lines)
     assert rmf.read_conversion(tmp_path / "out2")[1]["sets"] == ["1", "2"]
     one, two = (json.loads((tmp_path / o / "stats.json").read_text())["cells"] for o in ("out", "out2"))
@@ -386,3 +386,115 @@ def test_a_run_converted_before_suggests_the_answers_given_then(tmp_path, monkey
     assert res["cells"]["previous_cutoff"] == 3
     shutil.rmtree(tmp_path / "out")             # a store deleted since: nothing suggested from it
     assert rmf.check(tmp_path / "run", tmp_path / "check3", {}, progress=lambda *_: None)["previous"] is None
+
+
+def _set_files(root: Path, k: int) -> list[Path]:
+    return sorted((root / "analysis" / "decode_LIB_run" / f"decode_LIB_run_set{k}").glob("*.npz"))
+
+
+def test_a_field_that_cannot_be_read_is_skipped_and_built_again_once_decoded(tmp_path):
+    """Sam's set 7 field 210 holds no scoreA: 0.5.0 stopped the whole conversion there. Now the
+    field is skipped, the set built, the record says so — and once it is decoded again, the
+    same conversion rebuilds that set alone."""
+    import prepare
+
+    run = tmp_path / "run"
+    make_fields_run(run)
+    add_set(run, 2)
+    bad = _set_files(run, 2)[4]
+    good = bad.read_bytes()
+    with np.load(bad) as z:
+        np.savez(bad, X3d=z["X3d"], icodesN=z["icodesN"], gns_names=z["gns_names"])   # no scoreA
+    lines = []
+    work = tmp_path / "work"
+    assert prepare.prepare(run, tmp_path / "out", fields={"score": -0.5, "work": work}, workers=2,
+                           log=lines.append) == 0, lines[-5:]
+    conv = rmf.read_conversion(tmp_path / "out")[1]
+    assert conv["sets"] == ["1", "2"] and conv["left_out"] == {}
+    assert conv["fields_skipped"] == {"2": ["004"]}
+    assert any("field(s) skipped" in l and "no scoreA" in l for l in lines)
+    report = json.loads((work / "fields_report.json").read_text())
+    assert report["sets"]["2"]["fields"] == 8 and report["sets"]["1"]["fields"] == 9
+    # decoded again: the same conversion rebuilds set 2 only
+    bad.write_bytes(good)
+    lines.clear()
+    assert prepare.prepare(run, tmp_path / "out2", fields={"score": -0.5, "work": work}, workers=2,
+                           log=lines.append) == 0, lines[-5:]
+    assert any(l.startswith("set 1: written before") for l in lines)
+    assert any("set 2: a field skipped before has a new decoded file: built again" in l for l in lines)
+    conv = rmf.read_conversion(tmp_path / "out2")[1]
+    assert conv["fields_skipped"] == {} and json.loads((work / "fields_report.json").read_text())["sets"]["2"]["fields"] == 9
+
+
+def test_a_set_that_cannot_be_placed_is_left_out_and_the_rest_converted(tmp_path):
+    """A set whose fields cannot be placed (here: nothing scores over the cutoff) is left out, the
+    others converted; strict stops instead; the same conversion again tries only that set."""
+    import prepare
+
+    run = tmp_path / "run"
+    make_fields_run(run)
+    add_set(run, 2)
+    kept = {}
+    for f in _set_files(run, 2):
+        kept[f] = f.read_bytes()
+        with np.load(f) as z:
+            d = dict(z)
+        d["scoreA"] = np.full(len(d["scoreA"]), -3.0)
+        np.savez(f, **d)
+    work = tmp_path / "work"
+    lines = []
+    assert prepare.prepare(run, tmp_path / "strict", fields={"score": -0.5, "work": tmp_path / "w0", "strict": True},
+                           workers=2, log=lines.append) != 0
+    lines.clear()
+    assert prepare.prepare(run, tmp_path / "out", fields={"score": -0.5, "work": work}, workers=2,
+                           log=lines.append) == 0, lines[-5:]
+    conv = rmf.read_conversion(tmp_path / "out")[1]
+    assert conv["sets"] == ["1"] and list(conv["left_out"]) == ["2"]
+    assert "nothing to place its fields by" in conv["left_out"]["2"]
+    assert conv["decoded"]["2"] == "decode_LIB_run/decode_LIB_run_set2"     # its answers kept, to try again
+    assert any(l.startswith("left out: set 2") for l in lines)
+    assert any("progress: 2 of 2 sets done (1 left out: set 2)" in l for l in lines)
+    # put right, the same conversion builds set 2 and reuses set 1
+    for f, b in kept.items():
+        f.write_bytes(b)
+    lines.clear()
+    assert prepare.prepare(run, tmp_path / "out2", fields={"score": -0.5, "work": work}, workers=2,
+                           log=lines.append) == 0, lines[-5:]
+    conv = rmf.read_conversion(tmp_path / "out2")[1]
+    assert conv["sets"] == ["1", "2"] and conv["left_out"] == {}
+    assert any(l.startswith("set 1: written before") for l in lines)
+
+
+def test_a_decode_folder_outside_the_run_is_checked(tmp_path):
+    """A decode folder the person keeps elsewhere (an absolute path): checked like one inside
+    analysis/ (0.5.0 failed on it with relative_to)."""
+    run = tmp_path / "run"
+    make_fields_run(run)
+    elsewhere = tmp_path / "mine" / "decode_set1"
+    shutil.copytree(run / "analysis" / "decode_LIB_run" / "decode_LIB_run_set1", elsewhere)
+    r = rmf.check(run, tmp_path / "work", {"decoded": {"1": str(elsewhere)}, "score": -0.5}, progress=lambda *_: None)
+    assert r["per_set"][0]["decode_dir"] == str(elsewhere) and r["per_set"][0]["decoded"] == 9
+
+
+def test_the_runs_orientation_is_taken_when_it_leads_clearly(tmp_path, monkeypatch):
+    """Sam's sets 10 and 19: the run's orientation lined up 62 % of pairs, the next 31 % — a
+    75 % bar left them out. Trusted (other sets settled it), it is taken and flagged; the
+    camera flags' guess is not."""
+    make_fields_run(tmp_path / "run")
+    fs = rmf.detect(tmp_path / "run").sets[0]
+    xml = {f: rmf.read_xml(fs.xml_dir / f"Conv_zscan1_{f}.xml") for f in fs.fields()}
+    real = rmf._peak
+    order: dict = {}
+
+    def weak(p0, g0, p1, g1):           # every third pair has no clear peak, whatever the orientation
+        r = real(p0, g0, p1, g1)
+        k = order.setdefault((len(p0), len(p1)), len(order))
+        return (1.0 if k % 3 == 0 else r[0]), r[1]
+    said = []
+    monkeypatch.setattr(rmf, "_peak", weak)
+    fr = rmf.fit_frame(fs, xml, -0.5, log=said.append, known=(PX, TURN), trusted=True)
+    assert fr["orientation"] == TURN and fr.get("settled_by_run") and any("check its seams" in m for m in said)
+    import pytest
+
+    with pytest.raises(rmf.NotFields):           # the flags' guess is not trusted that far
+        rmf.fit_frame(fs, xml, -0.5, log=said.append, known=(PX, TURN), trusted=False)

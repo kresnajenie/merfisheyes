@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
@@ -12,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -128,16 +129,24 @@ describe("opening what the viewer cannot read yet", () => {
     writeFileSync(input, "x");
     const first = await convert(input);
     const folder = first.folder;
-    const work = `${folder}.partial`;
-    const stamp = JSON.parse(readFileSync(join(folder, ".merfisheyes-source.json"), "utf8"));
+    // everything but the result is in the folder's .merfisheyes/: nothing beside it
+    const managed = join(folder, ".merfisheyes");
+    const work = join(managed, "partial");
+    const runner = join(managed, "job");
+    const stamp = JSON.parse(readFileSync(join(managed, "source.json"), "utf8"));
+
+    expect(readdirSync(dirname(folder)).filter((n) => n.startsWith(`${basename(folder)}.`))).toEqual([]);
+    expect(existsSync(join(folder, ".merfisheyes-source.json"))).toBe(false);
+    expect(existsSync(work)).toBe(false);
     const leave = (state: string, pid: number) => {
       rmSync(folder, { recursive: true, force: true });
       mkdirSync(join(work, "s.zarr"), { recursive: true });
       writeFileSync(join(work, "s.zarr", "zarr.json"), "{}");
       writeFileSync(join(work, "mapping.json"), '{"cells":"s.zarr"}');
-      writeFileSync(`${work}.json`, JSON.stringify({ input: stamp.input, fingerprint: stamp.fingerprint, options: stamp.options }));
-      mkdirSync(`${work}.job`, { recursive: true });
-      writeFileSync(join(`${work}.job`, "status.json"), JSON.stringify({ state, pid, started: 1, code: state === "done" ? 0 : undefined }));
+      writeFileSync(join(managed, "partial.json"), JSON.stringify({ input: stamp.input, fingerprint: stamp.fingerprint, options: stamp.options }));
+      mkdirSync(runner, { recursive: true });
+      writeFileSync(join(runner, "status.json"), JSON.stringify({ state, pid, started: 1, code: state === "done" ? 0 : undefined }));
+      writeFileSync(join(runner, "log.txt"), `the run that ended ${state}\n`);
     };
     const before = conversions();
 
@@ -147,12 +156,15 @@ describe("opening what the viewer cannot read yet", () => {
 
     expect(done.reused).toBe(false);
     expect(viewable(done.folder)).toBe(true);
+    expect(existsSync(join(done.folder, "mapping.json"))).toBe(true); // moved up out of partial/
     expect(conversions()).toBe(before);
-    // its process vanished mid-way (the computer restarted): run again
+    // its process vanished mid-way (the computer restarted): run again, the
+    // earlier run's log kept beside the new one
     leave("running", 999_999);
     await convert(input);
     expect(conversions()).toBe(before + 1);
-    expect(readFileSync(join(`${work}.job`, "log.txt"), "utf8")).toContain("OK done");
+    expect(readFileSync(join(runner, "log.txt"), "utf8")).toContain("OK done");
+    expect(readFileSync(join(runner, "earlier.txt"), "utf8")).toMatch(/=== a run started .*\(stopped\) ===\nthe run that ended running/);
   });
 
   it("an analysis job is found again by its id after the server restarts", async () => {

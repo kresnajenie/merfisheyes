@@ -256,7 +256,7 @@ def prepare(
     except Unrecognised as e:
         log(f"error: {e}")
         return 2
-    if out.exists() and any(out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
+    if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
         if not resume:
             log(f"error: {out} is not empty; give a new folder")
             return 2
@@ -379,16 +379,23 @@ def prepare(
     return 4 if report.failed else 0
 
 
+MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps (work, job) — not the dataset
+
+
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
                    workers: int, cluster: bool, label_csv, resume: bool, images: bool, min_molecules: int,
                    mapmycells, species: str, log):
-    """A run saved field by field: its baseline shape built in a work folder beside OUT (kept,
-    so a later conversion with more sets builds only those), then converted like any run.
-    Returns (report, conversion), or (None, None) when a question is unanswered."""
+    """A run saved field by field: its baseline shape built in a work folder (OUT/.merfisheyes/work
+    unless `fields["work"]` says; kept, so a later conversion with more sets builds only those),
+    then converted like any run. Never stops to ask once started: a field that cannot be read is
+    skipped and a set that cannot be placed is left out (`fields["strict"]`: stop instead); the
+    store holds the sets that built, and the conversion record says what was left out, so
+    converting into the same output again tries only those.
+    Returns (report, conversion), or (None, None) when a question is unanswered or no set built."""
     import prepare_merfish_run
     import raw_merfish_fields as rf
 
-    work = Path(fields.get("work") or out.with_name(out.name + ".work")).expanduser().resolve()
+    work = Path(fields.get("work") or out / MANAGED / "work").expanduser().resolve()
     run = rf.detect_cached(root, work, fields.get("library"), fields.get("decoded") or None, fields.get("masks"),
                            None if Path(source).resolve() == root else Path(source), log=log)
     ids = [s.id for s in run.sets]
@@ -407,7 +414,32 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
         return None, None
     colours = fields.get("images", [-1]) if images else None
     log(f"{root.name}: sets {', '.join(chosen)} → the baseline shape in {work}")
-    rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None, log=log)
+    try:
+        built = rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None,
+                         strict=bool(fields.get("strict")), log=log)
+    except (rf.LeftOut, rf.NotFields) as e:      # strict: the first problem stops it, said as an error
+        log(f"error: {e} (strict: stopped here; the sets built before it are kept in {work})")
+        return None, None
+    left_out = {k: v for k, v in built.get("left_out", {}).items() if k in chosen}
+    skipped = {k: sorted(v.get("fields_skipped") or {}, key=int) for k, v in built["sets"].items()
+               if k in chosen and v.get("fields_skipped")}
+    settled = {k: f"placed with the run's orientation ({v['orientation']}), which lined up {v['pairs_lined_up']:.0%} of"
+                  f" its {v['pairs']} neighbour pairs here (other sets: all) — check its seams in the viewer"
+               for k, v in built["sets"].items() if k in chosen and v.get("settled_by_run")}
+    asked = chosen
+    chosen = [s for s in chosen if s in built["sets"]]
+    for k, why in left_out.items():
+        log(f"left out: {why}")
+    for k, why in settled.items():
+        log(f"flagged: set {k} {why}")
+    for k, fovs in skipped.items():
+        log(f"skipped: set {k} field{'s' if len(fovs) > 1 else ''} {', '.join(fovs)} (their decoded files cannot be read)")
+    if not chosen:
+        log(f"error: none of sets {', '.join(asked)} could be built: {'; '.join(left_out.values())}")
+        return None, None
+    if left_out:
+        log(f"the store holds sets {', '.join(chosen)}; sets {', '.join(left_out)} were left out. Converting into"
+            " the same output again, with the same answers, tries only those (the rest are reused) and writes the store again")
     # the build takes up to 16 workers (raw_merfish_fields.MAX_WORKERS); writing the store holds
     # one set's molecules per worker (a few GB each), so it keeps to 8 — the memory measured
     report = prepare_merfish_run.prepare_merfish_run(
@@ -421,9 +453,10 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
             return str(Path(p).relative_to(analysis))
         except ValueError:
             return str(p)
-    chosen_sets = [s for s in run.sets if s.id in chosen]
+    chosen_sets = [s for s in run.sets if s.id in asked]     # a left-out set's answers too: tried again with them
     masks = next((rel(s.mask_dir) for s in chosen_sets if s.mask_dir), "none")
     return report, {"layout": "fields", "run": str(root), "library": run.library, "sets": chosen,
+                    "left_out": left_out, "fields_skipped": skipped, "flagged": settled,
                     "score": float(fields["score"]), "decoded": {s.id: rel(s.decode_dir) for s in chosen_sets},
                     "masks": masks, "images": colours, "work": str(work)}
 
@@ -478,7 +511,10 @@ def main(argv=None) -> int:
     ap.add_argument("--raw-images", default="-1",
                     help="a run saved field by field: colours of the raw stacks to image (-1: the last, DAPI; none)")
     ap.add_argument("--work", type=Path,
-                    help="a run saved field by field: where its baseline shape is built and kept (default: OUT.work)")
+                    help="a run saved field by field: where its baseline shape is built and kept (default: OUT/.merfisheyes/work)")
+    ap.add_argument("--strict", action="store_true",
+                    help="a run saved field by field: stop at the first field or set that cannot be read or placed"
+                         " (by default it is skipped, the rest converted, and the end says what was left out)")
     ap.add_argument("--resume", action="store_true",
                     help="a raw MERFISH run: keep what an interrupted conversion into OUT already wrote")
     ap.add_argument("--metadata", type=Path,
@@ -510,7 +546,7 @@ def main(argv=None) -> int:
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         species=args.species,
         fields={"score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
-                "masks": args.masks, "library": args.library, "work": args.work,
+                "masks": args.masks, "library": args.library, "work": args.work, "strict": args.strict,
                 "images": None if args.raw_images.lower() == "none" else [int(c) for c in args.raw_images.split(",")]},
         resume=args.resume,
     )

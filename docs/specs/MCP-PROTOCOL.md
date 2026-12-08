@@ -192,7 +192,7 @@ Claude Code — finds the job: `meyes_job` without an id lists the jobs on this
 computer; `meyes_job(id)` follows one, finishes a conversion that ended while
 no one watched (the move into place, the link), or resumes one a restart
 stopped (a raw run keeps its work: a field-by-field run's baseline shape in
-`<output>.work`, built per set); `meyes_job(id, stop=true)` stops one. The
+`<output>/.merfisheyes/work`, built per set); `meyes_job(id, stop=true)` stops one. The
 same `meyes_open_local` call does the same. The agent says how long a
 conversion takes (the raw check estimates hours, disk and memory against what
 the computer has free), then monitors; a client that can wait in the
@@ -213,6 +213,44 @@ deletes it on the person's yes — only a folder this pipeline built
 (`fields_report.json`, `final_spots/`), never one inside the run. A run's
 conversions are remembered beside its listing (`<run cache>/<sha>.history.json`):
 checking the same run again suggests the answers given then.
+
+**A long job never stops to ask, and keeps to one folder (2026-12-07).**
+Every question is asked before a conversion starts. Sam's PVT3_7 (0.5.0)
+stopped three times and sat dead until someone answered: one decoded file
+without `scoreA` (set 7 field 210) and two sets whose overlaps lined up 62 %
+of neighbour pairs against a 75 % bar. Now:
+
+- A field whose decoded file is not a readable zip holding `X3d`, `icodesN`
+  and `scoreA` is found before the set is placed (each zip's directory, one
+  small read per file). That field is skipped: a hole one field wide. A field
+  that fails while it is built is skipped the same way; a mask that cannot
+  be read keeps the field's molecules without cells.
+- A set that cannot be placed, holds no readable field or keeps no molecule is
+  left out. The other sets go on, and the store holds the sets that built.
+- A full disk or no memory still stops the job: every later set would fail the
+  same way.
+- The conversion record (`meyes_conversion.left_out`, `fields_skipped`) and the
+  tool's answer say what was left out and why.
+- The same call into the same output tries only those sets and reuses the
+  rest. A set whose skipped fields have new files (decoded again) is rebuilt.
+- `strict` stops at the first problem instead.
+
+An output folder holds the dataset (the store, `mapping.json`,
+`stats.json`) and one hidden `.merfisheyes/` folder. Nothing else is written
+beside the output:
+
+- `partial/`: the store while it is written, moved up when it validates;
+- `job/`: status and log, with the logs of earlier runs in `earlier.txt`;
+- `work/`: a field-by-field run's baseline shape;
+- `analysis/`: the workspace — labels, figures, MapMyCells' answers;
+- `source.json`.
+
+A store opened from anywhere else keeps its workspace in the cache, so
+nothing is written beside someone else's data. The site's dropped-folder
+reader skips dot-folders. MapMyCells deletes its query copies once it has
+answered (Sam: 8 GB), and takes a reference folder holding the files
+directly (linked into the workspace). Figures go into the person's folders
+only where they asked.
 
 **Raw runs: from any folder, and the rest later.** A raw check takes the run,
 any folder inside a run saved field by field (people name their decode

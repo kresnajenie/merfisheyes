@@ -66,6 +66,11 @@ class Table:
         from validate_store import default_table
 
         self.store = Path(store)
+        if not (self.store / "zarr.json").exists():
+            # a converted folder (mapping.json, stats.json and its one store): the store inside it
+            inner = sorted(self.store.glob("*.zarr"))
+            if len(inner) == 1:
+                self.store = inner[0]
         root = zarr.open_group(str(self.store), mode="r", use_consolidated=False)
         tables = sorted(root["tables"].group_keys()) if "tables" in root else []
         if not tables:
@@ -528,16 +533,35 @@ def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
     if species not in map_my_cell.TAXONOMY_CONFIG:
         raise SystemExit(f"No taxonomy for {species!r}: {', '.join(map_my_cell.TAXONOMY_CONFIG)}")
     ref = Path(a["reference"]).expanduser()
-    need = {k: ref / v for k, v in map_my_cell.TAXONOMY_CONFIG[species].items()
-            if k in ("precomputed_stats", "markers", "gene_mapping")}
-    missing = [f"{k}: {p}" for k, p in need.items() if not p.exists()]
-    if missing:
-        raise SystemExit(f"The reference folder {ref} lacks what MapMyCells needs for {species} — " + "; ".join(missing)
-                         + f". It must hold {', '.join(str(v.relative_to(ref)) for v in need.values())}.")
-    mask = pick(table, ws, a.get("cells"))
-    n = int(mask.sum())
+    files = {k: v for k, v in map_my_cell.TAXONOMY_CONFIG[species].items()
+             if k in ("precomputed_stats", "markers", "gene_mapping")}
+    need = {k: ref / v for k, v in files.items()}
     work = ws.dir / "mapmycells"
     work.mkdir(parents=True, exist_ok=True)
+    flat = {k: ref / Path(v).name for k, v in files.items()}
+    if not all(p.exists() for p in need.values()) and all(p.exists() for p in flat.values()):
+        # the files sit in the folder itself (/data/allen-brain-cell-atlas), not in <species>/: the
+        # layout the mapper reads is made of links in the workspace — never in the person's folders
+        ref = work / "reference"
+        for k, v in files.items():
+            link = ref / v
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.unlink(missing_ok=True)
+            try:
+                link.symlink_to(flat[k].resolve())
+            except OSError:          # Windows without the right to make links: copy the small ones
+                if flat[k].stat().st_size > 2e9:
+                    raise SystemExit(f"Cannot link {flat[k]} into {ref} on this computer: put the reference files in"
+                                     f" {Path(a['reference']).expanduser() / species}/ and try again.")
+                shutil.copyfile(flat[k], link)
+        need = {k: ref / v for k, v in files.items()}
+    missing = [f"{k}: {p}" for k, p in need.items() if not p.exists()]
+    if missing:
+        raise SystemExit(f"The reference folder {a['reference']} lacks what MapMyCells needs for {species} — "
+                         + "; ".join(missing) + f". It must hold {', '.join(files.values())}"
+                         f" (or those files directly).")
+    mask = pick(table, ws, a.get("cells"))
+    n = int(mask.sum())
     query = work / "query.h5ad"
     names = table.obs.index.to_numpy()[mask]
     ad.AnnData(X=table.counts()[mask], obs=pd.DataFrame(index=pd.Index(names.astype(str))),
@@ -559,6 +583,10 @@ def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
     if proc.wait() != 0 or not (out / "mapping_output.csv").exists():
         raise SystemExit("MapMyCells failed:\n" + "\n".join(tail))
     res = pd.read_csv(out / "mapping_output.csv", comment="#")
+    # the query the mapper was given, and its own copy of it (Sam's 3 M cells: 2 + 6.1 GB), are
+    # not needed once it has answered: the answers are in mapping_output.csv and the workspace
+    for f in (query, out / "query.h5ad"):
+        f.unlink(missing_ok=True)
     res["cell_id"] = res["cell_id"].astype(str)
     res = res.set_index("cell_id").reindex(table.obs.index.astype(str))
     have = set(table.obs.columns)

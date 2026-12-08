@@ -156,7 +156,7 @@ function askFieldRun(r: Record<string, unknown>): string[] {
       `Images: DAPI from the raw stacks (raw_images=[-1], the default), other colours of the ${img.colours ?? "?"} (e.g. [0, -1]), or none ([]).`,
     );
   q(
-    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}The work files stay in <output>.work so later sets build only themselves — the person may delete them once all sets are done.`,
+    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}Everything else the conversion keeps (its work files, so later sets build only themselves; the job's log) goes in the output's hidden .merfisheyes/ folder — the person may delete the work files once all sets are done.`,
   );
   q(
     `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
@@ -497,7 +497,9 @@ genes + heatmap=true: a heatmap of chosen genes (e.g. a lineage's markers from t
           .string()
           .max(4096)
           .optional()
-          .describe("Where to save the heatmap PNG"),
+          .describe(
+            "Only where the person asked for the PNG to go; left out, it is kept with the dataset's analysis and shown",
+          ),
       }),
       annotations: { ...ACT, readOnlyHint: true },
     },

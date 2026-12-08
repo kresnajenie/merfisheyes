@@ -45,6 +45,13 @@ in the same commit.
 > re-estimates after each set, finished jobs notify, the work folder is
 > deleted on request, the runner stops by a file (Windows) and runs in CI on
 > macOS and Windows, tool descriptions trimmed; `develop` merged in.
+>
+> **2026-12-07:** step 4e (0.5.2, built, not released) — a long job never
+> stops to ask, and keeps to one folder. The full run of Sam's PVT3_7 (0.5.0)
+> stopped three times. Unreadable fields are now skipped and unplaceable
+> sets left out, then tried again by the same call. The run's orientation is
+> taken when it leads clearly. Everything the conversion keeps is in
+> `<output>/.merfisheyes/`. MapMyCells drops its query copies.
 
 ## 1. Facts
 
@@ -586,6 +593,63 @@ folder.
   measured 2026-12-05 on the 64-core server at load 35–46 with the user's
   conversion running beside it — so the gain on an idle machine is likely
   larger. At that load the rule gives 13.
+
+**4e. A long job never stops to ask, and keeps to one folder (built
+2026-12-07, 0.5.2).**
+
+*What happened.* The user's test session converted 22 of Sam's 24 sets:
+3.06 M cells, 795 M molecules, MapMyCells labels. It took 11:53 → 17:08, of
+which about an hour was stops. Each stop sat until someone answered:
+- Set 7 field 210's decoded file has no `scoreA`. The whole job crashed
+  after set 6 (46 min in) and was idle 33 min. The agent worked around it
+  with a folder of links, and then the check crashed on that folder
+  (`relative_to`).
+- Sets 10 and 19: "the overlaps do not settle the orientation". The job
+  stopped each time and both sets were left out by hand.
+- MapMyCells given the output folder failed (`GroupNotFoundError`), and its
+  reference had to be linked into a `mouse/` folder.
+- Seven folders ended up beside the output. Three were the extension's:
+  `.work` (57 GB), `.partial.job` with only the last run's log, and the
+  first attempt moved aside (7.3 GB). The others the agent made itself: the
+  links, the reference links, a `_qc` heatmap.
+- MapMyCells left 8.1 GB of query copies in the cache.
+
+*Why sets 10 and 19 did not settle* (measured 2026-12-07, read-only):
+- 10 of 16 pairs lined up at the run's orientation (`swap+flipY`) with the
+  ~2–3 µm camera shift every set shows; the next orientation lined up 5.
+- The other 6 pairs hold 60–235 k molecules a field: not sparse tissue. Their
+  peak did not stand out of the chance same-gene matches (sharpness 1.0–2.9,
+  bar 3).
+- The bar (75 %) was the problem, not the data.
+
+*Now:*
+- A set not settled on 16 pairs tries 32.
+- Still not settled, the orientation other sets of the run settled is taken
+  when it leads clearly: at least half the pairs, and at most half as many for
+  the next. The set is flagged ("check its seams"). The camera flags' guess
+  is never trusted that far.
+- A field whose decoded file is not a readable zip with `X3d`, `icodesN` and
+  `scoreA` is found before placing (each zip's directory, 16 at a time) and
+  skipped. A field that fails while built is skipped too; a mask that cannot
+  be read keeps the molecules without cells.
+- A set that cannot be placed, or keeps no molecules, is left out and the
+  rest go on.
+- A full disk or no memory still stops the job.
+- `left_out`, `fields_skipped` and `flagged` are in the conversion record and
+  the tool's answer. The same call tries the left-out sets again, and a set
+  whose skipped fields have new files is rebuilt.
+- `strict` stops at the first problem.
+- No drop threshold. A set with broken fields is never dropped for them (a
+  hole one field wide each); the user asked what 2 % would even mean.
+- Everything kept goes in `<output>/.merfisheyes/`: `partial/` (the store
+  while written), `job/` (status, log, `earlier.txt`), `work/` and
+  `analysis/`. A store opened from anywhere else keeps its analysis in the
+  cache. An older conversion's `<output>.work` is still found through its
+  record.
+- MapMyCells takes a converted folder and a reference folder holding the
+  files directly. It deletes its two query copies once it has answered.
+- Figures go into the person's folders only where they asked.
+- The check takes a decode folder outside `analysis/`.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

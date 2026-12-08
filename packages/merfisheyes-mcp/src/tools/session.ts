@@ -191,7 +191,7 @@ Examples: "colour by Slc17a7" -> gene="Slc17a7"; "colour by cell type and hide f
           .max(4096)
           .optional()
           .describe(
-            "Where to save the PNG; default: MERFISHEYES's snapshots folder",
+            "Only where the person asked for the PNG to go (e.g. their slide deck's folder); default: MERFISHEYES's snapshots folder",
           ),
         width: z
           .number()
