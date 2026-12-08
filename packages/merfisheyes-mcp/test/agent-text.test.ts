@@ -1,0 +1,80 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { GUIDE } from "../src/guide.ts";
+import { instructions } from "../src/instructions.ts";
+import { PIPELINE_MISSING, setupDescription } from "../src/local/convert.ts";
+import { askBeforeConverting } from "../src/tools/analysis.ts";
+
+/**
+ * A new session on an account with nothing else — no MERFISHEYES checkout, no
+ * other Python, no memory of earlier work — has only what these texts say.
+ * Tools first, never a cap: an earlier session that lacked a tool went
+ * looking for the repository and its environment without a word to the
+ * person; beyond the tools, the agent asks, then may use its own means.
+ */
+const FORBIDDEN = /checkout|repository|git clone|MERFISHEYES_SCRIPTS_DIR|MERFISHEYES_PYTHON|pip install/i;
+
+function toolTexts(): string {
+  const dir = join(import.meta.dirname, "..", "src", "tools");
+
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) =>
+      readFileSync(join(dir, f), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/^\s*\/\/.*$/gm, ""),
+    )
+    .join("\n");
+}
+
+describe("what an agent reads keeps it inside the tools", () => {
+  it("says tools first, asks beyond them, and where a raw run starts", () => {
+    const text = instructions("https://www.merfisheyes.com", true);
+
+    expect(text).toMatch(/Tools first/);
+    expect(text).toMatch(/call meyes_setup_converter on their yes/);
+    expect(text).toMatch(/check every tool first, then tell them and ask how they would like you to go about it; your own code and tools are welcome then/);
+    expect(text).toMatch(/tell the person \(updating it is the simple path\) before working around it/);
+    expect(text).not.toMatch(/Never look for/);   // no cap
+    expect(text).toMatch(/meyes_raw_check first/);
+    expect(GUIDE).toMatch(/## Tools first/);
+  });
+
+  it("never points the agent at a checkout, an environment variable or pip", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dirname, "..", "mcpb", "manifest.json"), "utf8"),
+    );
+    const said = [
+      ...manifest.tools.map((t: { description: string }) => t.description),
+      manifest.long_description,
+      setupDescription(join(import.meta.dirname, "..", "..", "..", "scripts", "requirements.txt")),
+      PIPELINE_MISSING,
+      GUIDE,
+      instructions("https://www.merfisheyes.com", true),
+      toolTexts(),
+    ];
+
+    for (const s of said) expect(s).not.toMatch(FORBIDDEN);
+  });
+
+  it("hands over the questions to ask before converting a raw run, from the run itself", () => {
+    const ask = askBeforeConverting({
+      run: "/data/MouseA56",
+      per_set: [{ set: "1" }, { set: "2" }],
+      conversion_estimate: { store_gb: 12.3, minutes: 23 },
+      h5ad_files: ["A56_afterMapMyCell.h5ad"],
+      mosaics: [{ folder: "GFP_subset__", sets: 2, channels: ["col0", "col1", "col2"], gb: 4.8, store_gb: 1.8, minutes: 2 }],
+    }).join("\n");
+
+    expect(ask).toMatch(/ONE message/);
+    expect(ask).toMatch(/all 2 \(1, 2\)/);
+    expect(ask).toMatch(/A56_afterMapMyCell\.h5ad/);
+    expect(ask).toMatch(/about 12\.3 GB and 23 min before images/);
+    expect(ask).toMatch(/GFP_subset__ \(3 channels, \+1\.8 GB, \+2 min\)/);
+    expect(ask).toMatch(/"unknown" \(they do not know\) or "N\/A"/);
+    expect(ask).toMatch(/meyes_open_local with path="\/data\/MouseA56"/);
+  });
+});

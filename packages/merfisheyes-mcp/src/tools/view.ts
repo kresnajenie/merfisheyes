@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { Host } from "../host.ts";
 
 import * as z from "zod/v4";
 
 import { type Page, text } from "../format.ts";
-import type { Host } from "../host.ts";
+
 import { isDatasetId } from "./catalog.ts";
 
 /**
@@ -253,36 +254,22 @@ function pickEntry(
   );
 }
 
+/** One side of a view, bare: the right panel of a split screen takes the same
+ * fields as the left without repeating their notes. */
+const sideBare = {
+  id: z.string().min(1).max(200),
+  part: z.string().max(200).optional(),
+  genes: z.array(z.string().min(1).max(50)).max(10).default([]),
+  column: z.string().max(200).optional(),
+  celltypes: z.array(z.string().min(1).max(200)).max(50).optional(),
+};
+
 const sideSchema = {
-  id: z
-    .string()
-    .min(1)
-    .max(200)
-    .describe("Catalog id, BIL code, or app dataset id"),
-  part: z
-    .string()
-    .max(200)
-    .optional()
-    .describe(
-      'Which of the dataset\'s viewer links, by label (e.g. a section name) or "cells" / "molecules"; default: its cells',
-    ),
-  genes: z
-    .array(z.string().min(1).max(50))
-    .max(10)
-    .default([])
-    .describe(
-      "Genes to show: 1, or 2 as co-expression, in a cells viewer; up to 10 coloured in a molecule viewer",
-    ),
-  column: z
-    .string()
-    .max(200)
-    .optional()
-    .describe("Cell-type (obs) column to colour by, cells viewer only"),
-  celltypes: z
-    .array(z.string().min(1).max(200))
-    .max(50)
-    .optional()
-    .describe("Values of that column to pick out, cells viewer only"),
+  id: sideBare.id.describe("Catalog id, BIL code, or app dataset id"),
+  part: sideBare.part.describe('A viewer link by label (e.g. a section) or "cells" / "molecules"; default: cells'),
+  genes: sideBare.genes.describe("1, or 2 as co-expression, in a cells viewer; up to 10 in a molecule viewer"),
+  column: sideBare.column.describe("Cell-type (obs) column to colour by (cells viewer)"),
+  celltypes: sideBare.celltypes.describe("Values of that column to pick out (cells viewer)"),
 };
 
 type Side = {
@@ -366,22 +353,18 @@ export function registerViewTools(server: McpServer, host: Host) {
     "meyes_open_view",
     {
       title: "Link to a dataset in the viewer",
-      description: `A link to a dataset in the MERFISHEYES viewer, already showing what was asked: genes coloured, a cell-type column with some of its types picked out, 2D or 3D, dot size, opacity — and, with \`compare\`, a second dataset beside it in split screen (two slices, two ages, two conditions; camera synced with sync=true).
-Returns the link; the link reopens the same view and can be shared.${host.open ? " Set open=true only when the person asked to open it now — it opens one browser tab. Never call this several times to open several tabs: give links, or use split screen for two." : " Give the person the link; for two views to compare, use one split screen rather than two links."}
-Gene names are corrected to the dataset's own spelling; a gene it does not measure is an error listing near matches. Column and cell-type names are passed as given (the viewer falls back to its default column when the name is not one of the dataset's) — use names meyes_get_dataset reports.
-Split screen works for cell and molecule viewers (not SpatialData stores or images). Settings that are not per side (view, dot_size, opacity) apply to both.
+      description: `A link to a dataset in the MERFISHEYES viewer already showing what was asked: genes, a cell-type column with some types picked out, 2D/3D, dot size, opacity — and with \`compare\` a second dataset in split screen (cells and molecule viewers; not SpatialData stores or images).
+Returns the link (it reopens the same view and can be shared).${host.open ? " open=true only when the person asked to open it now: one tab; never call this several times to open several tabs." : " For two views to compare, use one split screen rather than two links."}
+Gene names are corrected to the dataset's spelling (an unmeasured gene is an error listing near matches); use column and cell-type names as meyes_get_dataset reports them.
 Examples:
   - "show me Slc17a7 in ace-den-fog" -> id="ace-den-fog", genes=["Slc17a7"]
-  - "molecules of Gad1 and Slc17a7 in section 609889HK01, bigger dots" -> id="ace-den-fog", part="609889HK01", genes=["Gad1","Slc17a7"], dot_size=2
   - "compare the P0 and P4 brains side by side, coloured by class" -> id="ace-let-law", column="class_name", compare={id:"ace-let-lax", column:"class_name"}, sync=true`,
       inputSchema: z.strictObject({
         ...sideSchema,
         compare: z
-          .strictObject(sideSchema)
+          .strictObject(sideBare)
           .optional()
-          .describe(
-            "A second dataset (or another part of the same one) for the right panel of a split screen",
-          ),
+          .describe("The right panel of a split screen: the same fields, for a second dataset or part"),
         sync: z
           .boolean()
           .default(true)

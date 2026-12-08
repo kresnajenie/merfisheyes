@@ -81,7 +81,9 @@ def load_inputs(metadata_path, cbg_path):
     return metadata_df, cbg_df
 
 
-def resolve_reference_dir(cli_arg=None):
+def resolve_reference_dir(cli_arg=None, species=None):
+    """The reference folder; checks the files of `species` only (all
+    species when none is given), so a lab keeping one taxonomy can map."""
     if cli_arg is not None:
         reference_dir = Path(cli_arg).expanduser()
     elif "MERFISHEYES_REFERENCE_DIR" in os.environ:
@@ -89,7 +91,8 @@ def resolve_reference_dir(cli_arg=None):
     else:
         reference_dir = Path("~/data/merfisheyes-test-data/mapmycells-reference/").expanduser()
 
-    for species_cfg in TAXONOMY_CONFIG.values():
+    wanted = [TAXONOMY_CONFIG[species]] if species else TAXONOMY_CONFIG.values()
+    for species_cfg in wanted:
         for key in ("precomputed_stats", "markers", "gene_mapping"):
             expected = reference_dir / species_cfg[key]
             if not expected.exists():
@@ -569,6 +572,9 @@ def plot_cell_types(merged_df, output_dir):
     import matplotlib.pyplot as plt
 
     df = merged_df
+    if not {"center_x", "center_y"} <= set(df.columns):
+        logger.info("No cell coordinates (an .h5ad query): the cell-type plots are skipped")
+        return
 
     # Mouse has class_name, human has supercluster_name. Correlation mode may
     # only populate cluster_name. Fall back through them in preference order.
@@ -681,7 +687,7 @@ if __name__ == "__main__":
 
     input_dir = Path(args.input_dir).expanduser()
 
-    reference_dir = resolve_reference_dir(args.reference_dir)
+    reference_dir = resolve_reference_dir(args.reference_dir, args.species)
     output_dir = Path(args.output_dir).expanduser()
     output_dir.mkdir(parents=True, exist_ok=True)
 

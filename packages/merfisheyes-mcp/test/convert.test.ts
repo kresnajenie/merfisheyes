@@ -1,8 +1,11 @@
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -10,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -37,6 +40,20 @@ fs.mkdirSync(path.join(out, "s.zarr"), { recursive: true });
 fs.writeFileSync(path.join(out, "s.zarr", "zarr.json"), "{}");
 fs.writeFileSync(path.join(out, "mapping.json"), '{"cells":"s.zarr"}');
 console.log("OK done");
+`,
+  );
+  // meyes_job.py DIR -- CMD…: the detached runner's protocol (status.json, log.txt), in node
+  writeFileSync(
+    join(scripts, "meyes_job.py"),
+    `const fs = require("fs"), path = require("path"), { spawn } = require("child_process");
+const argv = process.argv.slice(2), dir = argv[0], cmd = argv.slice(argv.indexOf("--") + 1);
+fs.mkdirSync(dir, { recursive: true });
+const log = fs.openSync(path.join(dir, "log.txt"), "a");
+const st = { state: "running", pid: process.pid, started: Date.now() / 1000 };
+const c = spawn(cmd[0], cmd.slice(1), { stdio: ["ignore", log, log] });
+fs.writeFileSync(path.join(dir, "status.json"), JSON.stringify({ ...st, child: c.pid }));
+c.on("close", (code) => fs.writeFileSync(path.join(dir, "status.json"),
+  JSON.stringify({ ...st, state: code === 0 ? "done" : "failed", code, ended: Date.now() / 1000 })));
 `,
   );
   process.env.MERFISHEYES_SCRIPTS_DIR = scripts;
@@ -104,6 +121,73 @@ describe("opening what the viewer cannot read yet", () => {
     );
   });
 
+  it("a conversion outlives its server: finished or resumed by a later call", async () => {
+    // what a server that stopped mid-way leaves: the marker, the work folder and
+    // its runner's state — a later call with the same input picks it up from there
+    const input = join(root, "later.h5ad");
+
+    writeFileSync(input, "x");
+    const first = await convert(input);
+    const folder = first.folder;
+    // everything but the result is in the folder's .merfisheyes/: nothing beside it
+    const managed = join(folder, ".merfisheyes");
+    const work = join(managed, "partial");
+    const runner = join(managed, "job");
+    const stamp = JSON.parse(readFileSync(join(managed, "source.json"), "utf8"));
+
+    expect(readdirSync(dirname(folder)).filter((n) => n.startsWith(`${basename(folder)}.`))).toEqual([]);
+    expect(existsSync(join(folder, ".merfisheyes-source.json"))).toBe(false);
+    expect(existsSync(work)).toBe(false);
+    const leave = (state: string, pid: number) => {
+      rmSync(folder, { recursive: true, force: true });
+      mkdirSync(join(work, "s.zarr"), { recursive: true });
+      writeFileSync(join(work, "s.zarr", "zarr.json"), "{}");
+      writeFileSync(join(work, "mapping.json"), '{"cells":"s.zarr"}');
+      writeFileSync(join(managed, "partial.json"), JSON.stringify({ input: stamp.input, fingerprint: stamp.fingerprint, options: stamp.options }));
+      mkdirSync(runner, { recursive: true });
+      writeFileSync(join(runner, "status.json"), JSON.stringify({ state, pid, started: 1, code: state === "done" ? 0 : undefined }));
+      writeFileSync(join(runner, "log.txt"), `the run that ended ${state}\n`);
+    };
+    const before = conversions();
+
+    // it ended while no one watched: finished now, not converted again
+    leave("done", 999_999);
+    const done = await convert(input);
+
+    expect(done.reused).toBe(false);
+    expect(viewable(done.folder)).toBe(true);
+    expect(existsSync(join(done.folder, "mapping.json"))).toBe(true); // moved up out of partial/
+    expect(conversions()).toBe(before);
+    // its process vanished mid-way (the computer restarted): run again, the
+    // earlier run's log kept beside the new one
+    leave("running", 999_999);
+    await convert(input);
+    expect(conversions()).toBe(before + 1);
+    expect(readFileSync(join(runner, "log.txt"), "utf8")).toContain("OK done");
+    expect(readFileSync(join(runner, "earlier.txt"), "utf8")).toMatch(/=== a run started .*\(stopped\) ===\nthe run that ended running/);
+  });
+
+  it("an analysis job is found again by its id after the server restarts", async () => {
+    const { jobById, jobsRoot, listJobs, waitFor } = await import("../src/local/analysis.ts");
+    const id = "profile-0000beef";
+    const dir = join(jobsRoot(), id);
+
+    mkdirSync(join(dir, "run"), { recursive: true });
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ ok: true, cells: 3 }));
+    writeFileSync(join(dir, "run", "status.json"), JSON.stringify({ state: "done", pid: 1, started: 1, code: 0 }));
+    writeFileSync(join(dir, "run", "log.txt"), "done\n");
+    writeFileSync(
+      join(dir, "job.json"),
+      JSON.stringify({ id, step: "profile", started: Date.now(), runner: join(dir, "run"), out: join(dir, "out.json"), what: "/data/x.zarr" }),
+    );
+    const job = await waitFor(jobById(id), 5000);
+
+    expect(job.status).toBe("done");
+    expect(job.result).toMatchObject({ cells: 3 });
+    expect(listJobs().join("\n")).toMatch(/profile-0000beef — profile of \/data\/x\.zarr: done/);
+    expect(() => jobById("nope-1")).toThrow(/meyes_job without an id lists them/);
+  });
+
   it("bundles every script prepare.py needs", () => {
     const repo = join(__dirname, "..", "..", "..", "scripts");
     const src = readFileSync(join(repo, "prepare.py"), "utf8");
@@ -120,6 +204,18 @@ describe("opening what the viewer cannot read yet", () => {
       });
 
     for (const f of imported) expect(SCRIPTS).toContain(f);
+  });
+
+  it("bundles the metadata writer and what it imports", () => {
+    // prepare.py imports it inside write_metadata; without it a store's
+    // metadata was silently not written
+    const repo = join(__dirname, "..", "..", "..", "scripts");
+    const src = readFileSync(join(repo, "metadata", "build_metadata.py"), "utf8");
+
+    expect(SCRIPTS).toContain("metadata/build_metadata.py");
+    for (const [, m] of src.matchAll(/^\s*import (\w+)/gm))
+      for (const f of [`metadata/${m}.py`, `${m}.py`])
+        if (existsSync(join(repo, f))) expect(SCRIPTS).toContain(f);
   });
 });
 
