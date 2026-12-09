@@ -353,12 +353,7 @@ export function registerViewTools(server: McpServer, host: Host) {
     "meyes_open_view",
     {
       title: "Link to a dataset in the viewer",
-      description: `A link to a dataset in the MERFISHEYES viewer already showing what was asked: genes, a cell-type column with some types picked out, 2D/3D, dot size, opacity — and with \`compare\` a second dataset in split screen (cells and molecule viewers; not SpatialData stores or images).
-Returns the link (it reopens the same view and can be shared).${host.open ? " open=true only when the person asked to open it now: one tab; never call this several times to open several tabs." : " For two views to compare, use one split screen rather than two links."}
-Gene names are corrected to the dataset's spelling (an unmeasured gene is an error listing near matches); use column and cell-type names as meyes_get_dataset reports them.
-Examples:
-  - "show me Slc17a7 in ace-den-fog" -> id="ace-den-fog", genes=["Slc17a7"]
-  - "compare the P0 and P4 brains side by side, coloured by class" -> id="ace-let-law", column="class_name", compare={id:"ace-let-lax", column:"class_name"}, sync=true`,
+      description: `A link to the MERFISHEYES viewer set up as asked: genes, a cell-type column with chosen types, 2D/3D, dot size, opacity, or two datasets side by side.${host.open ? " Opens a tab only with open=true." : ""}`,
       inputSchema: z.strictObject({
         ...sideSchema,
         compare: z

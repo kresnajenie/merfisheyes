@@ -79,7 +79,19 @@ Use web search and the literature (cite them) for marker genes of a lineage, the
 Prefer the analysis tools: they run in MERFISHEYES's own Python, need no environment of yours, and survive long runs. If you compute something yourself, put it in the view with meyes_view_add_column (a CSV keyed by cell id; an embedding as embedding={name, x, y}).
 
 ## Questions about the library
-"Which/how many datasets …" → meyes_find_datasets (organism, tissue with everything below it, disease, technology, age, genes measured/expressed) — one call answers count, breakdown and rows; meyes_index_values spells values. Report its notes (rows left out, genes it could not check).
+"Which/how many datasets …" → meyes_find_datasets (organism, tissue with everything below it, disease, technology, age, genes measured/expressed) — one call answers count, breakdown and rows from the index; meyes_index_values spells values, and an unknown value returns the closest ones. Filters combine with AND; a list inside one filter is OR. Rarely recorded fields (age, sex, genotype, condition, treatment) leave out the rows without them. Report its notes (rows left out, genes it could not check). meyes_search_datasets is Explore's cards; spell its filters as meyes_list_facets returns them.
+
+## Tool by tool
+- meyes_open_local: ask where a large output goes (output=…). Ask the metadata the data does not record together with the other questions.
+- meyes_set_metadata: one line per field not asked; each takes a value, "unknown" or "N/A". Plain words (mouse, brain); age as written (P56); sex male, female or mixed sex; condition "normal" if healthy; licence an SPDX id. Record a guess of yours only once the person confirms it.
+- meyes_raw_check: show its plots, read its flags out, and ask its questions in one message before converting.
+- meyes_view_set / meyes_view_state: use the dataset's own column and value names (meyes_view_state lists them); gene names match without regard to case.
+- meyes_view_add_column: a CSV or TSV with a header, one row per cell, and an id column matching the dataset's cell ids (pandas' df.to_csv() index works). Without an id column, exactly one row per cell in the dataset's order. Cells missing from the file get an empty value. An embedding is two numeric columns: embedding={name, x, y}.
+- meyes_niche: radius_um assumes microns (meyes_profile says the units). Ask which anchors and radius; say what you chose and why.
+- meyes_recluster: name clusters from their top genes and the literature, "?" when unsure; a cluster from one section only may be a batch effect.
+- meyes_mapmycells: ask in one message for the reference folder, the species, all cells or a subset, and hierarchical (default) or correlation. It runs as a job; millions of cells take hours.
+- meyes_save_analysis: ask the format first (zarr or h5ad). The copy goes beside the original as <name>_merfisheyes.zarr / .h5ad unless they say where.
+- meyes_open_view: gene names are corrected to the dataset's spelling; use column and cell-type names as meyes_get_dataset reports them.
 
 ## Traps
 - Several sections in one file sit side by side in one coordinate frame: distances across them mean nothing — use within=<section column>.
@@ -97,8 +109,7 @@ export function registerGuide(server: McpServer) {
     "meyes_guide",
     {
       title: "How to work with MERFISHEYES",
-      description:
-        "Read this once before working with the person's data or the viewer: the order of the tools, what to ask the person before acting, where to look things up, and the traps earlier agents fell into. Short; saves many calls.",
+      description: "How to work with MERFISHEYES: the order of the tools, what to ask the person first, and known traps. Read it once before working with their data.",
       inputSchema: z.strictObject({}),
       annotations: {
         readOnlyHint: true,

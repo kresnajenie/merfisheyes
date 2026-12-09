@@ -9,8 +9,10 @@ anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
 decisions taken, the steps with their gates. **Status (2026-12-07):
-- The package is at 0.5.2 (npm 0.5.0 published; 0.5.1 and 0.5.2 wait for
-  the user).
+- The package is at 0.5.4 (npm 0.5.0 published; 0.5.1–0.5.4 wait for
+  the user). 0.5.4: every tool's description is one or two plain sentences
+  (they show in a client's permission prompt; 17,770 → 3,952 characters).
+  What to ask and how to use each tool is in meyes_guide ("Tool by tool").
 - `/mcp` (pillar E1–E3) has been live on www since 11-16. It serves the
   package's tools and requires sign-in.
 - The library search (B) answers from the published index (meyes-index-2026-11-23).

@@ -36,6 +36,12 @@ const [input, out] = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(runs)}, input + "\\n");
 if (input.endsWith("junk.txt")) { console.error("unrecognised"); process.exit(2); }
 if (input.endsWith("nopkg.h5ad")) { console.error("ModuleNotFoundError: No module named 'spatialdata'"); process.exit(1); }
+if (input.endsWith("failsrun") && !process.argv.includes("--resume")) {
+  fs.mkdirSync(path.join(out, "s.zarr"), { recursive: true });
+  fs.writeFileSync(path.join(out, "s.zarr", "hours.bin"), "molecules");
+  console.log("error: MapMyCells failed (1): no reference"); process.exit(3);
+}
+if (process.argv.includes("--resume")) console.log("resumed with " + fs.readdirSync(path.join(out, "s.zarr")).join(","));
 fs.mkdirSync(path.join(out, "s.zarr"), { recursive: true });
 fs.writeFileSync(path.join(out, "s.zarr", "zarr.json"), "{}");
 fs.writeFileSync(path.join(out, "mapping.json"), '{"cells":"s.zarr"}');
@@ -165,6 +171,22 @@ describe("opening what the viewer cannot read yet", () => {
     expect(conversions()).toBe(before + 1);
     expect(readFileSync(join(runner, "log.txt"), "utf8")).toContain("OK done");
     expect(readFileSync(join(runner, "earlier.txt"), "utf8")).toMatch(/=== a run started .*\(stopped\) ===\nthe run that ended running/);
+  });
+
+  it("a raw run that fails keeps what it wrote, and the same call resumes it", async () => {
+    const run = join(root, "failsrun");
+
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "spots.csv"), "x");
+    const out = join(root, "failsrun-out");
+
+    await expect(convert(run, { out })).rejects.toThrow(/MapMyCells failed .*What it wrote is kept in .*partial/s);
+    expect(readFileSync(join(out, ".merfisheyes", "partial", "s.zarr", "hours.bin"), "utf8")).toBe("molecules");
+    const again = await convert(run, { out });
+
+    expect(again.folder).toBe(out);
+    expect(readFileSync(join(out, ".merfisheyes", "job", "log.txt"), "utf8")).toContain("resumed with hours.bin");
+    expect(existsSync(join(out, ".merfisheyes", "partial"))).toBe(false);
   });
 
   it("an analysis job is found again by its id after the server restarts", async () => {

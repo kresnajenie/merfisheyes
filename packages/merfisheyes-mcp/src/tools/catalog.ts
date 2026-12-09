@@ -231,14 +231,7 @@ export function registerCatalogTools(server: McpServer, host: Host) {
     "meyes_search_datasets",
     {
       title: "Search datasets",
-      description: `Search the MERFISHEYES public catalog (Explore) of spatial transcriptomics datasets.
-Filters combine: free text (title, description, BIL code, investigator, tags), species, tissue, platform, and genes the dataset measures. Returns one page of cards, each with its viewer links; no gene lists (use meyes_list_genes).
-Spell species/tissue/platform as meyes_list_facets returns them.
-Examples:
-  - "mouse brain MERFISH datasets" -> species="Mouse", tissue="Brain", platform="MERFISH"
-  - "which datasets measure Gad1 and Slc17a7" -> genes_exact=["Gad1","Slc17a7"]
-  - "anything from the Allen Institute" -> query="Allen"
-Use meyes_get_dataset for one dataset in detail.`,
+      description: "Search the MERFISHEYES Explore catalog by text, species, tissue, platform or measured genes. Returns a page of dataset cards with viewer links.",
       inputSchema: z.strictObject({
         query: z
           .string()
@@ -315,8 +308,7 @@ Use meyes_get_dataset for one dataset in detail.`,
     "meyes_list_facets",
     {
       title: "List species, tissues and platforms",
-      description:
-        'The species, tissue and platform values used in the MERFISHEYES catalog, spelled exactly as meyes_search_datasets filters on them. Call before filtering when unsure of a spelling ("Mouse" or "mouse"? "Brain" or "brain"?).',
+      description: "The species, tissue and platform values meyes_search_datasets filters on, spelled exactly.",
       inputSchema: z.strictObject({ response_format: responseFormat }),
       annotations: READ,
     },
@@ -342,9 +334,7 @@ Use meyes_get_dataset for one dataset in detail.`,
     "meyes_get_dataset",
     {
       title: "Get a dataset",
-      description: `One dataset in detail: what it is, its viewer links, and — when its store carries them — the numbers its own files record (cells, genes, molecules, sections, which columns have DE stats, cell-type levels, QC).
-Takes a catalog id or BIL code (from meyes_search_datasets) or an app dataset id (ds_…, sm_…, s3_…, from meyes_list_my_datasets or a project).
-Examples: id="ace-dip-vat", id="cm1x…", id="ds_a1B2c3D4e5".`,
+      description: "One dataset in detail: what it is, its viewer links, and the counts its own files record (cells, genes, molecules, sections, cell-type levels, DE columns, QC).",
       inputSchema: z.strictObject({
         id: z
           .string()
@@ -369,8 +359,7 @@ Examples: id="ace-dip-vat", id="cm1x…", id="ds_a1B2c3D4e5".`,
     "meyes_list_genes",
     {
       title: "List a dataset's genes",
-      description: `The genes a dataset measures, filtered by a name fragment and paged (100 a page, up to 1,000). Use it to check a gene is measured before asking about it.
-Examples: id="ace-dip-vat", query="Gad" -> Gad1, Gad2.`,
+      description: "The genes a dataset measures, filtered by name and paged. Use it to check a gene is measured.",
       inputSchema: z.strictObject({
         id: z
           .string()

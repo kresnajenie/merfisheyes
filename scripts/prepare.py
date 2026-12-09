@@ -256,6 +256,15 @@ def prepare(
     except Unrecognised as e:
         log(f"error: {e}")
         return 2
+    if mapmycells:
+        # asked now, not three hours in (RAW-MERFISH 4e)
+        import map_my_cell
+
+        why = map_my_cell.check_reference(mapmycells, species)
+        if why:
+            log(f"error: MapMyCells: {why}")
+            return 2
+    notes: dict = {}      # what a run left for later (MapMyCells that failed at the end): in the record
     if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
         if not resume:
             log(f"error: {out} is not empty; give a new folder")
@@ -302,7 +311,8 @@ def prepare(
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
                 workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
-                mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species, log=log,
+                mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
+                notes=notes, log=log,
             )
             conversion = {"layout": "baseline", "run": str(source),
                           "sets": [str(x) for x in sets] if sets else [x.id for x in raw_merfish.detect(source).sets],
@@ -311,7 +321,7 @@ def prepare(
             report, conversion = prepare_fields(
                 source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=workers,
                 cluster=cluster, label_csv=label_csv, resume=resume, images=images, min_molecules=min_molecules,
-                mapmycells=mapmycells, species=species, log=log)
+                mapmycells=mapmycells, species=species, notes=notes, log=log)
             if report is None:
                 return 3
         elif kind == "transcripts":
@@ -365,6 +375,7 @@ def prepare(
         raw_merfish_fields.record_conversion(store, {
             **conversion, "min_molecules": min_molecules, "cluster": cluster,
             "mapmycells": {"reference": str(mapmycells), "species": species} if mapmycells else None,
+            **({"not_done": notes} if notes else {}),
             "pipeline": pipeline_version(), "converted_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
     stats = {
         "input": kind,
@@ -384,7 +395,7 @@ MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps
 
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
                    workers: int, cluster: bool, label_csv, resume: bool, images: bool, min_molecules: int,
-                   mapmycells, species: str, log):
+                   mapmycells, species: str, log, notes: dict | None = None):
     """A run saved field by field: its baseline shape built in a work folder (OUT/.merfisheyes/work
     unless `fields["work"]` says; kept, so a later conversion with more sets builds only those),
     then converted like any run. Never stops to ask once started: a field that cannot be read is
@@ -445,7 +456,7 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     report = prepare_merfish_run.prepare_merfish_run(
         work, out, name=name, sets=chosen, keep_z=keep_z, workers=min(workers, 8), cluster=cluster, label_csv=label_csv,
         resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
-        run_folder=root, log=log)
+        run_folder=root, scratch=work, notes=notes, log=log)
     analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])
 
     def rel(p):

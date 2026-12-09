@@ -328,9 +328,7 @@ export function registerAnalysisTools(server: McpServer) {
     "meyes_profile",
     {
       title: "Profile the open dataset",
-      description: `What the dataset open in the view holds, before deciding anything: cells and genes, every obs column (categorical: values with cell counts; numeric: range), embeddings, the cells' spacing (whether coordinates are in microns), which columns already have DE stats, results already in the workspace.
-genes: check which marker genes the panel measures and in what fraction of cells (panels are often a few hundred genes: say which markers are missing). breakdown: counts of a column's values per section/sample/batch (e.g. which section holds the dentate gyrus cells).
-Runs in MERFISHEYES's own Python (set up once, with the person's yes).`,
+      description: "What the dataset open in the view holds: columns and values, embeddings, coordinate units, DE stats, and which marker genes the panel measures.",
       inputSchema: z.strictObject({
         path,
         genes: z
@@ -360,9 +358,7 @@ Runs in MERFISHEYES's own Python (set up once, with the person's yes).`,
     "meyes_niche",
     {
       title: "Select a niche around anchor cells",
-      description: `Mark the cells within radius_um of anchor cells (cells with given labels) — a niche such as the dentate gyrus around its granule and immature neurons — as a new label column niche_<name> ("<name>" inside, "" outside). Shown in the open view at once (colour by it; hide "" to see only the niche).
-within: a section/sample column, so distances are measured inside each section only. exclude: cells never in the niche (e.g. olfactory-bulb neuroblasts when the niche is the SVZ). min_anchors > 1 drops isolated anchor cells. describe_by: the niche's composition by a label column.
-Check the coordinate units first (meyes_profile): radius_um assumes microns. Ask the person which anchors and radius they want; say what you chose and why.`,
+      description: "Label the cells within a radius of chosen cell types (a niche) as a new column, shown in the open view.",
       inputSchema: z.strictObject({
         path,
         name: z
@@ -386,8 +382,7 @@ Check the coordinate units first (meyes_profile): radius_um assumes microns. Ask
     "meyes_recluster",
     {
       title: "Re-cluster a subset with its own UMAP",
-      description: `For a subset of cells (a niche, some cell types): normalise (log1p of normalize_total), PCA, neighbours, UMAP and Leiden at each resolution. Writes label columns <name>_leiden_<res> (C0, C1, …; "" outside the subset) and an embedding X_umap_<name> (shown as umap_<name>), all shown in the open view at once. For the primary resolution it answers each cluster's size, top genes and — with label_column — its main existing labels, and with within its cells per section, to name the clusters.
-Name clusters from that evidence (and the literature), mark uncertain names with "?", and say a cluster made of one section only may be a batch effect. Long subsets run as a job (meyes_job).`,
+      description: "Re-cluster a subset of cells (PCA, UMAP, Leiden) into new label columns and a UMAP, shown in the open view, with each cluster's top genes.",
       inputSchema: z.strictObject({
         path,
         name: z
@@ -418,8 +413,7 @@ Name clusters from that evidence (and the literature), mark uncertain names with
     "meyes_mapmycells",
     {
       title: "Cell types with MapMyCells, against a reference the person points to",
-      description: `Cell types for the open dataset's cells with MapMyCells (Allen's cell_type_mapper) against a reference folder ON THIS COMPUTER the person points to (mouse/: precomputed_stats_ABC_revision_230821.h5, mouse_markers_230821.json, gene.csv; human/: precomputed_stats.siletti.training.h5, query_markers.n10.20240221800.json, gene.csv). Writes class/subclass/supertype/cluster names and their probabilities as columns, shown at once — into the store itself when MERFISHEYES converted it on this computer; anyone else's is left alone (meyes_save_analysis keeps a copy).
-Ask first, in one message: the reference folder (do not offer a download), species, all cells or a subset, hierarchical (default) or correlation. First use needs MapMyCells' environment (~900 MB): the answer says so — on their yes, meyes_setup_converter with mapmycells=true. Runs as a job (~30 s per 3,000 cells + loading). The labels are a reference mapping: check them with meyes_markers before naming anything.`,
+      description: "Cell types for the open dataset with MapMyCells, against a reference folder on this computer. Labels go into the store only when MERFISHEYES made it here.",
       inputSchema: z.strictObject({
         path,
         reference: z
@@ -477,8 +471,7 @@ Ask first, in one message: the reference folder (do not offer a download), speci
     "meyes_markers",
     {
       title: "Marker genes per label",
-      description: `Top genes for each value of a label column (cell types, clusters from meyes_recluster): mean log-normalised expression in the value against the other cells, and the fraction of its cells expressing. Uses the dataset's own DE stats when it has them for that column (instant), else computes them the same way.
-genes + heatmap=true: a heatmap of chosen genes (e.g. a lineage's markers from the literature) across the values, returned as an image and saved — names the genes the panel lacks. These are markers, not proof of what drives a process: say so.`,
+      description: "Top genes for each value of a label column, and optionally a heatmap of chosen genes.",
       inputSchema: z.strictObject({
         path,
         column: z.string().min(1).max(200),
@@ -538,8 +531,7 @@ genes + heatmap=true: a heatmap of chosen genes (e.g. a lineage's markers from t
     "meyes_save_analysis",
     {
       title: "Save the results into a copy",
-      description: `Write the workspace's results (labels from meyes_niche / meyes_recluster, embeddings X_umap_<name>) into a copy of the dataset — never into the original. Ask the person which format first: "zarr" (a SpatialData store, the format MERFISHEYES reads best: opens at once, and the new labels carry DE stats for the viewer's DEG panel) or "h5ad" (their original .h5ad with the new obs columns and obsm embeddings, for scanpy).
-Default place: beside the original, <name>_merfisheyes.zarr / .h5ad. open=true (zarr) switches the open view to the copy.`,
+      description: "Write the workspace's labels and embeddings into a copy of the dataset (.zarr or .h5ad). The original is never changed.",
       inputSchema: z.strictObject({
         path,
         format: z.enum(["zarr", "h5ad"]),
@@ -608,11 +600,7 @@ Default place: beside the original, <name>_merfisheyes.zarr / .h5ad. open=true (
     "meyes_raw_check",
     {
       title: "Sanity-check a raw MERFISH run before converting it",
-      description: `Check a raw MERFISH run on this computer before converting it; reads only. path: the run, ANY folder inside it (e.g. a decode folder), or a store converted from one ("process the remaining sets": what it holds, the answers it was made with, what is left).
-Layouts: field by field as the scopes save it (image/ + analysis/ with per-field decoded .npz and masks), or the lab pipeline's final_spots/ + final_mats/.
-Returns a summary, flags, plots (images), the questions to ask with a suggestion each (decodes, masks, library, score and cell cutoffs, metadata), and what converting costs here (hours, disk, memory) against what is free. A few minutes; a run's first listing on a network share can take 10–40 (remembered). Long checks hand back a job for meyes_job.
-Show the plots, read the flags out, and ask the result's questions in one message before converting with meyes_open_local.
-Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in set 9" -> genes=["Slc17a7"], set="9".`,
+      description: "Check a raw MERFISH run on this computer before converting it, reading only. Returns a summary, plots, flags, the questions to ask, and the time, disk and memory converting needs.",
       inputSchema: z.strictObject({
         path: z
           .string()
@@ -697,8 +685,7 @@ Examples: "check my run" -> path="/data/run"; "is Slc17a7 where it should be in 
     "meyes_job",
     {
       title: "Follow, list or stop a long job",
-      description:
-        "The result of a step that was still running (meyes_open_local's conversions, meyes_set_metadata, meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_mapmycells, meyes_save_analysis and meyes_raw_check hand back a job id when they take longer than a tool call): waits up to wait_seconds more, then answers with the result or how far it got. Jobs run apart from MERFISHEYES's server and this conversation: they go on when the app, the session or the server closes, and a job started in an earlier session is picked up by its id (a conversion that ended while no one watched is finished then; one stopped by a restart resumes). Without an id: the jobs on this computer, latest first. stop=true stops one (what it wrote is kept; a conversion resumes when asked for again). tidy=<a converted store or its folder>: deletes the work folder a raw run's conversion kept beside it — only after the person said yes.",
+      description: "Follow, list or stop long jobs (conversions, checks, analysis). tidy deletes a finished conversion's work files, only after the person agrees.",
       inputSchema: z.strictObject({
         id: z.string().min(1).max(100).optional(),
         wait_seconds: z.number().int().min(0).max(50).default(45),

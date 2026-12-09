@@ -34,9 +34,7 @@ export function registerSessionTools(server: McpServer) {
     "meyes_view_state",
     {
       title: "What the open view shows",
-      description: `What the MERFISHEYES view open in the person's browser shows right now: the dataset, cells and genes, what it is coloured by, what is drawn (counted from the cells: visible_cells), dot size, 2D/3D, the embeddings it has (UMAPs …) and which is shown, every column with its type, and the colour column's values with cells per value.
-With column, that column's values and their cell counts (it is loaded if need be) — filter with containing ("Epen" → every ependymal type), page with limit/offset. Use it to learn exact names before meyes_view_set, and to count before concluding (a cell type with 2 cells is not a niche).
-Needs a view opened with meyes_open_local and still open in a tab.`,
+      description: "What the view open in the person's browser shows now: the dataset, its colouring, what is drawn, and its columns with values and cell counts.",
       inputSchema: z.strictObject({
         column: z
           .string()
@@ -70,11 +68,7 @@ Needs a view opened with meyes_open_local and still open in a tab.`,
     "meyes_view_set",
     {
       title: "Change the open view",
-      description: `Change the MERFISHEYES view open in the person's browser — cells: colour by a gene or by a column (cell type, cluster, pseudotime, fov, …), show only some values of the current categorical column or hide some (e.g. a bad FOV), show all again, dot size, 2D or 3D, reset the camera, zoom to what is kept (fit); show an embedding (a UMAP) in the embedding panel. Answers briefly with what is coloured and drawn afterwards (meyes_view_state for the rest).
-A gene while values are picked out is drawn on those cells only; show_all colours it everywhere.
-Molecules (the molecule viewer, or molecules drawn over cells): molecules={show:["Gad1","Slc17a7"], colors:{...}, opacity, size}.
-Names must be the dataset's own (meyes_view_state lists them, with column=… and containing=… for long lists); gene names are matched without regard to case.
-Examples: "colour by Slc17a7" -> gene="Slc17a7"; "colour by cell type and hide fov 5" -> column="fov", hide=["5"] then column="celltype"; "only radial glia and immature neurons" -> column="celltype", show_only=["radial glia","immature"].`,
+      description: "Change the view open in the person's browser: colour by a gene or column, show or hide values, molecules, dot size, 2D/3D, camera, embedding.",
       inputSchema: z.strictObject({
         gene: z
           .string()
@@ -184,7 +178,7 @@ Examples: "colour by Slc17a7" -> gene="Slc17a7"; "colour by cell type and hide f
     "meyes_view_snapshot",
     {
       title: "Picture of the open view",
-      description: `A PNG of the MERFISHEYES view open in the person's browser, framed on the cells drawn (or on focus values of the colour column — one niche or cluster —, or exactly as the person sees it, frame=current), with a legend beside it (the visible categories and their colours, or the gene and its colour scale). target="embedding" pictures the embedding panel (show one first with meyes_view_set embedding=…). Returned as an image you can look at, and saved to a file — save_to (a .png path, e.g. in the folder of a slide deck being made) or MERFISHEYES's snapshots folder. Look at it before describing the view; use it for figures.`,
+      description: "A PNG of the view open in the person's browser, with its legend. Shown to you and saved to a file.",
       inputSchema: z.strictObject({
         save_to: z
           .string()
@@ -283,10 +277,7 @@ export function registerAddColumnTool(server: McpServer) {
     "meyes_view_add_column",
     {
       title: "Add your results to the open view",
-      description: `Add columns you computed (pseudotime, new clusters, labels such as "radial glia" / "immature", scores) to the MERFISHEYES view open in the person's browser, without changing their data: they then behave like the dataset's own columns — colour by them, show only or hide values, snapshot.
-Write the results to a CSV or TSV first: one row per cell, a header, an id column that matches the dataset's cell ids (pandas' df.to_csv() writes the index as the first column, which is used) and one column per result. Without an id column, give exactly one row per cell in the dataset's cell order. Cells missing from the file get an empty value.
-Example: df[["pseudotime","fate"]].to_csv("/tmp/results.csv") then file="/tmp/results.csv", color_by=true.
-An embedding you computed (a UMAP of one niche): two numeric columns, given as embedding={name:"umap_DG", x:"umap1", y:"umap2"}; cells without a row (outside the niche) are left out of it. It then shows in the embedding panel (meyes_view_set embedding=…).`,
+      description: "Add columns you computed (labels, scores, an embedding) to the open view from a CSV keyed by cell id. The person's data is not changed.",
       inputSchema: z.strictObject({
         file: z.string().min(1).max(4096).describe("The CSV or TSV"),
         id_column: z

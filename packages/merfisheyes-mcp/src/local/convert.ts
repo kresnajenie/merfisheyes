@@ -626,6 +626,8 @@ export interface Converted {
   fieldsSkipped?: Record<string, string[]>;
   /** A raw run: sets converted with a caveat to check (set → what). */
   flagged?: Record<string, string>;
+  /** Steps the run went on without, to do later (e.g. mapmycells → why it failed). */
+  notDone?: Record<string, string>;
 }
 
 /** Inside an output folder: what MERFISHEYES keeps for it (the job, its
@@ -915,9 +917,16 @@ export async function convert(
     throw new Error(
       `The conversion of ${abs} was stopped (or the computer restarted) before it ended. What it wrote is kept in ${work}: call this again with the same options to resume.`,
     );
+  // a raw run that failed keeps what it wrote (hours of molecules, images): the same call
+  // again resumes it; anything else, or an empty start, is cleared
+  const keep =
+    code !== 0 && statSync(abs).isDirectory() && existsSync(work) && readdirSync(work).length > 0;
+
   if (code !== 0) {
-    rmSync(work, { recursive: true, force: true });
-    rmSync(marker, { force: true });
+    if (!keep) {
+      rmSync(work, { recursive: true, force: true });
+      rmSync(marker, { force: true });
+    }
     const missing = output
       .map((l) => /No module named '([^']+)'/.exec(l)?.[1])
       .find(Boolean);
@@ -934,7 +943,7 @@ export async function convert(
       .join(" ");
 
     throw new Error(
-      `Could not convert ${abs}: ${reason || EXIT[code] || `prepare.py stopped (exit ${code})`}.\n${output.slice(-8).join("\n")}`,
+      `Could not convert ${abs}: ${reason || EXIT[code] || `prepare.py stopped (exit ${code})`}.${keep ? ` What it wrote is kept in ${work}: once that is fixed, the same call with the same options resumes there (a raw run keeps the sets and molecules already written).` : ""}\n${output.slice(-8).join("\n")}`,
     );
   }
   rmSync(marker, { force: true });
@@ -964,6 +973,7 @@ export async function convert(
   const leftOut = (rec?.left_out as Record<string, string>) ?? {};
   const fieldsSkipped = (rec?.fields_skipped as Record<string, string[]>) ?? {};
   const flagged = (rec?.flagged as Record<string, string>) ?? {};
+  const notDone = (rec?.not_done as Record<string, string>) ?? {};
 
   return {
     folder,
@@ -973,5 +983,6 @@ export async function convert(
     ...(Object.keys(leftOut).length ? { leftOut } : {}),
     ...(Object.keys(fieldsSkipped).length ? { fieldsSkipped } : {}),
     ...(Object.keys(flagged).length ? { flagged } : {}),
+    ...(Object.keys(notDone).length ? { notDone } : {}),
   };
 }
