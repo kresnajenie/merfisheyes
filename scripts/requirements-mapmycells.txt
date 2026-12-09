@@ -1,0 +1,7 @@
+# MapMyCells (the Allen Institute's cell_type_mapper), in its own environment: it pins packages
+# the pipeline has moved past (scipy<1.15, marshmallow==3.12.2, pyzmq<27), so it cannot share
+# MERFISHEYES's Python. Set up only when someone asks for MapMyCells and agrees (the MCP package:
+# meyes_setup_converter with mapmycells). Pinned to the commits scripts/map_my_cell.py was run
+# with; GitHub archives, so no git is needed. Its own GitHub dependencies are pinned the same way
+# in requirements-mapmycells-overrides.txt.
+cell_type_mapper @ https://github.com/AllenInstitute/cell_type_mapper/archive/15f9b0b1767d4937f5fd0652d303b9590eb75249.tar.gz

@@ -1,0 +1,3 @@
+# cell_type_mapper names these as git URLs; the same commits as archives (no git needed)
+abc_atlas_access @ https://github.com/AllenInstitute/abc_atlas_access/archive/b1471011f4dfa9426d9f4f8f8ae006ff81cd852d.tar.gz
+mmc_gene_mapper @ https://github.com/AllenInstitute/mmc_gene_mapper/archive/e37a15194b1c7101d4a9df1f506eacd7dae5a4ef.tar.gz

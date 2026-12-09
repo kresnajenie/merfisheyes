@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import type { Host } from "../host.ts";
 
 import * as z from "zod/v4";
 
-import type { Host } from "../host.ts";
 import {
   type Page,
   join,
@@ -11,7 +11,6 @@ import {
   one,
   paging,
   responseFormat,
-  text,
 } from "../format.ts";
 
 /**
@@ -64,8 +63,7 @@ export function registerAccountTools(server: McpServer, host: Host) {
     "meyes_whoami",
     {
       title: "Who is signed in",
-      description:
-        "Whether the person is signed in to MERFISHEYES, as whom, what this agent may do (scopes) and which projects it reaches.",
+      description: "Who is signed in to MERFISHEYES, and which scopes and projects this agent has.",
       inputSchema: z.strictObject({ response_format: responseFormat }),
       annotations: READ,
     },
@@ -94,8 +92,7 @@ export function registerAccountTools(server: McpServer, host: Host) {
     "meyes_list_my_datasets",
     {
       title: "List my datasets",
-      description: `The signed-in person's datasets that this agent may reach, newest first, with status (QUEUED, PROCESSING, COMPLETE, FAILED) and viewer links.
-Examples: "my datasets" -> {}; "which of my uploads failed" -> status="FAILED"; "my hippocampus data" -> query="hippocampus".`,
+      description: "The signed-in person's datasets this agent can reach, newest first, with status and viewer links.",
       inputSchema: z.strictObject({
         query: z.string().max(200).optional().describe("Fragment of the title"),
         status: z
@@ -127,8 +124,7 @@ Examples: "my datasets" -> {}; "which of my uploads failed" -> status="FAILED"; 
     "meyes_get_processing_status",
     {
       title: "Get processing status",
-      description:
-        "Where one of the person's datasets is in server processing (QUEUED → PROCESSING → COMPLETE or FAILED), its progress, and on failure the reason and whose fault it was. Use after an upload; meyes_list_my_datasets gives the ids.",
+      description: "Where one of the person's uploads is in server processing, and why it failed if it did.",
       inputSchema: z.strictObject({
         id: z
           .string()
@@ -167,8 +163,7 @@ Examples: "my datasets" -> {}; "which of my uploads failed" -> status="FAILED"; 
     "meyes_list_projects",
     {
       title: "List my projects",
-      description:
-        "The signed-in person's projects that this agent may reach, most recently changed first, each with its dataset ids. Use meyes_get_project for one with its datasets in full.",
+      description: "The signed-in person's projects this agent can reach, with their dataset ids.",
       inputSchema: z.strictObject({
         query: z.string().max(200).optional().describe("Fragment of the title"),
         ...paging,
@@ -201,8 +196,7 @@ Examples: "my datasets" -> {}; "which of my uploads failed" -> status="FAILED"; 
     "meyes_get_project",
     {
       title: "Get a project",
-      description:
-        "One of the person's projects with its datasets (status, counts, viewer links). Ids come from meyes_list_projects.",
+      description: "One of the person's projects with its datasets.",
       inputSchema: z.strictObject({
         id: z.string().min(1).max(100).describe("Project id"),
         response_format: responseFormat,

@@ -275,3 +275,78 @@ it("answers through the MCP tools", async () => {
   );
   await client.close();
 });
+
+it("matchIds: search()'s rows as ids, re-releases kept, an unknown value said not thrown", async () => {
+  const { matchIds } = await import("../src/library/search.ts");
+  const index = await libraryIndex(FIXTURE);
+  const all = await search(index, { collapse_rereleases: false });
+  const m = await matchIds(index, {});
+
+  expect(m.ids).toEqual(new Set(all.rows.map((r) => String(r.meyes_id))));
+  const gad1 = await matchIds(index, { genes: [{ gene: "Gad1", min_fraction: 0 }] });
+  const viaSearch = await search(index, { collapse_rereleases: false, genes: [{ gene: "Gad1", min_fraction: 0 }] });
+
+  expect(gad1.ids).toEqual(new Set(viaSearch.rows.map((r) => String(r.meyes_id))));
+  expect(gad1.ids.size).toBeGreaterThan(0);
+  const bad = await matchIds(index, { organism: ["no-such-organism"] });
+
+  expect(bad.ids.size).toBe(0);
+  expect(bad.unknown).toBeTruthy();
+});
+
+it("measuredPrefix: every gene starting so, its datasets as measured() gives them", async () => {
+  const index = await libraryIndex(FIXTURE);
+  const r = await index.measuredPrefix("GA");
+
+  expect(r.truncated).toBe(false);
+  expect(r.symbols.map((s) => s.symbol)).toEqual(["gad1"]);
+  expect(r.symbols[0].rows).toEqual((await index.measured("Gad1")).rows);
+  expect((await index.measuredPrefix("sl")).symbols.map((s) => s.symbol)).toEqual(["slc17a7"]);
+  expect((await index.measuredPrefix("zz")).symbols).toEqual([]);
+  // one letter is too short to look up; a limit says when more matched
+  expect(await index.measuredPrefix("g")).toEqual({ symbols: [], truncated: false });
+  expect(await index.measuredPrefix("gad", { limit: 0 })).toEqual({ symbols: [], truncated: true });
+});
+
+it("filters on an H&E or IF image, leaving out rows that record neither", async () => {
+  const index = await libraryIndex(FIXTURE);
+  // the fixture predates the image columns: every row reads them as null
+  expect(index.rows.every((r) => r.hne_image === null && r.if_image === null)).toBe(true);
+  const rows = index.rows.map((r, i) => ({
+    ...r,
+    hne_image: i < 10 ? (i % 2 === 0) : null,
+    if_image: i >= 5 && i < 15 ? (i % 3 === 0 ? "true" : "false") : null,
+  })) as unknown as typeof index.rows;
+  const withImages = { ...index, rows };
+  const he = await search(withImages, { collapse_rereleases: false, image: ["he"] });
+
+  expect(he.total).toBe(5); // rows 0, 2, 4, 6, 8
+  expect(he.notes.join(" ")).toMatch(/53 datasets .* record no image information/);
+  const either = await search(withImages, { collapse_rereleases: false, image: ["he", "if"] });
+
+  // known: rows 0–14; true: H&E 0,2,4,6,8 or IF 6,9,12 → 0,2,4,6,8,9,12
+  expect(either.total).toBe(7);
+  expect(either.notes.join(" ")).toMatch(/48 datasets .* record no image information/);
+});
+
+it("counts datasets hosted by the Brain Image Library, curated or not", async () => {
+  const index = await libraryIndex(FIXTURE);
+  const rows = index.rows.map((r, i) => ({
+    ...r,
+    meyes_source: i < 3 ? "bil" : i < 8 ? "curated" : r.meyes_source,
+    meyes_bil_code: i < 6 ? `code-${i}` : i < 8 ? "" : null,
+  })) as unknown as typeof index.rows;
+  const withCodes = { ...index, rows };
+  const hosted = await search(withCodes, { collapse_rereleases: false, bil_hosted: true });
+
+  // rows 0–5 carry a code; an empty code is none
+  expect(hosted.total).toBe(6);
+  const category = await search(withCodes, { collapse_rereleases: false, source: ["bil"] });
+
+  // the category is source alone; hosted rows of other sources are not in it
+  expect(category.total).toBe(rows.filter((r) => r.meyes_source === "bil").length);
+  expect(category.total).toBeGreaterThan(3);
+  const elsewhere = await search(withCodes, { collapse_rereleases: false, bil_hosted: false });
+
+  expect(elsewhere.total).toBe(index.rows.length - 6);
+});

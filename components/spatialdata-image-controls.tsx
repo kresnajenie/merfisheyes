@@ -21,6 +21,7 @@ import {
   readUrlVizState,
   scheduleUrlUpdate,
 } from "@/lib/utils/url-state-writer";
+import { HexField } from "@/components/ui/hex-field";
 
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(Math.max(v, lo), hi);
@@ -171,7 +172,15 @@ function ImageSettings({
                 changed();
               }}
             />
-            <span className="truncate">{channel.label}</span>
+            <span className="min-w-0 flex-1 truncate">{channel.label}</span>
+            <HexField
+              label={`${tag}${channel.label} colour, hex`}
+              value={channel.color}
+              onChange={(color) => {
+                layer.setChannel(i, { color });
+                changed();
+              }}
+            />
           </div>
           {/* Display window: values at or below the lower bound draw
                   black, at or above the upper one full colour. */}

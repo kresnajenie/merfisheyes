@@ -39,12 +39,7 @@ export function SingleMoleculeControls() {
     flipY,
     setFlipY,
     exportBoxEnabled,
-    exportBoxWidthMm,
-    exportBoxHeightMm,
     setExportBoxEnabled,
-    setExportBoxWidthMm,
-    setExportBoxHeightMm,
-    setExportBoxCenterPx,
   } = usePanelSingleMoleculeVisualizationStore();
 
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -167,6 +162,12 @@ export function SingleMoleculeControls() {
       {/* Top-right cluster — view & session controls */}
       <ViewerTopBar
         barRef={topRightRef}
+        exportBox={{
+          active: exportBoxEnabled,
+          onToggle: () => setExportBoxEnabled(!exportBoxEnabled),
+          unavailable:
+            viewMode === "2D" ? undefined : "Export box (2D view only)",
+        }}
         camera={{
           open: isCameraOpen,
           onToggle: () => {
@@ -177,17 +178,7 @@ export function SingleMoleculeControls() {
       >
         {isCameraOpen && (
           <CameraPanel
-            canExportBox={true}
             controlsRef={topRightRef}
-            exportBox={{
-              enabled: exportBoxEnabled,
-              widthMm: exportBoxWidthMm,
-              heightMm: exportBoxHeightMm,
-              setEnabled: setExportBoxEnabled,
-              setWidthMm: setExportBoxWidthMm,
-              setHeightMm: setExportBoxHeightMm,
-              resetCenter: () => setExportBoxCenterPx(null),
-            }}
             flipX={flipX}
             flipY={flipY}
             placement="top-right"

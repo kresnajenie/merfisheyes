@@ -16,6 +16,8 @@ interface ExploreDatasetGridProps {
   onPageChange: (page: number) => void;
   geneHighlight?: string;
   onCardClick?: (dataset: CatalogDatasetItem) => void;
+  /** A sidebar sits beside the grid: one column fewer at each width. */
+  narrow?: boolean;
 }
 
 export function ExploreDatasetGrid({
@@ -27,6 +29,7 @@ export function ExploreDatasetGrid({
   onPageChange,
   geneHighlight,
   onCardClick,
+  narrow = false,
 }: ExploreDatasetGridProps) {
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
@@ -67,7 +70,14 @@ export function ExploreDatasetGrid({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
+            // A sidebar beside the grid takes one column's room
+            narrow
+              ? "xl:grid-cols-3 2xl:grid-cols-4"
+              : "lg:grid-cols-3 xl:grid-cols-4"
+          }`}
+        >
           {datasets.map((dataset) => (
             <ExploreDatasetCard
               key={dataset.id}

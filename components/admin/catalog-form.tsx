@@ -184,7 +184,7 @@ export function CatalogForm({ initialData, submitUrl, method }: CatalogFormProps
       />
 
       <Input
-        description="Original source page (BIL, publication, data repository)"
+        description="Original source page (Brain Image Library, publication, data repository)"
         label="Source Link"
         value={form.externalLink}
         onValueChange={set("externalLink")}
@@ -319,7 +319,7 @@ export function CatalogForm({ initialData, submitUrl, method }: CatalogFormProps
           Featured
         </Switch>
         <Switch isSelected={form.isBil} onValueChange={set("isBil")}>
-          BIL
+          Brain Image Library
         </Switch>
         <Switch isSelected={form.isInternal} onValueChange={set("isInternal")}>
           Internal

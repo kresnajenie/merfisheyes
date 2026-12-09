@@ -1,8 +1,8 @@
-
 import { resolveCaller } from "@/lib/agent/caller";
 import { agentGet } from "@/lib/agent/in-process";
 import { unauthorized } from "@/lib/agent/respond";
 import { mcpHandler } from "@/lib/mcp/server";
+import { recordToolCall } from "@/lib/mcp/usage";
 import { issuer, mcpResource } from "@/lib/oauth/config";
 
 /**
@@ -29,10 +29,13 @@ async function handle(req: Request): Promise<Response> {
   if (caller instanceof Response) return caller;
   const site = issuer();
 
-  return mcpHandler({
-    site,
-    get: (path, params, signal) => agentGet(caller, path, params, signal),
-  }).fetch(req);
+  return mcpHandler(
+    {
+      site,
+      get: (path, params, signal) => agentGet(caller, path, params, signal),
+    },
+    (call) => recordToolCall(caller, call),
+  ).fetch(req);
 }
 
 export const GET = handle;

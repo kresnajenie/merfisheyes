@@ -150,6 +150,27 @@ model OAuthGrant {
 
 // An authorization code: single use, minutes long, bound to the redirect
 // URI, the PKCE challenge and the resource it was asked for.
+// One row per tool call made through the site's /mcp (MCP-PROTOCOL §6):
+// which tool, who, from which client, how long, how it ended. Never the
+// arguments or an error's text — they can hold what a person asked.
+model AgentToolCall {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now()) @map("created_at")
+  tool       String   @db.VarChar(100)
+  userId     String?  @map("user_id")
+  grantId    String?  @map("grant_id")
+  clientName String?  @map("client_name") @db.VarChar(200)
+  durationMs Int      @map("duration_ms")
+  // "ok" or "error" (the agent got isError: a bad value, not found, a failure)
+  outcome    String   @db.VarChar(20)
+  version    String   @db.VarChar(20)
+
+  @@index([createdAt])
+  @@index([tool, createdAt])
+  @@index([userId, createdAt])
+  @@map("agent_tool_calls")
+}
+
 model OAuthCode {
   codeHash      String    @id @map("code_hash") @db.VarChar(64)
   grantId       String    @map("grant_id")

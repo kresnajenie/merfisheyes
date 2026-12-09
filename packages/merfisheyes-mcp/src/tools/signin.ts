@@ -27,8 +27,7 @@ export function registerSignInTools(server: McpServer) {
     "meyes_sign_in",
     {
       title: "Sign in to MERFISHEYES",
-      description: `Start signing the person in to MERFISHEYES, so tools can reach their own projects and datasets. Opens a MERFISHEYES sign-in page in the person's browser, where they sign in and choose what to allow — all their projects or chosen ones — and waits up to two minutes for them, then says who is signed in. If they take longer, or no browser could be opened, it returns the link to give them; call meyes_whoami once they are done.
-Call it when a tool says sign-in is needed, or with more scopes when a tool says its permission is missing. Public catalog tools work without it.`,
+      description: "Sign the person in to MERFISHEYES in their browser, so tools can reach their own projects and datasets. Returns a link if no browser opens.",
       inputSchema: z.strictObject({
         scopes: z
           .array(z.enum(SCOPES))
@@ -122,8 +121,7 @@ Call it when a tool says sign-in is needed, or with more scopes when a tool says
     "meyes_sign_out",
     {
       title: "Sign out of MERFISHEYES",
-      description:
-        "Disconnect this agent from the person's MERFISHEYES account: its tokens are revoked and forgotten. Public catalog tools keep working.",
+      description: "Sign this agent out of the person's MERFISHEYES account and forget its tokens.",
       inputSchema: z.strictObject({}),
       annotations: {
         readOnlyHint: false,

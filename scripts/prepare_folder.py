@@ -333,11 +333,12 @@ def repair_image_chunks(store: Path, log, chunk: int = CHUNK) -> list[str]:
 
 # ── the wrapper: image and molecules inside the store ─────────────────────
 
-def wrap_image(store: Path, image: Path, log) -> str:
+def wrap_image(store: Path, image: Path, log, levels: int | None = None) -> str:
     """The OME-Zarr image folder becomes `images/<name>` of the store, written
     by the spatialdata library from its finest level: the pyramid rebuilt in
-    1024² chunks, the level's scale and translation as the element's
-    transform into `global` (the cells' system)."""
+    1024² chunks (`levels` of them, else as many as the folder has), the
+    level's scale and translation as the element's transform into `global`
+    (the cells' system)."""
     try:
         import dask.array as da
         import spatialdata
@@ -366,7 +367,7 @@ def wrap_image(store: Path, image: Path, log) -> str:
     arr = da.from_zarr(str(image / str(datasets[0]["path"])))
     if arr.ndim == 2:
         arr = arr[None]
-    levels = len(datasets)
+    levels = levels or len(datasets)
     log(f"  images/{name}: {arr.shape} from {image.name}, {levels} level(s), {sx:g} units/px at ({tx:g}, {ty:g}) ...")
     element = Image2DModel.parse(
         arr,
@@ -585,13 +586,81 @@ def write_store_from_table(source: Path, kind: str, store: Path, log) -> None:
         adata = ad.read_h5ad(source) if kind == "h5ad" else ad.read_zarr(source)
     if adata is not None:
         write_table(tables, filter_genes(adata, log), log)
-    # What the spatialdata library writes on a table, so it reads this one back
+    mark_table(store)
+
+
+def mark_table(store: Path, region: str | None = None) -> None:
+    """What the spatialdata library writes on a table, so it reads this one
+    back; with `region`, the table annotates that shapes element (its obs
+    `region` and `cell_id` columns, cell_id equal to the polygons' index)."""
+    import zarr
+
     drop_consolidated(store / "tables" / "table" / "zarr.json")
     table = zarr.open_group(store / "tables" / "table", mode="r+", use_consolidated=False)
     table.attrs.update(
-        {"spatialdata-encoding-type": "ngff:regions_table", "region": None, "region_key": None,
-         "instance_key": None, "version": SPATIALDATA_ATTRS["version"]}
+        {"spatialdata-encoding-type": "ngff:regions_table", "region": region,
+         "region_key": "region" if region else None, "instance_key": "cell_id" if region else None,
+         "version": SPATIALDATA_ATTRS["version"]}
     )
+
+
+SHAPES_TILE_UM = 100.0  # shapes are written in tile order, in row groups of about this many
+SHAPES_ROW_GROUP = 8_192
+
+
+def write_shapes(store: Path, name: str, gdf, log) -> None:
+    """A GeoDataFrame (index: the cells' instance ids) as `shapes/<name>`,
+    one GeoParquet file, as the spatialdata library writes it — into a store
+    that library may not read whole (our points element). Rows go in tile
+    order (100 µm tiles, by their centres) in row groups of 8,192, so a
+    region can be read by range (shapes-profile.md)."""
+    import numpy as np
+    import tempfile
+
+    import spatialdata
+    import zarr
+    from spatialdata.models import ShapesModel
+    from spatialdata.transformations import Identity
+
+    centre = gdf.geometry.centroid
+    tile = np.floor(centre.y.to_numpy() / SHAPES_TILE_UM) * 1e6 + np.floor(centre.x.to_numpy() / SHAPES_TILE_UM)
+    gdf = gdf.iloc[np.argsort(tile, kind="stable")]
+    with tempfile.TemporaryDirectory(dir=store.parent) as tmp:
+        spatialdata.SpatialData(
+            shapes={name: ShapesModel.parse(gdf, transformations={"global": Identity()})}
+        ).write(Path(tmp) / "s.zarr")
+        zarr.open_group(store, mode="a").require_group("shapes")
+        target = store / "shapes" / name
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.move(str(Path(tmp) / "s.zarr" / "shapes" / name), str(target))
+    _row_groups(target / "shapes.parquet", SHAPES_ROW_GROUP)
+    log(f"  shapes/{name}: {len(gdf):,} polygons")
+
+
+def _row_groups(path: Path, rows: int) -> None:
+    """Rewrite a parquet file in row groups of `rows`, its metadata (geo,
+    pandas) kept."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+    tmp = path.with_suffix(".tmp")
+    pq.write_table(table, tmp, row_group_size=rows, compression="zstd")
+    tmp.replace(path)
+
+
+def write_store_from_adata(adata, store: Path, log, region: str | None = None) -> None:
+    """An AnnData built in memory becomes `store/tables/table` (control
+    probes left out), as `write_store_from_table` writes a file's; `region`
+    names the shapes element it annotates (`mark_table`)."""
+    import zarr
+
+    if store.exists():
+        raise SystemExit(f"{store} exists already; remove it or pass --name")
+    root = zarr.open_group(store, mode="w", zarr_format=3)
+    root.attrs["spatialdata_attrs"] = SPATIALDATA_ATTRS
+    write_table(root.create_group("tables"), filter_genes(adata, log), log)
+    mark_table(store, region)
 
 
 def merge_labels(table, csv: Path, log) -> None:
@@ -647,11 +716,17 @@ def merge_labels(table, csv: Path, log) -> None:
     group.attrs["column-order"] = order
 
 
+# columns that say where a cell is, not what it is: a run's sections and fields are categorical
+# but are no cell types (Sam PVT3_7: --cluster was skipped because of `section`)
+LAYOUT_COLUMNS = ("section", "_sample_id", "field", "fov")
+
+
 def has_categorical_column(table) -> bool:
     """A column the viewer would offer as cell types: categorical, with more
     than one category, and not the join keys (`region`, the instance key)."""
     obs = table["obs"]
-    skip = {obs.attrs.get("_index", "_index"), table.attrs.get("region_key"), table.attrs.get("instance_key")}
+    skip = {obs.attrs.get("_index", "_index"), table.attrs.get("region_key"), table.attrs.get("instance_key"),
+            *LAYOUT_COLUMNS}
     for k in obs:
         if k in skip or not hasattr(obs[k], "attrs") or obs[k].attrs.get("encoding-type") != "categorical":
             continue
@@ -726,13 +801,16 @@ def prepare(
         table = table_group(store, table_name)
         ensure_spatial(table, log)
         ensure_csc(table, log)
+        # Cell types the table came with stop clustering; labels merged in this same call
+        # (MapMyCells', --labels) do not: asked for both, both are done (Sam PVT3_7, 0.5.5)
+        typed = has_categorical_column(table)
         for csv in ([labels] if isinstance(labels, (str, Path)) else list(labels or [])):
             merge_labels(table, Path(csv), log)
         cells_box = table_box(table)
-        if cluster and not has_categorical_column(table):
+        if cluster and not typed and "leiden" not in table["obs"]:
             import spatialdata_cluster
 
-            log("  no categorical column: Leiden clustering ...")
+            log("  no cell types in the table: Leiden clustering ...")
             spatialdata_cluster.cluster(
                 store, folder / "annotations", table=table_name, resolution=resolution, de=False, log=log,
             )

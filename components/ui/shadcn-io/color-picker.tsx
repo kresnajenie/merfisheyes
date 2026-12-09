@@ -18,6 +18,7 @@ import { Slider } from "@heroui/react";
 import { Select, SelectItem } from "@heroui/select";
 
 import { cn } from "@/lib/utils";
+import { parseHex } from "@/lib/utils/hex-color";
 
 interface ColorPickerContextValue {
   hue: number;
@@ -258,33 +259,43 @@ export const ColorPickerAlpha = () => {
   );
 };
 
+/**
+ * The colour as hex, to copy — and to type or paste into: a whole hex
+ * (`#rrggbb`, `rrggbb` or `#rgb`) takes effect as soon as it is one.
+ */
 export const ColorPickerOutput = () => {
-  const { hue, saturation, lightness, mode } = useColorPicker();
-  const color = useMemo(
-    () => Color.hsl(hue, saturation, lightness),
+  const { hue, saturation, lightness, setHue, setSaturation, setLightness } =
+    useColorPicker();
+  const hex = useMemo(
+    () => Color.hsl(hue, saturation, lightness).hex(),
     [hue, saturation, lightness],
   );
-
-  const outputValue = useMemo(() => {
-    switch (mode) {
-      case "hex":
-        return color.hex(); // No alpha
-      case "rgb":
-        return color.rgb().string();
-      case "hsl":
-      default:
-        return color.hsl().string();
-    }
-  }, [color, mode]);
+  // What is being typed, until it is a colour or the field is left
+  const [draft, setDraft] = useState<string | null>(null);
 
   return (
     <Input
-      readOnly
+      aria-label="Hex colour"
       classNames={{
         input: "text-xs font-mono",
       }}
+      isInvalid={draft !== null && !parseHex(draft)}
       size="sm"
-      value={outputValue}
+      spellCheck="false"
+      value={draft ?? hex}
+      onBlur={() => setDraft(null)}
+      onFocus={(e) => (e.target as HTMLInputElement).select()}
+      onValueChange={(text) => {
+        const parsed = parseHex(text);
+
+        setDraft(text);
+        if (!parsed) return;
+        const color = Color(parsed);
+
+        setHue(color.hue());
+        setSaturation(color.saturationl());
+        setLightness(color.lightness());
+      }}
     />
   );
 };

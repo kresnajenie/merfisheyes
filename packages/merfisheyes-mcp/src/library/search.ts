@@ -34,6 +34,10 @@ export interface Filters {
   kind?: string[];
   metadata_from?: string[];
   modality?: string;
+  /** Has an H&E ("he") or immunofluorescence ("if") image: any listed. */
+  image?: ("he" | "if")[];
+  /** Hosted by the Brain Image Library (has a BIL code): Explore's "bil" category and curated rows alike. */
+  bil_hosted?: boolean;
   sex?: string;
   age_days_min?: number;
   age_days_max?: number;
@@ -383,6 +387,28 @@ function breakdown(rows: Row[], top = 8): Breakdown {
   return out;
 }
 
+/**
+ * The datasets a set of filters matches, as ids — the one entry point for a
+ * caller that applies the index's rules but lists rows its own way (the site's
+ * Explore page, METADATA.md step 6): `search()` with every re-release kept,
+ * its notes, and a value the index has no term for as `unknown` (the message
+ * names the closest terms) rather than an exception.
+ */
+export async function matchIds(
+  index: LibraryIndex,
+  filters: Filters,
+): Promise<{ ids: Set<string>; notes: string[]; unknown?: string }> {
+  try {
+    const r = await search(index, { ...filters, collapse_rereleases: false });
+
+    return { ids: new Set(r.rows.map((x) => String(x.meyes_id))), notes: r.notes };
+  } catch (e) {
+    if (e instanceof UnknownValue)
+      return { ids: new Set(), notes: [], unknown: e.message };
+    throw e;
+  }
+}
+
 /** The filters applied, in order, with notes on what each did. */
 export async function search(
   index: LibraryIndex,
@@ -471,6 +497,23 @@ export async function search(
         return d >= lo && d <= hi;
       },
     );
+  }
+  if (f.image?.length) {
+    // SpatialData-DB booleans; our rows record none (null): left out, said so
+    const col = { he: "hne_image", if: "if_image" } as const;
+    const fact = (v: unknown) => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);
+    const want = f.image.map((k) => col[k]);
+
+    sparse(
+      "image information",
+      (r) => want.some((c) => fact(r[c]) !== null),
+      (r) => want.some((c) => fact(r[c]) === true),
+    );
+  }
+  if (f.bil_hosted !== undefined) {
+    const want = f.bil_hosted;
+
+    keep((r) => !!str(r.meyes_bil_code) === want);
   }
   if (f.sex) {
     const s = lc(f.sex);

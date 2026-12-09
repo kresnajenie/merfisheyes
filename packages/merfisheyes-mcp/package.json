@@ -1,6 +1,6 @@
 {
   "name": "@merfisheyes/mcp",
-  "version": "0.3.0",
+  "version": "0.5.5",
   "description": "MERFISHEYES for agents and for your own data: search the spatial transcriptomics catalog, and open your own data (.h5ad, Xenium, MERSCOPE, SpatialData) in the MERFISHEYES viewer on your computer",
   "license": "MIT",
   "type": "module",
@@ -26,7 +26,7 @@
     "node": ">=20.3"
   },
   "dependencies": {
-    "@merfisheyes/viewer": "^0.1.0",
+    "@merfisheyes/viewer": "^0.3.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "hyparquet": "^1.20.2",
     "hyparquet-compressors": "^1.1.1",
