@@ -265,7 +265,7 @@ const sideBare = {
 };
 
 const sideSchema = {
-  id: sideBare.id.describe("Catalog id, BIL code, or app dataset id"),
+  id: sideBare.id.describe("Catalog id, Brain Image Library code, or app dataset id"),
   part: sideBare.part.describe('A viewer link by label (e.g. a section) or "cells" / "molecules"; default: cells'),
   genes: sideBare.genes.describe("1, or 2 as co-expression, in a cells viewer; up to 10 in a molecule viewer"),
   column: sideBare.column.describe("Cell-type (obs) column to colour by (cells viewer)"),

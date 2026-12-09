@@ -86,8 +86,8 @@ export default function SharingPage() {
           rows={[
             [
               "Curated",
-              "Datasets we prepared ourselves: featured atlases and the BIL collection.",
-              "The default view, plus the Featured and BIL categories.",
+              "Datasets we prepared ourselves: featured atlases and the Brain Image Library collection.",
+              "The default view, plus the Featured and Brain Image Library categories.",
             ],
             [
               "SpatialData-DB",

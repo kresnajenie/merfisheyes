@@ -8,17 +8,24 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-07):
-- The package is at 0.5.4 (npm 0.5.0 published; 0.5.1–0.5.4 wait for
-  the user). 0.5.4: every tool's description is one or two plain sentences
+decisions taken, the steps with their gates. **Status (2026-12-09):
+- The package is at 0.5.5 (npm 0.5.0 published; 0.5.1–0.5.5 wait for
+  the user). 0.5.5: "BIL" is written out as "Brain Image Library" wherever
+  a person reads it (site and tools; the value `bil` and the index columns
+  are unchanged); meyes_find_datasets takes `bil_hosted` (has a BIL code:
+  the `bil` category plus curated rows, 92 vs 155 in meyes-index-2026-11-23)
+  and the guide says to give both numbers; a conversion asked for both
+  MapMyCells and Leiden does both (labels merged in the same call no longer
+  stop clustering). 0.5.4: every tool's description is one or two plain sentences
   (they show in a client's permission prompt; 17,770 → 3,952 characters).
   What to ask and how to use each tool is in meyes_guide ("Tool by tool").
 - `/mcp` (pillar E1–E3) has been live on www since 11-16. It serves the
   package's tools and requires sign-in.
 - The library search (B) answers from the published index (meyes-index-2026-11-23).
 - Raw MERFISH runs (D) have their own plan ([RAW-MERFISH.md](RAW-MERFISH.md)).
-- Next: `/mcp` reports the package's version and logs each tool call, then
-  feature/mcp merges into develop and a fresh Claude session tests it on dev
+- Done (12-08): `/mcp` reports the package's version and logs each tool call;
+  feature/mcp merged into develop and a fresh Claude session tested it on dev
+  (more tests to come; Vercel Authentication on dev stays off until then)
   ([§E, 2026-12-07](#pillar-e--the-site-is-the-mcp-server-a-connector-no-install)).
 - The index's daily rebuild waits until `/mcp` is dialed in.** Keep it current: a step that changes a fact or a decision edits this file in the
 same commit. Branch: `feature/mcp` (from `bil/pipeline-dry-run`). The

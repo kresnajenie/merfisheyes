@@ -499,7 +499,7 @@ def main(argv=None) -> int:
     ap.add_argument("--name", help="the store's name (default: INPUT's)")
     ap.add_argument("--no-images", action="store_true", help="leave an image that INPUT has out of the store")
     ap.add_argument("--keep-z", action="store_true", help="keep the molecules' z (3-D); by default they are flat")
-    ap.add_argument("--cluster", action="store_true", help="Leiden clusters + DEGs when the table has no cell types")
+    ap.add_argument("--cluster", action="store_true", help="Leiden clusters + DEGs when the table has no cell types (labels given here do not count)")
     ap.add_argument("--labels", type=Path, action="append",
                     help="per-cell labels to add to the table (a MapMyCells CSV, an artifact mask); "
                          "repeat for several, merged in the order given")

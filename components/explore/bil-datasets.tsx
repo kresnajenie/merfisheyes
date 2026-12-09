@@ -34,7 +34,7 @@ export function BilDatasets({
           className="mt-3 text-sm text-primary hover:underline"
           onClick={onViewAll}
         >
-          View all {datasets.length} BIL datasets →
+          View all {datasets.length} Brain Image Library datasets →
         </button>
       )}
     </section>
