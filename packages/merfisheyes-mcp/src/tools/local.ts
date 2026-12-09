@@ -107,13 +107,7 @@ export function registerLocalTools(server: McpServer) {
     "meyes_open_local",
     {
       title: "Open a folder from this computer in the viewer",
-      description: `Open data on the person's own computer in the MERFISHEYES viewer without uploading it: served on 127.0.0.1 while this server runs.
-Opens as it is: a SpatialData store (.zarr) or a folder holding one, a MERFISHEYES folder, an OME-Zarr image. Converts once into a store first (input never changed; reused until it or the options change): an .h5ad, a Xenium export, a MERSCOPE region, a Visium output, a molecule table, or a raw MERFISH run (meyes_raw_check first: it gives the questions and the answers' parameter names).
-The first conversion needs a one-time setup: the answer says so — ask the person, call meyes_setup_converter on their yes, then this again.
-A long conversion runs as a job that outlasts this conversation: the answer gives its id; follow it with meyes_job. Same options again resumes a stopped raw run. Ask where a large output goes (output).
-Ask what the data does not record (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description; "unknown" or "N/A" allowed) with the other questions and pass it as metadata.
-Returns a link; open=true only when the person asked to open it now.
-Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "open the output folder" -> path="./out".`,
+      description: "Open data on this computer in the MERFISHEYES viewer, without uploading it. Data the viewer cannot read yet (.h5ad, Xenium, MERSCOPE, Visium, molecule tables, raw MERFISH runs) is converted once into a store; the input is never changed.",
       inputSchema: z.strictObject({
         path: z
           .string()
@@ -255,9 +249,7 @@ Examples: "show my sample in MERFISHEYES" -> path="/data/run1/sample.zarr"; "ope
     "meyes_set_metadata",
     {
       title: "Read or record what the person knows about their data",
-      description: `Read or write what the person knows about a store MERFISHEYES prepared on this computer: title, organism, tissue, age, sex, genotype, condition, licence, DOI, description. Without fields: what is recorded, unknown, and never asked. With fields: written into the store's root attributes (nothing else changes), earlier answers kept; "" takes one back. ~40 s per 300,000 cells (a long one is a job).
-Ask once, one line per field not asked; each takes a value, "unknown" or "N/A" (offer both); a guess of yours is marked and recorded only if confirmed. Record every answer. Plain words (mouse, brain); age as written (P56); sex male, female or mixed sex; condition "normal" if healthy; licence an SPDX id.
-Examples: "what does my store say about itself" -> path="/data/out"; "it's adult mouse brain, C57BL/6J" -> path="/data/out", organism="mouse", tissue="brain", age="adult", genotype="C57BL/6J".`,
+      description: "Read or record what the person knows about a store MERFISHEYES made on this computer (title, organism, tissue, age, sex, genotype, condition, licence, DOI, description). Writes only the store's metadata.",
       inputSchema: z.strictObject({
         path: z
           .string()
@@ -330,9 +322,7 @@ Examples: "what does my store say about itself" -> path="/data/out"; "it's adult
     "meyes_setup_converter",
     {
       title: "Set up MERFISHEYES's converter (one-time download)",
-      description: `The one-time setup that lets meyes_open_local convert raw data (.h5ad, Xenium, MERSCOPE, molecule tables) and runs the analysis tools (meyes_profile, meyes_niche, meyes_recluster, meyes_markers, meyes_save_analysis) and meyes_raw_check: downloads Python 3.12 and MERFISHEYES's pipeline packages (about 1.3 GB) into MERFISHEYES's own folder, plus uv (about 15 MB, from its official release, checksum verified) if the computer has none. Nothing is installed system-wide. Takes a minute or two.
-Call it ONLY after the person has agreed to the download (meyes_open_local says when it is needed and what it downloads). Does nothing if the setup is already done.
-mapmycells=true sets up MapMyCells' own Python instead (Python 3.11 and the Allen Institute's cell_type_mapper, about 900 MB) — only after the person agreed to that (meyes_mapmycells says when it is needed).`,
+      description: "One-time download of MERFISHEYES's own Python and pipeline (about 1.3 GB), or with mapmycells=true MapMyCells' (about 900 MB), into MERFISHEYES's own folder. Only after the person agrees.",
       inputSchema: z.strictObject({
         mapmycells: z
           .boolean()

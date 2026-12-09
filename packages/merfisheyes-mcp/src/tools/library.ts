@@ -219,12 +219,7 @@ export function registerLibraryTools(server: McpServer) {
     "meyes_find_datasets",
     {
       title: "Find datasets in the library",
-      description: `Search every public dataset (MERFISHEYES's and SpatialData-DB's, ~12,700) by metadata and genes: how many, how they break down, and the first rows, in one call. For "how many…", "which…", "find datasets with…"; meyes_get_dataset gives one in detail.
-Filters AND together; a list inside one is OR. Rarely recorded fields (age, sex, genotype, condition, treatment) leave out rows without them — the notes say how many. Each row says where its metadata comes from and has a viewer link.
-Examples:
-  - "mouse brain datasets measuring Gad1 and Slc17a7" -> organism="mouse", tissue="brain", genes_measured=["Gad1","Slc17a7"]
-  - "adult mouse cortex expressing Rab3b in >5% of cells" -> organism="mouse", tissue="cerebral cortex", age_days_min=56, genes_expressed=[{gene:"Rab3b", min_fraction:0.05}]
-Unsure of a spelling: meyes_index_values; an unknown value returns the closest ones.`,
+      description: "Answers from MERFISHEYES's index: one table of every public dataset (~12,700, MERFISHEYES's and SpatialData-DB's). Returns how many match, how they break down, and the first rows. No dataset is opened.",
       inputSchema: z.strictObject({
         ...filterShape,
         sort: z
@@ -254,7 +249,7 @@ Unsure of a spelling: meyes_index_values; an unknown value returns the closest o
     "meyes_index_values",
     {
       title: "List the values of a field",
-      description: `The values one field takes across the library, most common first, with counts — optionally among the datasets that match filters (the same filters as meyes_find_datasets). Use it to spell a filter value, or to answer "which tissues/technologies/diseases are there for X".`,
+      description: "The values one field takes in the index, with counts, optionally among datasets that match filters. Use it to spell a filter value.",
       inputSchema: z.strictObject({
         column: z.enum(VALUE_COLUMNS).describe("The field to list"),
         containing: z
