@@ -68,7 +68,7 @@ destructive (needs `confirm: true`), `I` idempotent.
 
 | Tool | Scope | Via | Ann. | Does |
 |---|---|---|---|---|
-| `meyes_search_datasets` | `catalog:read` | api | R I | Explore search: text, species, tissue, platform, genes (substring) or genes_exact, dataset type, category (all, featured, bil, sddb, community). Cards, no gene lists. |
+| `meyes_search_datasets` | `catalog:read` | api | R I | Explore search: text, species, tissue, platform, genes (substring) or genes_exact, dataset type, category (all, featured, bil, sddb, community). Cards, no gene lists. Where the site's index search is on (`EXPLORE_SEARCH=index`, METADATA.md M16) it also takes Explore's sidebar filters — `organism`, `within_tissue` (with everything inside), `technology`, `disease`, `sex`, `age_min_days`/`age_max_days`, `with_gene` (`Gad2` measured, `Gad2:5` in ≥ 5 % of cells), `metadata_from`, each repeatable — answered by the published index, and returns `notes` on what they left out. |
 | `meyes_list_facets` | `catalog:read` | api | R I | The species, tissue and platform values in use — call before filtering so the spelling matches. |
 | `meyes_get_dataset` | `catalog:read` | api | R I | One catalog row or app dataset: metadata, entries (each with its viewer URL), and for a store with sidecar files the merged `catalog.json` + `stats.json` + `qc.json` (cells, genes, molecules, sections, DE columns, QC, taxonomy levels). |
 | `meyes_list_genes` | `catalog:read` | api | R I | A dataset's genes, filtered by a substring, paged. |

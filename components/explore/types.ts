@@ -70,4 +70,8 @@ export interface ExploreApiResponse {
   /** Present only when the request asked for `include=meta`. */
   featured?: CatalogDatasetItem[];
   filters?: ExploreFilters;
+  /** What the index's filters did or left out; absent when none apply. */
+  notes?: string[];
+  /** With `include=meta`: whether the index search (and its sidebar) is on. */
+  indexSearch?: boolean;
 }
