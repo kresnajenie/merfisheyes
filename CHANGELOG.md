@@ -8,7 +8,112 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
-## [0.17.1] - 2026-12-01
+## [0.19.0] - 2026-12-07
+
+### Added
+
+- **The camera is part of the link.** Once you pan, zoom or rotate the cell
+  or the molecule viewer, the page's address carries where the camera is, so
+  **Copy link to this view** opens on the same spot instead of the default
+  framing. A link's camera wins over the owner's saved default view; a link
+  made before any move carries none and opens as before.
+- **Colours by hex.** The field under every colour picker (cell types,
+  molecule genes, the labelled-molecule legend, "One colour") now shows the
+  colour as hex and can be typed or pasted into. Image channels have a hex
+  field beside their swatch.
+- **Copy or paste a set of colours.** **Colours { }** in a legend shows its
+  colours as JSON to copy, and takes a pasted mapping of names to hex colours
+  — JSON or a Python dict — to set many at once. Names the legend does not
+  have, and values that are not hex colours, are listed and skipped.
+- **How far out the cells' shapes are drawn is a setting.** "Shapes shown up
+  to (mm across)" in Advanced settings sets the widest view that still draws
+  the cell polygons: 2 mm as before, up to 20 mm. It is kept in the link.
+  Past about 80,000 shapes in view, only some are drawn.
+- **Colour by a continuous column while selecting cell types.** **Colour
+  by** in the Celltype panel takes a continuous column (a score, a
+  pseudotime): the cells take its gradient while the cell type column stays
+  open, so ticking types shows it on those cells only and greys out the
+  rest, as a gene does. It works with a selection kept across columns, shows
+  in the legend with its scale bar, and is kept in the link. A selected gene
+  is shown instead of it.
+
+### Changed
+
+- **The export box is its own button, and stays on the tissue.** It moved
+  out of the Camera panel to an **Export box** button at the top right of the
+  cell and molecule viewers (2D view; `B` toggles it). The box is now anchored
+  to the region it frames, so it follows pans and zooms instead of staying
+  fixed on the screen. It is hollow: the scene inside is hovered, clicked,
+  panned and zoomed as usual, and the grip in its bar moves it. Drag an edge
+  or corner to resize it (Shift keeps its proportions), type its size in mm,
+  or press `F` to fit it to the view. `⌘/Ctrl C` copies the picture and
+  `⌘/Ctrl S` saves it, as the Copy and Save buttons do. It opens at half the
+  view instead of a fixed 1 × 1 mm.
+- **"Keep selection across columns" moved to the Celltype panel**, from
+  Advanced settings, as a **Keep selection** button beside **Colour by**.
+- **A SpatialData store's continuous columns are known before they are
+  read**, from how they are stored (floating-point numbers), so they are
+  marked as numerical in the column list from the start.
+
+## [0.18.1] - 2026-12-05
+
+### Fixed
+
+- **"Unselected shapes alpha" works when the unselected cells are hidden.**
+  With "Greyed-out alpha" at 0 the outlines of cells outside the selection
+  stayed at full opacity whatever the slider said. The slider is also
+  applied at once, without the view having to move first.
+
+## [0.18.0] - 2026-12-04
+
+### Added
+
+- **A white background for the cell viewer.** "White background" in Advanced
+  settings draws the scene on white instead of black, for figures; the scale
+  bar turns dark with it. The browser remembers the choice across datasets.
+  The image and molecule viewers stay black for now.
+- **A selection across several cluster columns.** With **Keep selection
+  across columns** switched on in Advanced settings (it is off by default, and
+  remembered per browser), what is ticked in one
+  column is kept when another is opened, so cell types and, say, regions can
+  be selected together. The legend lists the kept selections and switches
+  between **Any** (cells in either: the union) and **All** (cells in every
+  one: the intersection). Cells are filled in the open column's colours with a
+  border in the first other column's, and the link carries the selection.
+  Re-picking the open column still clears its selection.
+- **Cell outlines follow the selection.** A shapes layer draws a cell's
+  outline in its border colour when it has one, and "Unselected shapes alpha"
+  in Advanced settings fades the outlines of cells outside the selection; 0
+  hides them.
+- **Cell outlines as an overlay.** The Overlays dialog has a third section,
+  Shapes: paste the link of a public SpatialData store (or of the folder
+  holding it) and its cell outlines are drawn with your cells when you zoom
+  in. The two datasets share no cell ids, so each outline goes to the cell
+  whose centre lies in it; the cells must keep their original coordinates.
+  `mapping.json` names the store as `shapes`. The dialog's three sections
+  have icons.
+
+### Fixed
+
+- **Cell outlines are drawn in the cells' own colours.** A shape was lighter
+  than its dot and its legend chip unless the colour was fully saturated (a
+  mid green came out teal): the colour was encoded for the screen a second
+  time.
+- **Shuffling colours no longer gives two items the same colour.** The
+  default palette lists three of its colours twice, and a shuffle could draw
+  both copies; each colour is now drawn once.
+
+## [0.17.2] - 2026-12-02
+
+### Added
+
+- **A saved default view keeps the selected cell types and the camera
+  position ([#206](https://github.com/kresnajenie/merfisheyes/issues/206)).**
+  "Save current view as default" now also records which cell types of the
+  column are selected and where the camera is (position, target and, in 3D,
+  its roll). The dataset opens on exactly that view: a few landmark cell
+  types, seen from the angle the owner chose. A default saved before this
+  opens as it did.
 
 ### Fixed
 
@@ -1191,7 +1296,11 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...v0.19.0
+[0.18.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...v0.18.1
+[0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0
+[0.17.2]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.0...v0.17.2
 [0.17.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.15.0...v0.15.1

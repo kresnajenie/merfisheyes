@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/shadcn-io/color-picker";
 import { FadeScroll } from "@/components/fade-scroll";
 import { LegendColorActions } from "@/components/legend-color-actions";
+import { LegendColorJson } from "@/components/legend-color-json";
 import { useLegendSelection } from "@/lib/hooks/useLegendSelection";
 
 interface SingleMoleculeLegendsProps {
@@ -186,6 +187,15 @@ export const SingleMoleculeLegends: React.FC<SingleMoleculeLegendsProps> = ({
         >
           Selected Genes ({selectedGenesLegend.size}) - Clear All
         </div>
+        <LegendColorJson
+          apply={handleColorChange}
+          colors={Object.fromEntries(
+            legendGenesArray.flatMap(({ gene, geneViz }) =>
+              geneViz ? [[gene, geneViz.color]] : [],
+            ),
+          )}
+          known={legendGeneNames}
+        />
         <LegendColorActions
           apply={handleColorChange}
           selected={legendGeneNames.filter((g) => picked.has(g))}

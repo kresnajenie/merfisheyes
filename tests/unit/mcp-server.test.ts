@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { mcpHandler } from "@/lib/mcp/server";
+import { MCP_SERVER_VERSION, mcpHandler, type OnToolCall } from "@/lib/mcp/server";
+import { VERSION } from "@/packages/merfisheyes-mcp/src/config.ts";
 import type { Host } from "@/packages/merfisheyes-mcp/src/host.ts";
 
 /**
@@ -31,8 +32,8 @@ const host: Host = {
   },
 };
 
-async function rpc(method: string, params: unknown = {}) {
-  const res = await mcpHandler(host).fetch(
+async function rpc(method: string, params: unknown = {}, onToolCall?: OnToolCall) {
+  const res = await mcpHandler(host, onToolCall).fetch(
     new Request(`${SITE}/mcp`, {
       method: "POST",
       headers: {
@@ -103,5 +104,40 @@ describe("the site's MCP server", () => {
     expect(missing.result.isError).toBe(true);
     expect(missing.result.content[0].text).toContain("Not found");
     expect(calls).toContain("/catalog/nope?");
+  });
+
+  it("reports the package's version", async () => {
+    const r = await rpc("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "0" },
+    });
+
+    expect(MCP_SERVER_VERSION).toBe(VERSION);
+    expect(r.result.serverInfo.version).toBe(VERSION);
+  });
+
+  it("logs each tool call's name, time and outcome — never its arguments", async () => {
+    const logged: Parameters<OnToolCall>[0][] = [];
+    const log: OnToolCall = (c) => logged.push(c);
+
+    await rpc("tools/call", { name: "meyes_whoami", arguments: {} }, log);
+    await rpc("tools/call", { name: "meyes_get_dataset", arguments: { id: "secret-question" } }, log);
+    await rpc("tools/list", {}, log);
+
+    expect(logged.map((c) => [c.tool, c.outcome])).toEqual([
+      ["meyes_whoami", "ok"],
+      ["meyes_get_dataset", "error"],
+    ]);
+    expect(logged.every((c) => c.durationMs >= 0 && c.version === VERSION)).toBe(true);
+    expect(JSON.stringify(logged)).not.toContain("secret-question");
+  });
+
+  it("answers the same when logging fails", async () => {
+    const r = await rpc("tools/call", { name: "meyes_whoami", arguments: {} }, () => {
+      throw new Error("database down");
+    });
+
+    expect(r.result.content[0].text).toContain("Signed in to");
   });
 });

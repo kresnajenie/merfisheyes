@@ -5,8 +5,8 @@ import type { StandardizedDataset } from "@/lib/StandardizedDataset";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { X, Globe, Eye, EyeOff } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@heroui/popover";
-import { generateColorPalette } from "@/lib/utils/color-palette";
 
+import { generateColorPalette } from "@/lib/utils/color-palette";
 import {
   usePanelVisualizationStore,
   usePanelDatasetStore,
@@ -14,6 +14,7 @@ import {
 import { GeneScalebar } from "@/components/gene-scalebar";
 import { ChannelScalebar } from "@/components/channel-scalebar";
 import { LegendColorActions } from "@/components/legend-color-actions";
+import { LegendColorJson } from "@/components/legend-color-json";
 import { useLegendSelection } from "@/lib/hooks/useLegendSelection";
 import { getEffectiveColumnType } from "@/lib/utils/column-type-utils";
 import {
@@ -68,6 +69,13 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
     gene2ScaleMax,
     setGene2ScaleMin,
     setGene2ScaleMax,
+    otherSelections,
+    clearOtherSelection,
+    selectionCombine,
+    setSelectionCombine,
+    setSelectedColumn,
+    colorColumn,
+    setColorColumn,
   } = usePanelVisualizationStore();
 
   const { getCurrentDataset } = usePanelDatasetStore();
@@ -104,12 +112,10 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
     // If palette is missing (e.g. column was loaded as numerical), generate one
     let basePalette = selectedCluster.palette;
 
-    if (
-      !basePalette ||
-      Object.keys(basePalette).length === 0
-    ) {
-      const uniqueValues = selectedCluster.uniqueValues
-        ?? [...new Set(selectedCluster.values?.map(String) ?? [])];
+    if (!basePalette || Object.keys(basePalette).length === 0) {
+      const uniqueValues = selectedCluster.uniqueValues ?? [
+        ...new Set(selectedCluster.values?.map(String) ?? []),
+      ];
 
       basePalette = generateColorPalette(uniqueValues);
     }
@@ -208,96 +214,141 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
     onChipClick,
     clear: clearPicked,
   } = useLegendSelection(celltypeList);
+  // A continuous column colouring the cells while a categorical one is open
+  // (a gene, or a continuous column opened itself, wins over it)
+  const colorBy =
+    colorColumn &&
+    !selectedGene &&
+    !isNumericalColumn &&
+    colorColumn !== selectedColumn &&
+    dataset &&
+    "clusters" in dataset &&
+    (dataset as StandardizedDataset).clusters?.some(
+      (c) => c.column === colorColumn,
+    )
+      ? colorColumn
+      : null;
   const showScalebar =
     (mode.includes("gene") && selectedGene) ||
     (mode.includes("celltype") &&
       !selectedGene &&
       selectedColumn &&
-      isNumericalColumn);
+      isNumericalColumn) ||
+    !!colorBy;
 
-  if (!hasGene && !hasCelltypes && !showScalebar) {
+  // Selections kept in other columns: with this column's they are one
+  // selection across columns (lib/utils/multi-selection.ts)
+  const otherColumns = Object.entries(otherSelections).filter(
+    ([, values]) => values.length > 0,
+  );
+
+  if (!hasGene && !hasCelltypes && !showScalebar && otherColumns.length === 0) {
     return null;
   }
 
   return (
     <div
-      className={`flex flex-col items-end gap-4 max-w-xs ${embedded ? "" : "absolute right-6 top-24 z-[var(--z-legends)]"}`}
       data-ui-overlay
+      className={`flex flex-col items-end gap-4 max-w-xs ${embedded ? "" : "absolute right-6 top-24 z-[var(--z-legends)]"}`}
     >
-      {/* Selected Gene Badge */}
-      {hasGene && (() => {
-        const coexpressActive = coexpressEnabled && selectedGene && selectedGene2;
-        const gene1Color = coexpressActive
-          ? (coexpressSwapped ? "#FF00FF" : "#00FF00")
-          : null;
-        const gene2Color = coexpressActive
-          ? (coexpressSwapped ? "#00FF00" : "#FF00FF")
-          : null;
-        return (
+      {/* The continuous column the cells are coloured by */}
+      {colorBy && (
         <div className="flex flex-col items-end gap-2">
-          <div className="text-xs text-white/70 font-medium">
-            {coexpressActive ? "Co-expression" : "Selected Gene"}
-          </div>
-          <div className="flex items-center gap-2">
-            {/* Show-everywhere toggle — only meaningful while celltypes are
-                selected (otherwise the gene already shows on every cell). */}
-            {hasCelltypes && (
-              <button
-                className={`flex items-center justify-center w-9 h-9 rounded-full transition-colors ${
-                  geneEverywhere
-                    ? "bg-blue-500 text-white"
-                    : "bg-white/10 text-white/60 hover:bg-white/20"
-                }`}
-                title={
-                  geneEverywhere
-                    ? "Showing gene on all cells — click to limit to selected celltypes"
-                    : "Show gene expression on all cells (ignore celltype selection)"
-                }
-                type="button"
-                onClick={() => setGeneEverywhere(!geneEverywhere)}
-              >
-                <Globe className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              data-testid="selected-gene-badge"
-              data-gene={selectedGene ?? ""}
-              aria-label={`Remove gene ${selectedGene}`}
-              type="button"
-              className="group flex items-center gap-2 px-4 py-2 rounded-full hover:opacity-100 transition-colors cursor-pointer"
-              style={{
-                backgroundColor: coexpressActive
-                  ? `${gene1Color}b3` // 70% alpha
-                  : "rgb(59 130 246 / 0.7)", // blue-500/70
-              }}
-              onClick={() => setSelectedGene(null)}
-            >
-              <span
-                className="text-xs font-medium"
-                style={{ color: coexpressActive ? "#000000" : "#ffffff" }}
-              >
-                {selectedGene}
-              </span>
-              <X className="w-3.5 h-3.5 text-black/60 group-hover:text-black" />
-            </button>
-          </div>
-          {coexpressActive && (
-            <button
-              aria-label={`Remove gene ${selectedGene2}`}
-              type="button"
-              className="group flex items-center gap-2 px-4 py-2 rounded-full hover:opacity-100 transition-colors cursor-pointer"
-              style={{ backgroundColor: `${gene2Color}b3` }}
-              onClick={() => setSelectedGene2(null)}
-            >
-              <span className="text-xs font-medium text-black">
-                {selectedGene2}
-              </span>
-              <X className="w-3.5 h-3.5 text-black/60 group-hover:text-black" />
-            </button>
-          )}
+          <div className="text-xs text-white/70 font-medium">Coloured by</div>
+          <button
+            className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-sm font-medium text-white transition-opacity hover:opacity-80"
+            data-testid="color-column-chip"
+            title="Stop colouring by this column"
+            type="button"
+            onClick={() => setColorColumn(null)}
+          >
+            {colorBy}
+            <span aria-hidden>×</span>
+          </button>
         </div>
-        );
-      })()}
+      )}
+
+      {/* Selected Gene Badge */}
+      {hasGene &&
+        (() => {
+          const coexpressActive =
+            coexpressEnabled && selectedGene && selectedGene2;
+          const gene1Color = coexpressActive
+            ? coexpressSwapped
+              ? "#FF00FF"
+              : "#00FF00"
+            : null;
+          const gene2Color = coexpressActive
+            ? coexpressSwapped
+              ? "#00FF00"
+              : "#FF00FF"
+            : null;
+
+          return (
+            <div className="flex flex-col items-end gap-2">
+              <div className="text-xs text-white/70 font-medium">
+                {coexpressActive ? "Co-expression" : "Selected Gene"}
+              </div>
+              <div className="flex items-center gap-2">
+                {/* Show-everywhere toggle — only meaningful while celltypes are
+                selected (otherwise the gene already shows on every cell). */}
+                {hasCelltypes && (
+                  <button
+                    className={`flex items-center justify-center w-9 h-9 rounded-full transition-colors ${
+                      geneEverywhere
+                        ? "bg-blue-500 text-white"
+                        : "bg-white/10 text-white/60 hover:bg-white/20"
+                    }`}
+                    title={
+                      geneEverywhere
+                        ? "Showing gene on all cells — click to limit to selected celltypes"
+                        : "Show gene expression on all cells (ignore celltype selection)"
+                    }
+                    type="button"
+                    onClick={() => setGeneEverywhere(!geneEverywhere)}
+                  >
+                    <Globe className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  aria-label={`Remove gene ${selectedGene}`}
+                  className="group flex items-center gap-2 px-4 py-2 rounded-full hover:opacity-100 transition-colors cursor-pointer"
+                  data-gene={selectedGene ?? ""}
+                  data-testid="selected-gene-badge"
+                  style={{
+                    backgroundColor: coexpressActive
+                      ? `${gene1Color}b3` // 70% alpha
+                      : "rgb(59 130 246 / 0.7)", // blue-500/70
+                  }}
+                  type="button"
+                  onClick={() => setSelectedGene(null)}
+                >
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: coexpressActive ? "#000000" : "#ffffff" }}
+                  >
+                    {selectedGene}
+                  </span>
+                  <X className="w-3.5 h-3.5 text-black/60 group-hover:text-black" />
+                </button>
+              </div>
+              {coexpressActive && (
+                <button
+                  aria-label={`Remove gene ${selectedGene2}`}
+                  className="group flex items-center gap-2 px-4 py-2 rounded-full hover:opacity-100 transition-colors cursor-pointer"
+                  style={{ backgroundColor: `${gene2Color}b3` }}
+                  type="button"
+                  onClick={() => setSelectedGene2(null)}
+                >
+                  <span className="text-xs font-medium text-black">
+                    {selectedGene2}
+                  </span>
+                  <X className="w-3.5 h-3.5 text-black/60 group-hover:text-black" />
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
       {/* Gene/Numerical Scale Bar */}
       {showScalebar && (
@@ -339,6 +390,72 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
         </div>
       )}
 
+      {/* Selections kept in other columns */}
+      {otherColumns.length > 0 && (
+        <div
+          className="flex flex-col items-end gap-2"
+          data-testid="other-selections"
+        >
+          <div className="flex items-center gap-1 text-xs text-white/70">
+            <span>Cells matching</span>
+            {(["any", "all"] as const).map((combine) => (
+              <button
+                key={combine}
+                aria-pressed={selectionCombine === combine}
+                className={`rounded-full px-2 py-0.5 font-medium transition-colors ${
+                  selectionCombine === combine
+                    ? "bg-white text-black"
+                    : "bg-white/10 text-white/70 hover:text-white"
+                }`}
+                title={
+                  combine === "any"
+                    ? "Cells in any of the selections (union)"
+                    : "Cells in every one of the selections (intersection)"
+                }
+                type="button"
+                onClick={() => setSelectionCombine(combine)}
+              >
+                {combine === "any" ? "Any" : "All"}
+              </button>
+            ))}
+          </div>
+          {otherColumns.map(([column, values], i) => {
+            const palette =
+              (dataset as StandardizedDataset | null)?.clusters?.find(
+                (c) => c.column === column,
+              )?.palette ?? {};
+
+            return (
+              <div key={column} className="flex flex-col items-end gap-1">
+                <button
+                  className="text-xs text-white/70 font-medium hover:text-white transition-colors"
+                  type="button"
+                  onClick={() => clearOtherSelection(column)}
+                >
+                  {column} ({values.length}){i === 0 ? ", border" : ""} - Clear
+                </button>
+                <div className="flex flex-wrap justify-end gap-1 max-w-xs">
+                  {values.map((value) => (
+                    // Outlined, as it is drawn: a border round the cell
+                    <button
+                      key={value}
+                      className="rounded-full border-2 bg-black/40 px-3 py-1 text-xs font-medium text-white hover:bg-black/60"
+                      data-testid="other-selection-chip"
+                      style={{ borderColor: palette[value] ?? "#ffffff" }}
+                      title={`Open ${column}`}
+                      type="button"
+                      onClick={() => setSelectedColumn(column, false)}
+                    >
+                      {value}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Selected Celltypes Badges */}
       {hasCelltypes && (
         <div className="flex flex-col items-end gap-2">
@@ -354,6 +471,11 @@ export const VisualizationLegends: React.FC<VisualizationLegendsProps> = ({
             {selectedColumn || "Celltypes"} ({selectedCelltypes.size}) - Clear
             All
           </div>
+          <LegendColorJson
+            apply={handleClusterColorChange}
+            colors={storeColorPalette}
+            known={Object.keys(storeColorPalette)}
+          />
           <LegendColorActions
             apply={handleClusterColorChange}
             selected={celltypeList.filter((c) => picked.has(c))}

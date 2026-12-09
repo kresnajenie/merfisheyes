@@ -10,6 +10,7 @@ import { TourSection } from "./tour-section";
 import { usePanelVisualizationStore } from "@/lib/hooks/usePanelStores";
 import { glassPanel } from "@/components/primitives";
 import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 interface AdvancedVizPanelProps {
   onClose: () => void;
@@ -34,6 +35,8 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -44,6 +47,8 @@ export function AdvancedVizPanel({
     viewMode,
     setAdvancedViz,
     hideZeroExpression,
+    whiteBackground,
+    setWhiteBackground,
     setHideZeroExpression,
   } = usePanelVisualizationStore();
 
@@ -69,6 +74,8 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -85,6 +92,8 @@ export function AdvancedVizPanel({
       greyedOutSizeMultiplier,
       greyedOutAlpha,
       unselectedFadeZoom,
+      unselectedShapesAlpha,
+      shapesShowWidthMm,
       expressionAlphaMin,
       expressionAlphaMax,
       pointSizeMultiplierMin,
@@ -98,6 +107,8 @@ export function AdvancedVizPanel({
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    shapesShowWidthMm,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -187,6 +198,15 @@ export function AdvancedVizPanel({
           </Button>
         </div>
 
+        <Switch
+          data-testid="white-background"
+          isSelected={whiteBackground}
+          size="sm"
+          onValueChange={setWhiteBackground}
+        >
+          <span className="text-xs">White background</span>
+        </Switch>
+
         {/* Celltype Mode */}
         <div>
           <span className="text-xs font-medium text-primary">
@@ -221,6 +241,26 @@ export function AdvancedVizPanel({
             R.unselectedFadeZoom.min,
             R.unselectedFadeZoom.max,
             R.unselectedFadeZoom.step,
+          )}
+          {/* The cells' outlines (a shapes layer): 0 hides those of the
+              cells outside the selection */}
+          {sliderRow(
+            "Unselected shapes alpha",
+            "unselectedShapesAlpha",
+            local.unselectedShapesAlpha,
+            R.unselectedShapesAlpha.min,
+            R.unselectedShapesAlpha.max,
+            R.unselectedShapesAlpha.step,
+          )}
+          {/* How far out the cells' shapes are still drawn: the widest
+              view, in mm across, that shows them */}
+          {sliderRow(
+            "Shapes shown up to (mm across)",
+            "shapesShowWidthMm",
+            local.shapesShowWidthMm,
+            R.shapesShowWidthMm.min,
+            R.shapesShowWidthMm.max,
+            R.shapesShowWidthMm.step,
           )}
         </div>
 
@@ -312,6 +352,8 @@ export function AdvancedVizPanel({
               "unselectedFadeZoom",
               VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
             );
+            setAdvancedViz("unselectedShapesAlpha", 1);
+            setAdvancedViz("shapesShowWidthMm", SHAPES_SHOW_WIDTH / 1000);
             setAdvancedViz(
               "expressionAlphaMin",
               VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,

@@ -41,7 +41,12 @@ import matrix_hash  # noqa: E402
 CONVENTIONS = json.loads((SCRIPTS.parent / "docs" / "specs" / "conventions.json").read_text())
 META = CONVENTIONS["metadata"]
 VERSION = "1"
-SECTION_COLUMN = "_sample_id"   # combine_slices tags each cell with its section
+SECTION_COLUMNS = ("_sample_id",  # combine_slices tags each cell with its section
+                   "section")     # prepare_merfish_run: a raw run's set
+SOURCE_KEY = "merfisheyes_source"  # a table's uns: what the pipeline read (raw runs)
+TAXONOMY = [c for c in CONVENTIONS["tables"]["defaultColumnPriority"] if c.endswith("_name")]
+# A person's "don't know" and "does not apply / not to be stored", kept so neither is asked again
+NOT_GIVEN = {"unknown": "unknown", "n/a": "n/a", "na": "n/a", "not applicable": "n/a"}
 OURS = ("metadata_general", "meyes_metadata", "meyes_provenance")
 
 AGE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(gestational\s+weeks?|days?|weeks?|months?|years?)\s*$", re.I)
@@ -186,8 +191,9 @@ def from_store(store: Path, stats: dict, qc: dict) -> tuple[dict, dict]:
         hashinfo = {"version": matrix_hash.VERSION, "matrix": "X", "genes": "symbol",
                     "n_cells": len(digests), "n_nonzero": int(sp.csr_matrix(adata.X).count_nonzero()),
                     "sketch": sketch}
-        if SECTION_COLUMN in adata.obs:
-            col = adata.obs[SECTION_COLUMN].astype(str).to_numpy()
+        section = next((c for c in SECTION_COLUMNS if c in adata.obs), None)
+        if section:
+            col = adata.obs[section].astype(str).to_numpy()
             sections = []
             for s in sorted(set(col), key=lambda x: (len(x), x)):
                 mine = [d for d, c in zip(digests, col) if c == s]
@@ -198,6 +204,20 @@ def from_store(store: Path, stats: dict, qc: dict) -> tuple[dict, dict]:
             import numpy as np
 
             cols["total_counts"] = float(np.asarray(adata.X.sum()))
+        levels = [c.removesuffix("_name") for c in TAXONOMY if c in adata.obs]
+        if levels:
+            cols["meyes_cell_type_levels"] = levels
+        source = adata.uns.get(SOURCE_KEY)
+        if isinstance(source, str):
+            try:
+                source = json.loads(source)
+            except ValueError:
+                source = None
+        if isinstance(source, dict):
+            if source.get("run"):
+                cols["sample_id"] = Path(str(source["run"])).name   # the run folder's name
+            if source.get("um_per_pixel"):
+                cols["mpp"] = float(source["um_per_pixel"])
     else:
         cols["meyes_kind"] = "single_molecule"
     if stats.get("molecules"):
@@ -227,7 +247,9 @@ def from_store(store: Path, stats: dict, qc: dict) -> tuple[dict, dict]:
         tech = META["technologyFrom"]["input"].get(stats["input"])
         if tech:
             cols["technology"] = tech
-            cols["segmentation_source"] = "vendor"
+            # An academic instrument has no vendor: its cells are the lab's own segmentation
+            academic = META["technologies"][tech]["vendor"] == "academic"
+            cols["segmentation_source"] = "depositor" if academic else "vendor"
         elif stats["input"] in ("folder", "h5ad", "table"):
             cols["segmentation_source"] = "depositor"
     return cols, hashinfo
@@ -263,6 +285,45 @@ def complete(cols: dict) -> dict:
     return cols
 
 
+def from_person(metadata: dict | None) -> tuple[dict, dict]:
+    """What a person said (--metadata, the agent's questions) → index columns, normalised as
+    the catalog's are: an age's text → timepoint, kind and days; a DOI out of a link; a strain
+    unwrapped; sex lower case. An empty value is not said. "unknown" and "N/A" are answers,
+    not values: returned apart (column → "unknown" | "n/a") for the provenance, so no one asks
+    again; a DOI that does not apply is publication_verify_status no_associated_publication."""
+    cols = {k: v for k, v in (metadata or {}).items() if v not in (None, "", [])}
+    not_given = {k: NOT_GIVEN[str(v).strip().lower()] for k, v in cols.items()
+                 if isinstance(v, str) and str(v).strip().lower() in NOT_GIVEN}
+    for k in not_given:
+        del cols[k]
+    if not_given.get("doi") == "n/a":
+        cols["publication_verify_status"] = "no_associated_publication"
+    if "timepoint" in cols:
+        for k in ("timepoint_kind", "timepoint_days"):
+            cols.pop(k, None)
+        cols.update(timepoint(cols["timepoint"]))
+    if "doi" in cols:
+        found = doi(cols["doi"])
+        if found:
+            cols["doi"] = found
+        else:
+            cols.pop("doi")
+    if "genotype" in cols:
+        cols["genotype"] = genotype(cols["genotype"])
+    if "meyes_sex" in cols:
+        cols["meyes_sex"] = str(cols["meyes_sex"]).strip().lower()
+    return cols, not_given
+
+
+def carried(store: Path) -> dict:
+    """What a person said before, as --metadata takes it (their values, their "unknown" and
+    "n/a"): so a rebuild after the store changed (an image added) keeps their answers."""
+    attrs = read_json(store / "zarr.json").get("attributes", {})
+    m, prov = attrs.get("meyes_metadata") or {}, attrs.get("meyes_provenance") or {}
+    said = {k: m[k] for k, src in (prov.get("sources") or {}).items() if src == "input" and k in m}
+    return {**said, **(prov.get("not_given") or {})}
+
+
 def general(cols: dict) -> dict:
     """metadata_general: SpatialData-DB's keys (conventions.json metadata.sddb.generalKeys),
     labels only (metadata.md §4)."""
@@ -293,7 +354,8 @@ def build(out: Path, metadata: dict | None = None, log=print) -> tuple[Path, dic
             where[k] = "store"   # the instrument's own output outranks a platform or title
         cols[k] = v
         where.setdefault(k, "store")
-    for k, v in (metadata or {}).items():
+    said, not_given = from_person(metadata)
+    for k, v in said.items():
         cols[k] = v
         where[k] = "input"
     if not cols.get("canonical_key") and cols.get("meyes_id"):
@@ -315,6 +377,8 @@ def build(out: Path, metadata: dict | None = None, log=print) -> tuple[Path, dic
         "validation": {"status": "not_validated", "at": None, "sources": {}},
         "packages": stats.get("packages") or {},
     }
+    if not_given:
+        provenance["not_given"] = dict(sorted(not_given.items()))
     if hashinfo:
         provenance["matrix_hash"] = hashinfo
     blocks = {"metadata_general": general(cols), "meyes_metadata": meyes, "meyes_provenance": provenance}

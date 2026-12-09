@@ -52,6 +52,17 @@ export interface SceneHandle {
    */
   cellColors?: () => THREE.BufferAttribute | null;
   /**
+   * Two more of the cell dots' attributes, as currently drawn: each cell's
+   * "border" colour (rgba bytes, alpha 0 where it has none; absent with no
+   * selection across columns) and its "alpha" (negative for a cell outside
+   * the selection).
+   */
+  cellAttribute?: (name: "border" | "alpha") => THREE.BufferAttribute | null;
+  /** Opacity of the shapes of cells outside the selection; 0 hides them. */
+  unselectedShapesAlpha?: () => number;
+  /** The widest view (µm across) in which the cells' shapes are drawn. */
+  shapesShowWidth?: () => number;
+  /**
    * The 2D view: everything is drawn on the data plane (z = 0), so molecules
    * with a z sit on their cells instead of above them. False in 3D.
    */

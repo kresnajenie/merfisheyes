@@ -119,6 +119,26 @@ export async function applyCellOpenState(opts: {
       }
     }
 
+    // The saved selection of that column's cell types, once its values are
+    // there to check them against (a column re-picked since has other values)
+    const cluster = dataset.clusters?.find((c) => c.column === column);
+
+    if (cluster && config.selectedCelltypes?.length) {
+      const known = new Set(cluster.uniqueValues ?? cluster.values.map(String));
+      const saved = config.selectedCelltypes.filter((v) => known.has(v));
+
+      if (saved.length > 0) store.setCelltypes(new Set(saved));
+    }
+
+    // The saved camera pose belongs to the view mode it was saved in; the
+    // scene takes it when it is built in that mode
+    if (config.camera) {
+      store.setSavedCamera({
+        ...config.camera,
+        viewMode: config.viewMode ?? "2D",
+      });
+    }
+
     // Per-sample align keys off the transform column's per-cell values, which
     // are lazy-loaded on S3 datasets. applyViewerConfig only sets the column
     // name, so fetch its data (if absent) and bump clusterVersion — the

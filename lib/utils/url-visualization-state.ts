@@ -6,6 +6,7 @@ import type { ViewMode } from "@/lib/stores/createSingleMoleculeVisualizationSto
 import type { TechnologyPreset } from "@/lib/config/technology-presets";
 
 import { VISUALIZATION_CONFIG } from "@/lib/config/visualization.config";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 // --- Compact JSON shapes for URL encoding ---
 
@@ -13,6 +14,9 @@ export interface CellVizUrlState {
   g?: string; // selectedGene
   c?: string; // selectedColumn
   ct?: string[]; // selectedCelltypes
+  os?: Record<string, string[]>; // otherSelections: column -> values
+  cc?: string; // colorColumn: the continuous column the cells are coloured by
+  sc?: "all"; // selectionCombine, when not "any"
   m?: VisualizationMode[]; // mode array
   gs?: [number, number]; // [geneScaleMin, geneScaleMax]
   ns?: [number, number]; // [numericalScaleMin, numericalScaleMax]
@@ -32,6 +36,7 @@ export interface CellVizUrlState {
   gs2?: [number, number]; // [gene2ScaleMin, gene2ScaleMax]
   ce?: boolean; // coexpressEnabled (omitted when false)
   cw?: boolean; // coexpressSwapped (omitted when false)
+  cam?: number[]; // camera pose: position, target (, up); belongs to `vm`
 }
 
 // Gene tuple: [name, color, localScale, isVisible, showAssigned, showUnassigned, unassignedColor, unassignedLocalScale, colorSynced]
@@ -55,6 +60,38 @@ export interface SMVizUrlState {
   sa?: boolean; // global showAssigned
   su?: boolean; // global showUnassigned
   op?: number; // moleculeOpacity, 0-1 (omitted at 1)
+  cam?: number[]; // camera pose: position, target (, up); belongs to `vm`
+}
+
+// --- Camera pose (cell and molecule viewers) ---
+
+/** A camera pose in the scene's own coordinates. `up` matters in 3D only,
+ * where the view can be rolled. */
+export interface UrlCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up?: [number, number, number];
+}
+
+/** position + target (+ up), six significant digits each: enough to land on
+ * the same view in any scene scale without bloating the link. */
+export function encodeCameraPose(pose: UrlCameraPose): number[] {
+  const r = (v: number) => Number(v.toPrecision(6));
+
+  return [...pose.position, ...pose.target, ...(pose.up ?? [])].map(r);
+}
+
+export function decodeCameraPose(cam: unknown): UrlCameraPose | null {
+  if (!Array.isArray(cam) || (cam.length !== 6 && cam.length !== 9))
+    return null;
+  if (!cam.every((v) => typeof v === "number" && Number.isFinite(v)))
+    return null;
+  const at = (i: number) =>
+    [cam[i], cam[i + 1], cam[i + 2]] as [number, number, number];
+
+  return cam.length === 9
+    ? { position: at(0), target: at(3), up: at(6) }
+    : { position: at(0), target: at(3) };
 }
 
 // --- Base64URL helpers (Unicode-safe) ---
@@ -108,6 +145,9 @@ export function encodeCellVizState(
     selectedGene: string | null;
     selectedColumn: string | null;
     selectedCelltypes: Set<string>;
+    otherSelections: Record<string, string[]>;
+    colorColumn?: string | null;
+    selectionCombine: "any" | "all";
     mode: VisualizationMode[];
     geneScaleMin: number;
     geneScaleMax: number;
@@ -121,6 +161,8 @@ export function encodeCellVizState(
     greyedOutSizeMultiplier: number;
     greyedOutAlpha: number;
     unselectedFadeZoom: number;
+    unselectedShapesAlpha: number;
+    shapesShowWidthMm: number;
     expressionAlphaMin: number;
     expressionAlphaMax: number;
     pointSizeMultiplierMin: number;
@@ -135,6 +177,8 @@ export function encodeCellVizState(
     gene2ScaleMax: number;
     coexpressEnabled: boolean;
     coexpressSwapped: boolean;
+    /** Where the user moved the camera to, in the view mode they did it in. */
+    linkCamera?: (UrlCameraPose & { viewMode: CellViewMode }) | null;
     alphaScale?: number;
     hideZeroExpression?: boolean;
   },
@@ -146,6 +190,15 @@ export function encodeCellVizState(
   if (state.selectedColumn) obj.c = state.selectedColumn;
   if (state.selectedCelltypes.size > 0)
     obj.ct = Array.from(state.selectedCelltypes);
+  if (state.colorColumn) obj.cc = state.colorColumn;
+  const os = Object.fromEntries(
+    Object.entries(state.otherSelections).filter(([, v]) => v.length > 0),
+  );
+
+  if (Object.keys(os).length > 0) {
+    obj.os = os;
+    if (state.selectionCombine === "all") obj.sc = "all";
+  }
 
   // Only include mode if not default ["celltype"]
   const modeStr = JSON.stringify(state.mode);
@@ -178,7 +231,10 @@ export function encodeCellVizState(
     greyedOutSizeMultiplier:
       VISUALIZATION_CONFIG.GREYED_OUT_SIZE_MULTIPLIER as number,
     greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
-    unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
+    unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE
+      .FULL_ZOOM as number,
+    unselectedShapesAlpha: 1,
+    shapesShowWidthMm: SHAPES_SHOW_WIDTH / 1000,
     expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
     expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
     pointSizeMultiplierMin:
@@ -222,6 +278,13 @@ export function encodeCellVizState(
   if (state.coexpressEnabled) obj.ce = true;
   if (state.coexpressSwapped) obj.cw = true;
 
+  // A pose only means something in the view mode it was taken in, so the
+  // mode is written with it even when it is the default
+  if (state.linkCamera && state.linkCamera.viewMode === state.viewMode) {
+    obj.cam = encodeCameraPose(state.linkCamera);
+    obj.vm = state.viewMode;
+  }
+
   // Don't encode if nothing interesting
   if (Object.keys(obj).length === 0) return null;
 
@@ -237,6 +300,17 @@ export function decodeCellVizState(encoded: string): CellVizUrlState | null {
   if (obj.g !== undefined && typeof obj.g !== "string") return null;
   if (obj.c !== undefined && typeof obj.c !== "string") return null;
   if (obj.ct !== undefined && !Array.isArray(obj.ct)) return null;
+  if (obj.cc !== undefined && typeof obj.cc !== "string") return null;
+  if (
+    obj.os !== undefined &&
+    (!obj.os ||
+      typeof obj.os !== "object" ||
+      !Object.values(obj.os).every(
+        (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+      ))
+  ) {
+    return null;
+  }
   if (obj.m !== undefined && !Array.isArray(obj.m)) return null;
   if (obj.gs !== undefined && (!Array.isArray(obj.gs) || obj.gs.length !== 2))
     return null;
@@ -257,6 +331,8 @@ export function decodeCellVizState(encoded: string): CellVizUrlState | null {
   if (obj.cw !== undefined && typeof obj.cw !== "boolean") return null;
   if (obj.op !== undefined && typeof obj.op !== "number") return null;
   if (obj.hz !== undefined && typeof obj.hz !== "boolean") return null;
+  // A bad pose is dropped, not a reason to refuse the rest of the link
+  if (obj.cam !== undefined && !decodeCameraPose(obj.cam)) delete obj.cam;
 
   return obj;
 }
@@ -295,6 +371,8 @@ export function encodeSMVizState(state: {
   showAssigned: boolean;
   showUnassigned: boolean;
   moleculeOpacity?: number;
+  /** Where the user moved the camera to, in the view mode they did it in. */
+  linkCamera?: (UrlCameraPose & { viewMode: ViewMode }) | null;
 }): string | null {
   const obj: SMVizUrlState = {};
 
@@ -335,6 +413,8 @@ export function encodeSMVizState(state: {
 
   if (state.globalScale !== 1.0) obj.gs = state.globalScale;
   if (state.viewMode !== "2D") obj.vm = state.viewMode;
+  if (state.linkCamera && state.linkCamera.viewMode === state.viewMode)
+    obj.cam = encodeCameraPose(state.linkCamera);
   if (!state.showAssigned) obj.sa = false;
   if (!state.showUnassigned) obj.su = false;
   if (state.moleculeOpacity !== undefined && state.moleculeOpacity !== 1)
@@ -356,6 +436,7 @@ export function decodeSMVizState(encoded: string): SMVizUrlState | null {
   if (obj.sa !== undefined && typeof obj.sa !== "boolean") return null;
   if (obj.su !== undefined && typeof obj.su !== "boolean") return null;
   if (obj.op !== undefined && typeof obj.op !== "number") return null;
+  if (obj.cam !== undefined && !decodeCameraPose(obj.cam)) delete obj.cam;
 
   return obj;
 }

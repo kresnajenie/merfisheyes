@@ -143,6 +143,9 @@ export const VISUALIZATION_CONFIG = {
     greyedOutSizeMultiplier: { min: 0.01, max: 10.0, step: 0.01 },
     greyedOutAlpha: { min: 0.0, max: 1.0, step: 0.05 },
     unselectedFadeZoom: { min: 1.0, max: 16.0, step: 0.5 },
+    unselectedShapesAlpha: { min: 0.0, max: 1.0, step: 0.05 },
+    // How wide a view (mm) still draws the cells' shapes
+    shapesShowWidthMm: { min: 0.5, max: 20.0, step: 0.5 },
     pointSizeMultiplierMin: { min: 0.1, max: 10.0, step: 0.1 },
     pointSizeMultiplierMax: { min: 0.1, max: 10.0, step: 0.1 },
     expressionAlphaMin: { min: 0.0, max: 1.0, step: 0.05 },

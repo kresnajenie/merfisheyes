@@ -1,3 +1,4 @@
+import type { SelectionCombine } from "@/lib/utils/multi-selection";
 import type { SampleTransform } from "../utils/sample-transforms";
 import type {
   DetectedExpressionKind,
@@ -7,6 +8,16 @@ import type {
 import { create } from "zustand";
 
 import { VISUALIZATION_CONFIG } from "../config/visualization.config";
+
+import {
+  readSelectAcrossColumns,
+  writeSelectAcrossColumns,
+} from "@/lib/utils/multi-selection";
+import {
+  readWhiteBackground,
+  writeWhiteBackground,
+} from "@/lib/utils/scene-background";
+import { SHAPES_SHOW_WIDTH } from "@/lib/spatialdata/shapes-defaults";
 
 export type VisualizationMode = "celltype" | "gene";
 export type CellViewMode = "2D" | "3D";
@@ -36,6 +47,23 @@ interface VisualizationState {
   selectedClusterColumn: string | null;
   selectedColumn: string | null; // Currently active obs column for celltype mode
   selectedCelltypes: Set<string>; // Selected celltypes from the list
+  /** Selections kept in columns other than the open one: column -> values.
+   * With the open column's they are one selection across columns. */
+  otherSelections: Record<string, string[]>;
+  /** A cell is selected when it matches any column, or all of them. */
+  selectionCombine: SelectionCombine;
+  /**
+   * A continuous column the cells are coloured by while a categorical one
+   * stays open for selecting cell types, as a gene is. A gene wins over it.
+   */
+  colorColumn: string | null;
+  /** Keep a column's selection when another is opened; off by default. */
+  selectAcrossColumns: boolean;
+  setSelectAcrossColumns: (on: boolean) => void;
+  setOtherSelections: (selections: Record<string, string[]>) => void;
+  clearOtherSelection: (column: string) => void;
+  setSelectionCombine: (combine: SelectionCombine) => void;
+  setColorColumn: (column: string | null) => void;
   // When true, a selected gene is rendered on every cell even while
   // celltypes are selected (bypasses the combined gene+celltype view).
   geneEverywhere: boolean;
@@ -58,6 +86,19 @@ interface VisualizationState {
   clusterVersion: number;
   deStatsVersion: number;
   cameraResetSignal: number;
+  /** The owner's saved camera pose and the view mode it was saved in; the
+   * scene opens on it instead of its default framing. */
+  savedCamera: {
+    position: [number, number, number];
+    target: [number, number, number];
+    up?: [number, number, number];
+    viewMode: CellViewMode;
+  } | null;
+  setSavedCamera: (camera: VisualizationState["savedCamera"]) => void;
+  /** Where the user moved the camera to, with the view mode they did it in:
+   * what a shared link carries. Null until they move it. */
+  linkCamera: VisualizationState["savedCamera"];
+  setLinkCamera: (camera: VisualizationState["savedCamera"]) => void;
   orbitSpeed: number;
   orbitYBob: number;
   targetFilterEnabled: boolean;
@@ -89,7 +130,14 @@ interface VisualizationState {
   greyedOutAlpha: number;
   /** Zoom at which unselected cells are opaque again (1: they never fade). */
   unselectedFadeZoom: number;
+  /** Opacity of the shapes of cells outside the selection; 0 hides them. */
+  unselectedShapesAlpha: number;
+  /** The widest view (mm across) in which the cells' shapes are drawn. */
+  shapesShowWidthMm: number;
   hideZeroExpression: boolean;
+  /** Scene background white instead of black; a per-browser preference. */
+  whiteBackground: boolean;
+  setWhiteBackground: (white: boolean) => void;
   setHideZeroExpression: (hide: boolean) => void;
   expressionAlphaMin: number;
   expressionAlphaMax: number;
@@ -181,11 +229,11 @@ interface VisualizationState {
   exportBoxEnabled: boolean;
   exportBoxWidthMm: number;
   exportBoxHeightMm: number;
-  exportBoxCenterPx: { x: number; y: number } | null;
+  exportBoxCenter: { x: number; y: number } | null;
   setExportBoxEnabled: (enabled: boolean) => void;
   setExportBoxWidthMm: (mm: number) => void;
   setExportBoxHeightMm: (mm: number) => void;
-  setExportBoxCenterPx: (pos: { x: number; y: number } | null) => void;
+  setExportBoxCenter: (pos: { x: number; y: number } | null) => void;
 
   // Two-gene coexpression mode.
   coexpressEnabled: boolean;
@@ -228,6 +276,10 @@ const initialState = {
   selectedClusterColumn: null,
   selectedColumn: null,
   selectedCelltypes: new Set<string>(),
+  otherSelections: {} as Record<string, string[]>,
+  selectionCombine: "any" as SelectionCombine,
+  colorColumn: null as string | null,
+  selectAcrossColumns: readSelectAcrossColumns(),
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
   numericalScaleMax: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MAX,
   celltypeSearchTerm: "",
@@ -239,6 +291,8 @@ const initialState = {
   clusterVersion: 0,
   deStatsVersion: 0,
   cameraResetSignal: 0,
+  savedCamera: null as VisualizationState["savedCamera"],
+  linkCamera: null as VisualizationState["savedCamera"],
   orbitSpeed: 1.0,
   orbitYBob: 0.3,
   targetFilterEnabled: false,
@@ -266,7 +320,10 @@ const initialState = {
     VISUALIZATION_CONFIG.GREYED_OUT_SIZE_MULTIPLIER as number,
   greyedOutAlpha: VISUALIZATION_CONFIG.GREYED_OUT_ALPHA as number,
   unselectedFadeZoom: VISUALIZATION_CONFIG.UNSELECTED_FADE.FULL_ZOOM as number,
+  unselectedShapesAlpha: 1 as number,
+  shapesShowWidthMm: (SHAPES_SHOW_WIDTH / 1000) as number,
   hideZeroExpression: false,
+  whiteBackground: readWhiteBackground(),
   expressionAlphaMin: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MIN as number,
   expressionAlphaMax: VISUALIZATION_CONFIG.EXPRESSION_ALPHA_MAX as number,
   pointSizeMultiplierMin:
@@ -285,7 +342,7 @@ const initialState = {
   exportBoxEnabled: false,
   exportBoxWidthMm: 1,
   exportBoxHeightMm: 1,
-  exportBoxCenterPx: null as { x: number; y: number } | null,
+  exportBoxCenter: null as { x: number; y: number } | null,
   transformColumn: null as string | null,
   activeSampleId: null as string | null,
   sampleTransforms: new Map<string, SampleTransform>(),
@@ -465,9 +522,30 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
 
   setSelectedColumn: (column, isNumerical) => {
     set((state) => {
+      // A selection can span columns (lib/utils/multi-selection.ts): what
+      // was picked in the column left is kept, and what was kept for the
+      // column opened is its selection again. Re-picking the open column
+      // clears it, as it always did.
+      const other = { ...state.otherSelections };
+      const leaving = state.selectedColumn;
+
+      if (
+        state.selectAcrossColumns &&
+        leaving &&
+        leaving !== column &&
+        state.selectedCelltypes.size > 0
+      ) {
+        other[leaving] = [...state.selectedCelltypes];
+      }
+      const back =
+        column && column !== leaving && !isNumerical ? other[column] : null;
+
+      if (column) delete other[column];
+      const selected = new Set<string>(back ?? []);
       const updates: Partial<VisualizationState> = {
         selectedColumn: column,
-        selectedCelltypes: new Set<string>(),
+        selectedCelltypes: selected,
+        otherSelections: other,
         hiddenCelltypes: new Set<string>(),
         // Changing the primary column invalidates the grouping pairs.
         secondaryColumn: null,
@@ -476,17 +554,57 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
         secondaryValueOrder: [],
       };
 
-      // If selecting a numerical column, clear gene and set mode to celltype only
       if (isNumerical && column) {
+        // Numerical column is mutually exclusive with gene expression colouring.
         updates.selectedGene = null;
         updates.mode = ["celltype"];
-      } else if (!column) {
-        // If clearing column, reset mode
-        updates.mode = state.selectedGene ? ["gene"] : ["celltype"];
+      } else if (state.selectedGene) {
+        // Categorical column or cleared column: keep gene expression
+        // visible, on the column's cell types when some came back with it
+        updates.mode = selected.size > 0 ? ["gene", "celltype"] : ["gene"];
+      } else {
+        updates.mode = ["celltype"];
       }
 
       return updates;
     });
+  },
+
+  setOtherSelections: (selections) => {
+    // A link that carries some shows them, whatever this browser's setting
+    set(
+      Object.keys(selections).length > 0
+        ? { otherSelections: selections, selectAcrossColumns: true }
+        : { otherSelections: selections },
+    );
+  },
+
+  clearOtherSelection: (column) => {
+    set((state) => {
+      const other = { ...state.otherSelections };
+
+      delete other[column];
+
+      return { otherSelections: other };
+    });
+  },
+
+  setSelectionCombine: (combine) => {
+    set({ selectionCombine: combine });
+  },
+
+  setColorColumn: (column) => {
+    set({ colorColumn: column });
+  },
+
+  setSelectAcrossColumns: (on) => {
+    writeSelectAcrossColumns(on);
+    // Off, what was kept for the other columns goes with it
+    set(
+      on
+        ? { selectAcrossColumns: true }
+        : { selectAcrossColumns: false, otherSelections: {} },
+    );
   },
 
   setSelectedEmbedding: (embedding) => {
@@ -710,7 +828,7 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
   setExportBoxEnabled: (enabled) => set({ exportBoxEnabled: enabled }),
   setExportBoxWidthMm: (mm) => set({ exportBoxWidthMm: Math.max(0.01, mm) }),
   setExportBoxHeightMm: (mm) => set({ exportBoxHeightMm: Math.max(0.01, mm) }),
-  setExportBoxCenterPx: (pos) => set({ exportBoxCenterPx: pos }),
+  setExportBoxCenter: (pos) => set({ exportBoxCenter: pos }),
 
   setCoexpressEnabled: (on) => {
     set({ coexpressEnabled: on });
@@ -771,7 +889,26 @@ export const useVisualizationStore = create<VisualizationState>((set, get) => ({
     }));
   },
 
+  setSavedCamera: (camera) => {
+    set({ savedCamera: camera });
+  },
+
+  setLinkCamera: (camera) => {
+    set({ linkCamera: camera });
+  },
+
+  setWhiteBackground: (white) => {
+    writeWhiteBackground(white);
+    set({ whiteBackground: white });
+  },
+
   reset: () => {
-    set(initialState);
+    // The background and whether selections span columns are the viewer's,
+    // not the dataset's: they stay
+    set((state) => ({
+      ...initialState,
+      selectAcrossColumns: state.selectAcrossColumns,
+      whiteBackground: state.whiteBackground,
+    }));
   },
 }));

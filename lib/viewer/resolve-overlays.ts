@@ -30,6 +30,11 @@ export interface OverlayIO {
     image: string;
     source?: "s3" | "app";
   }): Promise<SpatialDataImage>;
+  /** The loader of the cell outlines in the store at a public URL. */
+  openShapes(
+    url: string,
+    dataset: StandardizedDataset,
+  ): Promise<NonNullable<OpenedElements["shapes"]>>;
   loadMolecules(
     ref: string,
     source: "s3" | "app",
@@ -152,12 +157,30 @@ export async function resolveOverlays(
     }
   };
 
+  // Outlines from another store, each given to the cell it lies around
+  const shapes = async (mapping: { shapes?: string } | null) => {
+    if (!mapping?.shapes) return;
+    if (!raw) {
+      console.warn("mapping.json shapes skipped: dataset is normalized");
+
+      return;
+    }
+    try {
+      const opened = await io.openShapes(mapping.shapes, dataset);
+
+      if (!on.stale()) on.element({ shapes: opened });
+    } catch (error) {
+      console.warn("Failed to load overlay shapes:", error);
+    }
+  };
+
   // Only a public folder has a mapping.json beside it
   if (dataset.metadata?.customS3BaseUrl) {
     const mapping = await io.fetchMapping(dataset);
 
     if (!mapping || on.stale()) return;
     void image(mapping);
+    void shapes(mapping);
     if (imageOnly(mapping)) return;
     on.link(mapping);
     // "__all__" means every cell links to the same molecule set: an overlay
@@ -204,6 +227,7 @@ export async function resolveOverlays(
 
     if (!mapping || on.stale()) return;
     void image(mapping);
+    void shapes(mapping);
     if (mapping.linkColumn === "__all__" && mapping.links) {
       on.link(mapping);
       await everyCell(

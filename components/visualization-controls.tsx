@@ -72,12 +72,7 @@ export function VisualizationControls() {
     plotPanelOpen,
     setPlotPanelOpen,
     exportBoxEnabled,
-    exportBoxWidthMm,
-    exportBoxHeightMm,
     setExportBoxEnabled,
-    setExportBoxWidthMm,
-    setExportBoxHeightMm,
-    setExportBoxCenterPx,
     resetCamera,
     targetFilterEnabled,
     setTargetFilterEnabled,
@@ -636,6 +631,17 @@ export function VisualizationControls() {
         Settings / Share). Icon-only row; the Camera and Advanced flyouts open
         below-right, anchored to this container. */}
       <ViewerTopBar
+        exportBox={
+          // Only a scene in microns has a size to frame
+          dataset && !dataset.metadata?.wasNormalized
+            ? {
+                active: exportBoxEnabled,
+                onToggle: () => setExportBoxEnabled(!exportBoxEnabled),
+                unavailable:
+                  viewMode === "2D" ? undefined : "Export box (2D view only)",
+              }
+            : undefined
+        }
         afterHide={
           <TopBarButton
             active={isAdvancedOpen}
@@ -678,7 +684,7 @@ export function VisualizationControls() {
             <TopBarButton
               active={isOverlayOpen}
               label="Manage overlays"
-              tooltip="Overlays: molecules and image"
+              tooltip="Overlays: molecules, image and shapes"
               onPress={() => setIsOverlayOpen(true)}
             >
               <svg
@@ -772,17 +778,7 @@ export function VisualizationControls() {
         {/* Camera Panel */}
         {isCameraOpen && (
           <CameraPanel
-            canExportBox={!!dataset && !dataset.metadata?.wasNormalized}
             controlsRef={topRightRef}
-            exportBox={{
-              enabled: exportBoxEnabled,
-              widthMm: exportBoxWidthMm,
-              heightMm: exportBoxHeightMm,
-              setEnabled: setExportBoxEnabled,
-              setWidthMm: setExportBoxWidthMm,
-              setHeightMm: setExportBoxHeightMm,
-              resetCenter: () => setExportBoxCenterPx(null),
-            }}
             flipX={flipX}
             flipY={flipY}
             is3DDataset={dataset?.spatial?.dimensions === 3}

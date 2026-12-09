@@ -21,6 +21,7 @@ import {
   resolveValueColor,
 } from "@/lib/stores/createLabelledMoleculeVisualizationStore";
 import { usePanelLabelledMoleculeVisualizationStore } from "@/lib/hooks/usePanelStores";
+import { LegendColorJson } from "@/components/legend-color-json";
 
 const MENU_LABEL: Record<LmMenu, string> = {
   gene: "Gene",
@@ -100,13 +101,33 @@ export default function LabelledMoleculeLegends({
               <span className="text-xs text-default-500">
                 {MENU_LABEL[menu]}
               </span>
-              <button
-                className="text-[11px] text-default-500 hover:text-danger"
-                type="button"
-                onClick={() => s.clearMenu(menu)}
-              >
-                Clear
-              </button>
+              <span className="flex items-center gap-2">
+                <LegendColorJson
+                  apply={(value, color) =>
+                    s.setColorOverride(menu, value, color)
+                  }
+                  colors={Object.fromEntries(
+                    [...s.selections[menu]].map((value) => [
+                      value,
+                      resolveValueColor(
+                        menu,
+                        value,
+                        s.colorOverrides[menu],
+                        s.geneColorSlots,
+                        palettes[menu],
+                      ),
+                    ]),
+                  )}
+                  known={s.selections[menu]}
+                />
+                <button
+                  className="text-[11px] text-default-500 hover:text-danger"
+                  type="button"
+                  onClick={() => s.clearMenu(menu)}
+                >
+                  Clear
+                </button>
+              </span>
             </div>
 
             <div className="flex flex-wrap justify-end gap-1.5">

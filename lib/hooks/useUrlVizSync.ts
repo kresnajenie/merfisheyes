@@ -16,6 +16,7 @@ import {
   decodeSMVizState,
   type CellVizUrlState,
   type SMVizUrlState,
+  decodeCameraPose,
 } from "@/lib/utils/url-visualization-state";
 import {
   scheduleUrlUpdate,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/utils/url-state-writer";
 import { useSingleMoleculeVisualizationStore } from "@/lib/stores/singleMoleculeVisualizationStore";
 import { selectBestClusterColumn } from "@/lib/utils/dataset-utils";
+import { loadClusterColumn } from "@/lib/utils/load-cluster-column";
 import { technologyPresetOf } from "@/lib/config/technology-presets";
 import { pickDefaultGenes } from "@/lib/utils/auto-select-genes";
 
@@ -141,6 +143,38 @@ export async function applyCellVizState(
     }
   }
 
+  // The continuous column the cells are coloured by, loaded first
+  if (decoded.cc && allColumnNames.includes(decoded.cc)) {
+    try {
+      if (await loadClusterColumn(dataset, decoded.cc)) {
+        store.incrementClusterVersion();
+      }
+      store.setColorColumn(decoded.cc);
+    } catch {
+      // the cells keep their cell type colours
+    }
+  }
+
+  // Selections kept in other columns: their values are loaded first, as
+  // the scene needs them to tell which cells match
+  if (decoded.os) {
+    const kept: Record<string, string[]> = {};
+
+    for (const [column, values] of Object.entries(decoded.os)) {
+      if (column === validColumn || !allColumnNames.includes(column)) continue;
+      try {
+        if (await loadClusterColumn(dataset, column)) {
+          store.incrementClusterVersion();
+        }
+        kept[column] = values;
+      } catch {
+        // that column's part of the selection is left out
+      }
+    }
+    store.setOtherSelections(kept);
+  }
+  if (decoded.sc === "all") store.setSelectionCombine("all");
+
   if (decoded.m && Array.isArray(decoded.m)) {
     const validModes = decoded.m.filter(
       (m) => m === "gene" || m === "celltype",
@@ -170,6 +204,16 @@ export async function applyCellVizState(
 
   if (decoded.vm) {
     store.setViewMode(decoded.vm);
+  }
+
+  // The link's camera wins over the owner's saved one, and stays in the link
+  const pose = decodeCameraPose(decoded.cam);
+
+  if (pose) {
+    const camera = { ...pose, viewMode: decoded.vm ?? store.viewMode };
+
+    store.setSavedCamera(camera);
+    store.setLinkCamera(camera);
   }
 
   if (decoded.av) {
@@ -290,6 +334,15 @@ export function applySMVizState(
     store.setViewMode(decoded.vm);
   }
 
+  const pose = decodeCameraPose(decoded.cam);
+
+  if (pose) {
+    const camera = { ...pose, viewMode: decoded.vm ?? ("2D" as const) };
+
+    store.setPendingCamera(camera);
+    store.setLinkCamera(camera);
+  }
+
   if (decoded.op !== undefined) {
     store.setMoleculeOpacity(decoded.op);
   }
@@ -396,6 +449,11 @@ export function useCellVizUrlSync(
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    shapesShowWidthMm,
+    otherSelections,
+    colorColumn,
+    selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -412,6 +470,7 @@ export function useCellVizUrlSync(
     gene2ScaleMax,
     coexpressEnabled,
     coexpressSwapped,
+    linkCamera,
   } = store;
 
   useEffect(() => {
@@ -435,6 +494,11 @@ export function useCellVizUrlSync(
         greyedOutSizeMultiplier,
         greyedOutAlpha,
         unselectedFadeZoom,
+        unselectedShapesAlpha,
+        shapesShowWidthMm,
+        otherSelections,
+        colorColumn,
+        selectionCombine,
         expressionAlphaMin,
         expressionAlphaMax,
         pointSizeMultiplierMin,
@@ -451,6 +515,7 @@ export function useCellVizUrlSync(
         gene2ScaleMax,
         coexpressEnabled,
         coexpressSwapped,
+        linkCamera,
       },
       dataset ? technologyPresetOf(dataset) : {},
     );
@@ -476,6 +541,11 @@ export function useCellVizUrlSync(
     greyedOutSizeMultiplier,
     greyedOutAlpha,
     unselectedFadeZoom,
+    unselectedShapesAlpha,
+    shapesShowWidthMm,
+    otherSelections,
+    colorColumn,
+    selectionCombine,
     expressionAlphaMin,
     expressionAlphaMax,
     pointSizeMultiplierMin,
@@ -492,6 +562,7 @@ export function useCellVizUrlSync(
     gene2ScaleMax,
     coexpressEnabled,
     coexpressSwapped,
+    linkCamera,
   ]);
 
   return { hasUrlState, hasUrlStateRef };
@@ -552,6 +623,7 @@ export function useSMVizUrlSync(
     showAssigned,
     showUnassigned,
     moleculeOpacity,
+    linkCamera,
   } = store;
 
   useEffect(() => {
@@ -565,6 +637,7 @@ export function useSMVizUrlSync(
       showAssigned,
       showUnassigned,
       moleculeOpacity,
+      linkCamera,
     });
 
     scheduleUrlUpdate(panel, encoded);
@@ -578,6 +651,7 @@ export function useSMVizUrlSync(
     showAssigned,
     showUnassigned,
     moleculeOpacity,
+    linkCamera,
   ]);
 
   return { hasUrlState, hasUrlStateRef };

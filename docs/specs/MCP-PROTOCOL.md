@@ -81,6 +81,7 @@ destructive (needs `confirm: true`), `I` idempotent.
 | `meyes_sign_out` | — | local | W I | Revokes the grant's tokens and forgets them. |
 | `meyes_open_view` | `catalog:read` (`projects:read` for the person's own) | local | R I | A link to one of a dataset's viewer links with genes, a cell-type column and chosen types, 2D/3D, dot size and opacity already set, through the link's `v=` state (`lib/utils/url-visualization-state.ts`) — no bridge. `compare` puts a second dataset (or part) in the right panel of a split screen (`split`/`splitS3Url`, `splitType`, `sync`, `rv=`; `lib/hooks/useSplitUrlParams.ts`), cells and molecule viewers only. Gene names are corrected to the dataset's spelling first (the viewer applies only an exact match); one gene or two (co-expression) in a cells viewer, up to ten coloured genes in a molecule viewer. Returns the link; opens one browser tab only with `open=true`, which the agent passes only when the person asks. Only links on the site the package talks to. |
 | `meyes_open_local` | — | local | R I | A folder on the person's computer in the viewer (pillar D1): the package serves it on `127.0.0.1` — under a random token, inside the folder only, GET/HEAD and byte ranges, CORS for the package's site only, the Host checked — and returns `/open?url=` on the site, which picks the viewer (`lib/viewer/viewer-for-url.ts`). A local address is never sent to the site (`lib/utils/local-url.ts`: no `by-url` lookup, no claim banner, stripped from analytics). Also `merfisheyes-mcp view <folder>`. |
+| `meyes_set_metadata` | — | local | W I | Reads, or records, what only the person knows about a store MERFISHEYES's pipeline prepared on their computer (the store with `stats.json` beside it): title, organism, tissue, age, sex, genotype, condition, licence, DOI, description — §3.6. Writes only the store's root metadata attributes, through `scripts/metadata/build_metadata.py`; refuses anyone else's store. `meyes_open_local` takes the same fields as `metadata` for a conversion. |
 
 ### 3.2 Account writes (step 7)
 
@@ -155,6 +156,144 @@ to group by annotation columns.
 | `meyes_export_table` | `export` | Writes a table the tab assembles (cells × chosen genes and columns, or a group summary) to a file on the person's disk, capped (default 200,000 rows); returns the path, columns and row count — never the rows. |
 | `meyes_show_plot` | `viewer:control` | Draws in the Agent panel: a built-in plot by name with its parameters, or a Vega-Lite spec whose data is inline (≤ 5,000 values) or a reference to an exported table. |
 | `meyes_show_table` | `viewer:control` | Shows ≤ 500 rows in the Agent panel. |
+
+### 3.6 Local tools: tools first, and what a person gives
+
+**Tools first, never a cap.** The local package carries its own pipeline
+and, after a one-time setup the person agrees to, its own Python. For
+checking, converting, viewing and analysing, the agent uses the tools rather
+than assembling the same itself (another copy of the code or another Python
+on the computer may be a different version); a conversion validates its own
+store. A step that needs the Python first answers that setup is needed; the
+agent asks, and calls `meyes_setup_converter` on a yes. When the person asks
+for something no tool does, the agent checks every tool, tells them and asks
+how they would like it done — then its own code and tools are welcome
+(results into the view with `meyes_view_add_column`). A tool missing from
+the list may mean an older extension: the agent tells the person before
+working around it. The goal stays a pipeline whose tools cover the work.
+The server instructions, `meyes_guide` and the error texts say this;
+`test/agent-text.test.ts` keeps every agent-facing text free of pointers to
+checkouts, environment variables and `pip`. A raw run's check
+answers with the questions to ask before converting, built from the run
+(sets, the `.h5ad` files beside it, disk and time, mosaic folders,
+metadata; for a run saved field by field also a set decoded twice, the score
+and cell cutoffs with their tables, cell types, images and memory), so a
+session with no guide has them ready.
+
+**Long steps outlive the session (2026-12-04).** A conversion, a raw check
+and the analysis steps run apart from the package's server
+(`scripts/meyes_job.py`, started in its own session; a conversion at low
+priority with half the idle cores, 1–16): its output goes to a job folder
+(`log.txt`) and its state to `status.json` (`running | done | failed |
+stopped`; a runner whose process is gone was stopped by a restart). Each job
+has a record, `jobs/<id>/job.json`, beside the cache. So closing the app, the
+session or the server stops nothing, and a later session — Claude Desktop or
+Claude Code — finds the job: `meyes_job` without an id lists the jobs on this
+computer; `meyes_job(id)` follows one, finishes a conversion that ended while
+no one watched (the move into place, the link), or resumes one a restart
+stopped (a raw run keeps its work: a field-by-field run's baseline shape in
+`<output>/.merfisheyes/work`, built per set); `meyes_job(id, stop=true)` stops one. The
+same `meyes_open_local` call does the same. The agent says how long a
+conversion takes (the raw check estimates hours, disk and memory against what
+the computer has free), then monitors; a client that can wait in the
+background reports each set as it finishes. A computer with a scheduler
+(SLURM) is not used yet: the job folder is the same either way.
+
+**A job says where it stands, and when it ends (2026-12-05).** A
+field-by-field conversion logs a `progress:` line after each set — sets done
+and the time left, from this machine's own speed so far — which `meyes_job`
+and the list hand back. A job that ran over two minutes notifies the person
+when it ends: a desktop notification where there is one (notify-send,
+osascript, a Windows balloon) and a POST to `MERFISHEYES_NOTIFY` when it is
+set (Slack and Discord webhooks take the JSON, ntfy.sh plain text). A job is
+stopped by a `stop` file in its folder (every platform; on POSIX a SIGTERM
+too), which stops the step and the processes it started. A finished
+conversion reports its kept work folder and size; `meyes_job tidy=<store>`
+deletes it on the person's yes — only a folder this pipeline built
+(`fields_report.json`, `final_spots/`), never one inside the run. A run's
+conversions are remembered beside its listing (`<run cache>/<sha>.history.json`):
+checking the same run again suggests the answers given then.
+
+**A long job never stops to ask, and keeps to one folder (2026-12-07).**
+Every question is asked before a conversion starts. Sam's PVT3_7 (0.5.0)
+stopped three times and sat dead until someone answered: one decoded file
+without `scoreA` (set 7 field 210) and two sets whose overlaps lined up 62 %
+of neighbour pairs against a 75 % bar. Now:
+
+- A field whose decoded file is not a readable zip holding `X3d`, `icodesN`
+  and `scoreA` is found before the set is placed (each zip's directory, one
+  small read per file). That field is skipped: a hole one field wide. A field
+  that fails while it is built is skipped the same way; a mask that cannot
+  be read keeps the field's molecules without cells.
+- A set that cannot be placed, holds no readable field or keeps no molecule is
+  left out. The other sets go on, and the store holds the sets that built.
+- A full disk or no memory still stops the job: every later set would fail the
+  same way.
+- The conversion record (`meyes_conversion.left_out`, `fields_skipped`) and the
+  tool's answer say what was left out and why.
+- The same call into the same output tries only those sets and reuses the
+  rest. A set whose skipped fields have new files (decoded again) is rebuilt.
+- `strict` stops at the first problem instead.
+
+An output folder holds the dataset (the store, `mapping.json`,
+`stats.json`) and one hidden `.merfisheyes/` folder. Nothing else is written
+beside the output:
+
+- `partial/`: the store while it is written, moved up when it validates;
+- `job/`: status and log, with the logs of earlier runs in `earlier.txt`;
+- `work/`: a field-by-field run's baseline shape;
+- `analysis/`: the workspace — labels, figures, MapMyCells' answers;
+- `source.json`.
+
+A store opened from anywhere else keeps its workspace in the cache, so
+nothing is written beside someone else's data. The site's dropped-folder
+reader skips dot-folders. MapMyCells deletes its query copies once it has
+answered (Sam: 8 GB), and takes a reference folder holding the files
+directly (linked into the workspace). Figures go into the person's folders
+only where they asked.
+
+**Raw runs: from any folder, and the rest later.** A raw check takes the run,
+any folder inside a run saved field by field (people name their decode
+folder), or a store converted from one. A converted store records the run and
+every answer (`meyes_conversion`, [metadata.md](metadata.md) §4): the check of
+a store says which sets remain, the answers it was made with, and asks only
+the new questions; converting again into the same folder rebuilds one store
+with all the sets, reusing the sets already built.
+
+**Cell types into the person's own store.** `meyes_mapmycells` writes its
+labels (names as labels with DE stats for those of ≤ 500 values,
+probabilities as numbers) into the store itself when MERFISHEYES prepared it
+on this computer (the `meyes_set_metadata` rule: `stats.json` beside it) and
+records the reference in `meyes_conversion`, so a rebuild with more sets types
+the cells again. Anyone else's store is left alone: the labels stay in the
+workspace and the view, and `meyes_save_analysis` writes a copy.
+
+**Metadata a person gives.**
+
+What a store records about itself comes from the data — technology,
+sections, counts, pixel size, taxonomy levels (`build_metadata.py`
+`from_store`, [metadata.md](metadata.md)). What only a person knows is
+asked, by this protocol (`src/local/metadata.ts` `ASK_PROTOCOL`; the
+tools' descriptions and `meyes_guide` say the same):
+
+1. **When**: before a conversion, in the same message as its other
+   questions (`meyes_raw_check` and `meyes_open_local` say so); else when a
+   conversion's answer, or `meyes_set_metadata` without fields, lists
+   fields *not asked yet*. A reused conversion does not ask again.
+2. **How**: once, in one message, one line per field not asked yet. Every
+   line offers three answers: a value, **`unknown`** (the person does not
+   know) or **`N/A`** (does not apply, or they do not want it stored).
+3. **Guesses**: a guess the agent can support (a folder name, MapMyCells'
+   taxonomy) goes on its line, marked as a guess, and is recorded only
+   when the person confirms it.
+4. **Recorded**: every answer — values under their index columns
+   (provenance source `input`); `unknown` and `N/A` in
+   `meyes_provenance.not_given` (`"unknown"` | `"n/a"`), never as values,
+   so no one asks again. A DOI that is N/A is `publication_verify_status`
+   `no_associated_publication`. An empty answer takes one back (asked
+   again). Earlier answers are kept on every write.
+5. **Never**: a value the person did not give or confirm; a question asked
+   twice; a write into a store the pipeline did not prepare.
 
 ## 4. The agent API (`/api/agent/v1`)
 
@@ -316,6 +455,15 @@ connector (`<issuer>/mcp`); a token is for exactly one (RFC 8707), so a
   server code can fill — the same visibility, scopes, rate limits and
   answers as over HTTP; failures become tool errors with the connector's
   advice (reconnect, not `meyes_sign_in`).
+- **Version:** `serverInfo.version` is the package's `VERSION`
+  (`src/config.ts`), the same number as the npm package.
+- **Usage log:** each tool call writes one row to `agent_tool_calls`
+  (`lib/mcp/usage.ts`): the tool's name, the user, the grant and the
+  client's name (for a signed-in caller), its duration in milliseconds,
+  `ok` or `error`, and the version. **Never the arguments or an error's
+  text**, because either can hold what someone asked. The row is written
+  after the answer is sent (`after`). A failed write is only logged to the
+  console, so it never changes or delays an answer.
 
 ## 7. The bridge (step 5)
 

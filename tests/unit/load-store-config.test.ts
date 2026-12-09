@@ -119,10 +119,31 @@ describe("a store opened by dataset id", () => {
     expect(viz.selectedColumn).toBe("celltype");
   });
 
+  it("opens with the saved cell types selected and the saved camera", async () => {
+    const camera = {
+      position: [1, 2, 3] as [number, number, number],
+      target: [0, 0, 0] as [number, number, number],
+      up: [0, 0, 1] as [number, number, number],
+    };
+    const { viz } = await open({
+      version: 1,
+      viewMode: "3D",
+      priorityColumn: "celltype",
+      // One this column has, and one it does not (saved for another column)
+      selectedCelltypes: ["microglia", "not a cell type"],
+      camera,
+    });
+
+    expect([...viz.selectedCelltypes]).toEqual(["microglia"]);
+    expect(viz.savedCamera).toEqual({ ...camera, viewMode: "3D" });
+  });
+
   it("with nothing saved, opens as before: 2D and the best column", async () => {
     const { viz } = await open(null);
 
     expect(viz.viewMode).toBe("2D");
     expect(viz.selectedColumn).toBe("celltype");
+    expect(viz.selectedCelltypes.size).toBe(0);
+    expect(viz.savedCamera).toBeNull();
   });
 });
