@@ -36,7 +36,7 @@ interface ExploreSearchBarProps {
 
 const CATEGORY_LABELS: Record<string, string> = {
   featured: "Featured",
-  bil: "BIL",
+  bil: "Brain Image Library",
   sddb: "SpatialData-DB",
   community: "Community",
   internal: "Internal",

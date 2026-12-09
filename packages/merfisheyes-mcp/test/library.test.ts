@@ -328,3 +328,25 @@ it("filters on an H&E or IF image, leaving out rows that record neither", async 
   expect(either.total).toBe(7);
   expect(either.notes.join(" ")).toMatch(/48 datasets .* record no image information/);
 });
+
+it("counts datasets hosted by the Brain Image Library, curated or not", async () => {
+  const index = await libraryIndex(FIXTURE);
+  const rows = index.rows.map((r, i) => ({
+    ...r,
+    meyes_source: i < 3 ? "bil" : i < 8 ? "curated" : r.meyes_source,
+    meyes_bil_code: i < 6 ? `code-${i}` : i < 8 ? "" : null,
+  })) as unknown as typeof index.rows;
+  const withCodes = { ...index, rows };
+  const hosted = await search(withCodes, { collapse_rereleases: false, bil_hosted: true });
+
+  // rows 0–5 carry a code; an empty code is none
+  expect(hosted.total).toBe(6);
+  const category = await search(withCodes, { collapse_rereleases: false, source: ["bil"] });
+
+  // the category is source alone; hosted rows of other sources are not in it
+  expect(category.total).toBe(rows.filter((r) => r.meyes_source === "bil").length);
+  expect(category.total).toBeGreaterThan(3);
+  const elsewhere = await search(withCodes, { collapse_rereleases: false, bil_hosted: false });
+
+  expect(elsewhere.total).toBe(index.rows.length - 6);
+});

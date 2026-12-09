@@ -36,7 +36,7 @@ const COLOR_STYLES = {
  * for BIL rows and fall back to the link's own host elsewhere.
  */
 function externalLinkLabel(dataset: CatalogDatasetItem): string {
-  if (dataset.bilCode) return "View on BIL";
+  if (dataset.bilCode) return "View on Brain Image Library";
 
   try {
     const host = new URL(dataset.externalLink!).hostname.replace(/^www\./, "");

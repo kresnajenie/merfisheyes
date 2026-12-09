@@ -126,7 +126,7 @@ export function compactCard(c: Card): Card {
 const cardMd = (c: Card) =>
   [
     `## ${c.title} (${c.id})`,
-    `- ${join(c.species, c.tissue, c.platform, c.bilCode && `BIL ${c.bilCode}`) || "no species/tissue/platform given"}`,
+    `- ${join(c.species, c.tissue, c.platform, c.bilCode && `Brain Image Library ${c.bilCode}`) || "no species/tissue/platform given"}`,
     `- ${n(c.cells)} cells · ${n(c.genes)} genes${c.license ? ` · licence ${c.license}` : ""}`,
     ...(c.matchedGenes?.length
       ? [`- Matching genes: ${c.matchedGenes.join(", ")}`]
@@ -154,7 +154,7 @@ function detailMd(d: Detail): string {
       d.species,
       d.tissue,
       d.platform,
-      d.bilCode && `BIL ${d.bilCode}`,
+      d.bilCode && `Brain Image Library ${d.bilCode}`,
       d.status && `status ${d.status}`,
     ) || "",
   );
@@ -267,7 +267,7 @@ export function registerCatalogTools(server: McpServer, host: Host) {
           .enum(["all", "featured", "bil", "sddb", "community"])
           .default("all")
           .describe(
-            "Which part of Explore: all, featured, BIL, SpatialData-DB, community submissions",
+            "Which part of Explore: all, featured, bil (Brain Image Library), sddb (SpatialData-DB), community submissions",
           ),
         ...paging,
         response_format: responseFormat,
@@ -340,7 +340,7 @@ export function registerCatalogTools(server: McpServer, host: Host) {
           .string()
           .min(1)
           .max(200)
-          .describe("Catalog id, BIL code, or app dataset id"),
+          .describe("Catalog id, Brain Image Library code, or app dataset id"),
         response_format: responseFormat,
       }),
       annotations: READ,
@@ -365,7 +365,7 @@ export function registerCatalogTools(server: McpServer, host: Host) {
           .string()
           .min(1)
           .max(200)
-          .describe("Catalog id, BIL code, or app dataset id"),
+          .describe("Catalog id, Brain Image Library code, or app dataset id"),
         query: z
           .string()
           .max(50)

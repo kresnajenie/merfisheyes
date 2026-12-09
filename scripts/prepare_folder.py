@@ -801,13 +801,16 @@ def prepare(
         table = table_group(store, table_name)
         ensure_spatial(table, log)
         ensure_csc(table, log)
+        # Cell types the table came with stop clustering; labels merged in this same call
+        # (MapMyCells', --labels) do not: asked for both, both are done (Sam PVT3_7, 0.5.5)
+        typed = has_categorical_column(table)
         for csv in ([labels] if isinstance(labels, (str, Path)) else list(labels or [])):
             merge_labels(table, Path(csv), log)
         cells_box = table_box(table)
-        if cluster and not has_categorical_column(table):
+        if cluster and not typed and "leiden" not in table["obs"]:
             import spatialdata_cluster
 
-            log("  no categorical column: Leiden clustering ...")
+            log("  no cell types in the table: Leiden clustering ...")
             spatialdata_cluster.cluster(
                 store, folder / "annotations", table=table_name, resolution=resolution, de=False, log=log,
             )

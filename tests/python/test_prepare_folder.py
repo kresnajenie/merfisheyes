@@ -570,3 +570,27 @@ def test_cluster_runs_only_when_no_categorical_column(tmp_path):
     assert "tables/table/varm/de_mean__leiden" in consolidated(third / "v.zarr")
     # The join column (one category) has no DE stats
     assert "tables/table/varm/de_mean__region" not in consolidated(third / "v.zarr")
+
+
+def test_labels_given_with_cluster_do_not_stop_clustering(tmp_path):
+    """Asked for both (a raw run's MapMyCells labels and Leiden), both are done:
+    only cell types the table came with stop clustering (Sam PVT3_7, 0.5.5)."""
+    pytest.importorskip("scanpy")
+    folder = tmp_path / "s"
+    folder.mkdir()
+    write_table(make_table(categorical=False), folder / "cells.zarr", 3)
+    csv = tmp_path / "mapping.csv"
+    pd.DataFrame({"cell_id": [f"cell-{i}" for i in range(CELLS)],
+                  "class_name": ["A", "B"] * (CELLS // 2) + ["A"] * (CELLS % 2)}).to_csv(csv, index=False)
+    r = prepare_folder.prepare(folder, cluster=True, labels=[csv], log=lambda *_: None)
+    assert not r.failed, fails(r)
+    nodes = consolidated(folder / "s.zarr")
+    assert "tables/table/obs/leiden" in nodes and "tables/table/obs/class_name" in nodes
+    assert "tables/table/varm/de_mean__leiden" in nodes and "tables/table/varm/de_mean__class_name" in nodes
+
+    # Run again on the store it wrote (a resumed conversion): clusters are not made twice,
+    # and the labels it now holds count as cell types
+    log = []
+    r = prepare_folder.prepare(folder, cells=folder / "s.zarr", cluster=True, log=log.append)
+    assert not r.failed, fails(r)
+    assert not any("Leiden" in str(line) for line in log)

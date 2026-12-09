@@ -36,6 +36,8 @@ export interface Filters {
   modality?: string;
   /** Has an H&E ("he") or immunofluorescence ("if") image: any listed. */
   image?: ("he" | "if")[];
+  /** Hosted by the Brain Image Library (has a BIL code): Explore's "bil" category and curated rows alike. */
+  bil_hosted?: boolean;
   sex?: string;
   age_days_min?: number;
   age_days_max?: number;
@@ -507,6 +509,11 @@ export async function search(
       (r) => want.some((c) => fact(r[c]) !== null),
       (r) => want.some((c) => fact(r[c]) === true),
     );
+  }
+  if (f.bil_hosted !== undefined) {
+    const want = f.bil_hosted;
+
+    keep((r) => !!str(r.meyes_bil_code) === want);
   }
   if (f.sex) {
     const s = lc(f.sex);

@@ -46,6 +46,7 @@ const filterBare = {
   metadata_from: list,
   modality: z.string().optional(),
   image: z.array(z.enum(["he", "if"])).optional(),
+  bil_hosted: z.boolean().optional(),
   sex: z.enum(["male", "female"]).optional(),
   age_days_min: z.number().optional(),
   age_days_max: z.number().optional(),
@@ -71,14 +72,16 @@ const filterNotes: Partial<Record<keyof typeof filterBare, string>> = {
   tissue: 'Name or UBERON id, with everything below it ("brain" finds the hippocampus); organ and system groupings work',
   disease: 'Name or MONDO id, with everything below it; a class ("cancer") or "normal"',
   technology: '"10x_xenium", "MERSCOPE", "Visium HD", "CosMx"… ("merfish" excludes Vizgen\'s MERSCOPE: ask for both when the person means either)',
-  source: '"sddb", "bil", "curated", "community"',
+  source:
+    '"sddb", "bil" (Explore\'s Brain Image Library category; more datasets hosted there are "curated": bil_hosted counts both), "curated", "community"',
   kind: '"single_cell" or "single_molecule"',
   metadata_from: '"store" (checked against the ontologies), "sddb" (curated), "explore" (unchecked text)',
   modality: '"RNA", "protein", "Metabolomics", "Epigenomics"',
   image: 'Has an H&E ("he") or immunofluorescence ("if") image, any listed; rows that record neither are left out',
+  bil_hosted: 'Hosted by the Brain Image Library (has a code there): source "bil" and "curated" rows alike',
   age_days_min: "Days (8 weeks = 56); rows with no age are left out",
   genotype: 'Words it contains, e.g. "APP"',
-  text: "Words in the title, description, study, DOI, BIL code, investigator or sample",
+  text: "Words in the title, description, study, DOI, Brain Image Library code, investigator or sample",
   min_cells: "Cells (or spots, bins)",
   genes_measured: 'Symbols or Ensembl ids, all measured: ["Gad1","Slc17a7"]',
   genes_expressed:
@@ -138,7 +141,7 @@ const hitMd = (h: Hit) =>
             .join(" · ")}`,
         ]
       : []),
-    `- ${join(h.source, TRUST[h.metadata_from ?? ""] ?? h.metadata_from, h.study_id, h.doi && `doi ${h.doi}`, h.bil_code && `BIL ${h.bil_code}`)}`,
+    `- ${join(h.source, TRUST[h.metadata_from ?? ""] ?? h.metadata_from, h.study_id, h.doi && `doi ${h.doi}`, h.bil_code && `Brain Image Library ${h.bil_code}`)}`,
     `- View: ${h.viewer_url ?? "—"} · Page: ${h.page_url ?? "—"}`,
     ...(h.also_published_as?.length
       ? [
