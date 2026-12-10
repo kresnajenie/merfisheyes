@@ -56,6 +56,7 @@ sys.path.insert(0, str(HERE))
 import points_zarr as pz  # noqa: E402
 import prepare_folder  # noqa: E402
 import raw_merfish as rm  # noqa: E402
+import meyes_common  # noqa: E402
 from meyes_common import should_filter_gene  # noqa: E402
 
 PADDING_UM = 250.0  # between sections on the grid
@@ -465,11 +466,19 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
 
 def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         sets: list[str] | None = None, labels_from: Path | None = None,
-                        keep_z: bool = False, workers: int = 4, cluster: bool = False,
+                        keep_z: bool = False, workers: int | str = 4, cap: int | None = None,
+                        cluster: bool = False,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
                         mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
                         scratch: Path | None = None, notes: dict | None = None, log=print):
+    # "auto" is worked out now and again before MapMyCells, hours later (meyes_common.idle_workers);
+    # `cap` bounds writing the store (memory), not MapMyCells
+    asked_workers = workers
+    workers = meyes_common.resolve_workers(workers)
+    workers = min(workers, cap) if cap else workers
+    if str(asked_workers).lower() == "auto":
+        log(f"workers: {workers} (half the idle cores now, {meyes_common.MIN_WORKERS}–{meyes_common.MAX_WORKERS})")
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -553,7 +562,10 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
 
     with tempfile.TemporaryDirectory(prefix="meyes-mapmycells-", dir=scratch) as tmp:
         try:
-            label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), Path(tmp), workers, log,
+            mmc_workers = meyes_common.resolve_workers(asked_workers)
+            if str(asked_workers).lower() == "auto":
+                log(f"MapMyCells: {mmc_workers} workers (half the idle cores now)")
+            label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), Path(tmp), mmc_workers, log,
                                                               species)]
         except SystemExit as e:
             why = str(e).splitlines()[0] if str(e) else "failed"
@@ -573,7 +585,7 @@ def main(argv=None) -> int:
     ap.add_argument("--sets", help="only these sets, e.g. 1,2,9")
     ap.add_argument("--labels-from", type=Path, help="an .h5ad of the same run: its labels and embeddings")
     ap.add_argument("--keep-z", action="store_true", help="keep the molecules' z (3-D)")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=meyes_common.workers_arg, default="auto")
     ap.add_argument("--resume", action="store_true", help="keep what an interrupted run wrote")
     ap.add_argument("--no-outlines", action="store_true", help="leave the cells' outlines (Segmentation2d) out")
     ap.add_argument("--no-images", action="store_true", help="leave the run's mosaics out")
