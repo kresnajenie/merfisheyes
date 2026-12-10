@@ -29,13 +29,15 @@ export type StoreLayout = "spatialdata_v3" | "spatialdata_v3_sharded";
  * with. Molecules are the tiny committed per-gene folder, or (`"large"`) a
  * generated one whose biggest genes are streamed — see `LARGE_MOLECULES`.
  * Points is the committed points element (`points_v1.zarr`) merged into the
- * store; shapes the committed polygons (`shapes_v1`).
+ * store; shapes the committed polygons (`shapes_v1`), or (`"tiled"`) the same
+ * polygons with a tile index, as SpatialData RFC 4 lays them out
+ * (`shapes_rfc4`).
  */
 export interface StoreParts {
   cells?: boolean;
   molecules?: boolean | "large";
   points?: boolean;
-  shapes?: boolean;
+  shapes?: boolean | "tiled";
   image?: boolean;
 }
 
@@ -126,14 +128,28 @@ function consolidated(store: string): Record<string, unknown> {
     .consolidated_metadata.metadata;
 }
 
-/** The shapes group as a consolidated node. */
-function shapesNode(): unknown {
-  return JSON.parse(
-    fs.readFileSync(
-      path.join(ZARR, "shapes_v1", "cell_boundaries", "zarr.json"),
-      "utf8",
-    ),
-  );
+/**
+ * The shapes element's groups and arrays as consolidated nodes: the one
+ * group of a plain element, or that and the tile index of a tiled one.
+ */
+function shapesNodes(folder: string): Record<string, unknown> {
+  const element = path.join(ZARR, folder, "cell_boundaries");
+  const nodes: Record<string, unknown> = {};
+  const walk = (dir: string, key: string) => {
+    const meta = path.join(dir, "zarr.json");
+
+    if (!fs.existsSync(meta)) return;
+    nodes[key] = JSON.parse(fs.readFileSync(meta, "utf8"));
+    for (const child of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (child.isDirectory()) {
+        walk(path.join(dir, child.name), `${key}/${child.name}`);
+      }
+    }
+  };
+
+  walk(element, "shapes/cell_boundaries");
+
+  return nodes;
 }
 
 /**
@@ -376,8 +392,14 @@ export function startSpatialDataServer(
       return { file: path.join(ZARR, "points_v1.zarr", ...inside) };
     }
     if (key.startsWith("shapes/cell_boundaries/")) {
-      // shapes_v1 holds the element folder itself (cell_boundaries/…)
-      return { file: path.join(ZARR, "shapes_v1", ...inside.slice(1)) };
+      // The fixture holds the element folder itself (cell_boundaries/…)
+      return {
+        file: path.join(
+          ZARR,
+          parts.includes("S") ? "shapes_rfc4" : "shapes_v1",
+          ...inside.slice(1),
+        ),
+      };
     }
 
     const onDisk = path.join(ZARR, `${layout}.zarr`, ...inside);
@@ -402,9 +424,12 @@ export function startSpatialDataServer(
         if (k === "points" || k.startsWith("points/")) nodes[k] = node;
       }
     }
-    if (parts.includes("s")) {
+    if (/s/i.test(parts)) {
       nodes["shapes"] = { zarr_format: 3, node_type: "group" };
-      nodes["shapes/cell_boundaries"] = shapesNode();
+      Object.assign(
+        nodes,
+        shapesNodes(parts.includes("S") ? "shapes_rfc4" : "shapes_v1"),
+      );
     }
     root.consolidated_metadata.metadata = nodes;
 
@@ -422,7 +447,7 @@ function letters(parts: StoreParts): string {
     (parts.cells ? "c" : "") +
     (parts.molecules === "large" ? "M" : parts.molecules ? "m" : "") +
     (parts.points ? "p" : "") +
-    (parts.shapes ? "s" : "") +
+    (parts.shapes === "tiled" ? "S" : parts.shapes ? "s" : "") +
     (parts.image ? "i" : "")
   );
 }

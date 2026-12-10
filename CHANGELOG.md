@@ -8,6 +8,16 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Tiled cell shapes (SpatialData RFC 4, draft).** A store whose cell
+  outlines carry a tile index — `spatial/shapes.parquet` sorted by tile, with
+  `tile_offsets` and `tile_bounds`, as the `spatialdata` reference
+  implementation writes it — is read by tile: only the row groups holding the
+  view are fetched, by byte range, as you pan and zoom, instead of the whole
+  file. Its GeoArrow geometry is read as written. Stores without the index
+  are read as before.
+
 ## [0.19.0] - 2026-12-07
 
 ### Added

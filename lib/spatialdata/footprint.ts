@@ -18,6 +18,7 @@ import { parquetMetadata } from "hyparquet";
 import { placesAsWritten, readCoordinateSystems } from "./coordinates";
 import { isSquareBinRegion, pointSiblingOf } from "./conventions";
 import { elementNames } from "./store";
+import { shapesFileKey } from "./shapesFile";
 
 export interface CellFootprint {
   shape: "circle" | "square";
@@ -35,7 +36,9 @@ export async function geometryTypes(
   sd: SpatialDataStore,
   element: string,
 ): Promise<string[] | null> {
-  const meta = await footer(sd, `/${element}/shapes.parquet`).catch(() => null);
+  const meta = await footer(sd, await shapesFileKey(sd, element)).catch(
+    () => null,
+  );
 
   if (!meta) return null;
   const geo = JSON.parse(
@@ -48,7 +51,7 @@ export async function geometryTypes(
 }
 
 /** The footer of a parquet file, read from its end. */
-async function footer(sd: SpatialDataStore, key: string) {
+export async function footer(sd: SpatialDataStore, key: string) {
   let tail = await sd.store.getRange(key, { suffixLength: TAIL });
 
   if (!tail || tail.byteLength < 8) return null;
@@ -160,7 +163,7 @@ export async function readCellFootprint(
   if (!region?.startsWith("shapes/") || !placesAsWritten(cs.place(region))) {
     return null;
   }
-  const meta = await footer(sd, `/${region}/shapes.parquet`);
+  const meta = await footer(sd, await shapesFileKey(sd, region));
 
   if (!meta) return null;
   const geo = JSON.parse(
@@ -169,6 +172,7 @@ export async function readCellFootprint(
   const types: string[] = Object.values(
     (geo.columns ?? {}) as Record<string, { geometry_types?: string[] }>,
   ).flatMap((c) => c.geometry_types ?? []);
+
   if (types.length === 1 && types[0] === "Point") {
     const radius = oneRadius(meta);
 
@@ -191,7 +195,7 @@ export async function readCellFootprint(
     ) {
       return null;
     }
-    const siblingMeta = await footer(sd, `/${sibling}/shapes.parquet`);
+    const siblingMeta = await footer(sd, await shapesFileKey(sd, sibling));
     const radius = siblingMeta && oneRadius(siblingMeta);
 
     return radius ? { shape: "square", size: 2 * radius } : null;

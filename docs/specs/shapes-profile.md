@@ -18,6 +18,30 @@ hyparquet), decoded to the outer rings and ids; polygons are built for the
 view when it is narrower than 2 mm, filled or outlined, under the molecules
 and the cell dots (`docs/specs/RENDERING.md`).
 
+## With a tile index (SpatialData RFC 4, draft)
+
+An element whose `zarr.json` carries `spatial_index` (one level, axes
+`x, y`), as the `spatialdata` reference implementation writes it, is read by
+tile for the cells' own outlines (`lib/spatialdata/tiledShapes.ts`):
+
+| What | Where |
+|---|---|
+| The file, rows sorted by the tile of each shape's centroid, GeoArrow polygons (a multipolygon's largest part is drawn) | `shapes/<name>/spatial/shapes.parquet` |
+| The row at which each tile starts (`n_tiles + 1`) | `shapes/<name>/spatial/tile_offsets/0` |
+| The bounding box of each tile's shapes, `(n_tiles, 2, 2)`, NaN when empty | `shapes/<name>/spatial/tile_bounds/0` |
+
+Reading: the two arrays, the file's footer and the table's instance ids
+once, on the first zoom-in; then, for each view, the row groups holding the
+tiles whose bounds meet it, by byte range, each decoded in the worker and
+kept (64 at most; those out of view go first). Polygons are linked to cells
+by id, as above, not by row order. The smallest unit read is a row group
+(the files carry no page index): tiles are in row-major order, so a view
+reads every row group its strips of tiles touch — a 400 µm view of a
+258,845-cell section read 20 MB of the 58 MB file. Everything else that
+reads a shapes file (an outlines overlay from another store, cells placed
+from their shapes, the footprint) reads this one whole, at its place under
+`spatial/`.
+
 Known stores: atera has one file (31 MB) and matches its table; the skin
 store has a directory of parts and is not drawn. `scripts/validate_store.py`
 reports both.

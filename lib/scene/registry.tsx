@@ -39,6 +39,7 @@ import {
   readCoordinateSystems,
 } from "@/lib/spatialdata/coordinates";
 import { cellShapesName, loadCellPolygons } from "@/lib/spatialdata/shapes";
+import { openTiledShapes } from "@/lib/spatialdata/tiledShapes";
 import { ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
 import { elementNames } from "@/lib/spatialdata/store";
 import { MoleculeLayer } from "@/lib/webgl/MoleculeLayer";
@@ -137,16 +138,22 @@ const shapes: ElementDefinition<"shapes"> = {
   open: async (store, name, { cells }) => {
     if (!cells) return null;
     await assertInCellsFrame(store, `shapes/${name}`);
+    const instanceIds = async () => {
+      const ids = await cells.adapter?.readInstanceIds?.();
+
+      if (!ids) throw new Error("The table names no cell ids");
+
+      return ids;
+    };
+    // An element with a tile index is read by tile, as the view needs it
+    const tiled = await openTiledShapes(store, name, instanceIds);
+
+    if (tiled) return tiled;
     let polygons: Promise<CellPolygons> | null = null;
 
     return () => {
-      polygons ??= (async () => {
-        const ids = await cells.adapter?.readInstanceIds?.();
-
-        if (!ids) throw new Error("The table names no cell ids");
-
-        return loadCellPolygons(store, name, ids);
-      })();
+      polygons ??= (async () =>
+        loadCellPolygons(store, name, await instanceIds()))();
       polygons.catch(() => {
         polygons = null;
       });
