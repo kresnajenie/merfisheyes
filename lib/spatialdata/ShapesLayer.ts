@@ -22,8 +22,10 @@ export type ShapesStatus = "idle" | "loading" | "ready" | "error";
 export { SHAPES_SHOW_WIDTH };
 // Bucket size of the spatial index over polygons (µm).
 const GRID = 100;
-// Polygons drawn at once, at most.
+// Polygons drawn at once, at most, with all their points.
 const MAX_SHAPES = 80_000;
+// Points drawn at once, at most, when the polygons are thinned.
+const MAX_POINTS = 2_400_000;
 // Parts of a tiled element kept once read, at most; those out of view go
 // first (a part is a row group, about 5,000 shapes).
 const MAX_PARTS = 64;
@@ -95,7 +97,15 @@ export class ShapesLayer extends BaseLayer {
     depthWrite: false,
   });
   private lastKey = "";
+  private lastView = "";
   private lastBuild = 0;
+  /** What the polygons on screen were built for: they hold as long as the
+   * view stays inside it. */
+  private built: Rect | null = null;
+  /** Parts that have arrived so far. */
+  private arrived = 0;
+  /** Extent of a typical polygon (data units); 0 until a part is read. */
+  private size = 0;
   private shown = 0;
   /** The cell dots' colour attribute (rgb per cell, in table order). */
   private cellColors: () => THREE.BufferAttribute | null = () => null;
@@ -195,6 +205,7 @@ export class ShapesLayer extends BaseLayer {
 
   private settingsChanged() {
     this.lastKey = "";
+    this.lastView = "";
     this.onChange?.();
     this.changed();
   }
@@ -222,39 +233,62 @@ export class ShapesLayer extends BaseLayer {
     const colors = this.cellColors();
     const versionOf = (a: THREE.BufferAttribute | null) =>
       a ? `${idOf(a)}:${a.version}` : "-";
-    const key = [
+    const viewKey = [
       Math.round(rect.minX / 25),
       Math.round(rect.minY / 25),
       Math.round(rect.maxX / 25),
       Math.round(rect.maxY / 25),
+    ].join(",");
+    const moved = viewKey !== this.lastView;
+
+    if (moved) {
+      this.lastView = viewKey;
+      markLayerChanged("shapes");
+      this.wanted = this.source.partsIn(this.view);
+      for (const part of this.wanted) this.fetch(part);
+    }
+    // Fewer points per polygon the smaller it is on screen
+    const points = pointsFor(this.size / rect.unitsPerPixel);
+    const key = [
       this._mode,
       versionOf(colors),
       versionOf(this.cellAttribute("border")),
       versionOf(this.cellAttribute("alpha")),
       this.unselectedAlpha(),
+      points,
+      this.arrived,
     ].join(",");
+    // What is on screen holds while the view stays inside what was built
+    const stale =
+      key !== this.lastKey || !this.built || !within(rect, this.built);
     const now = performance.now();
 
-    if (key !== this.lastKey && now - this.lastBuild > REBUILD_MS) {
+    if (stale && now - this.lastBuild > REBUILD_MS) {
       this.lastKey = key;
       this.lastBuild = now;
-      markLayerChanged("shapes");
-      this.wanted = this.source.partsIn(this.view);
-      for (const part of this.wanted) this.fetch(part);
-      this.build(this.view, colors);
-      // Settled once every part of the view is drawn (a build is synchronous)
-      const settled = this.wanted.every((part) => !this.pending.has(part));
-
-      if (settled || this.shown > 0) {
-        markLayerContent("shapes", {
-          drawn: this.shown,
-          wanted: this.shown,
-          resident: this.resident(),
-        });
-      }
-      if (settled) markLayerSettled("shapes");
+      this.built = this.view;
+      if (!moved) markLayerChanged("shapes");
+      this.build(this.view, colors, points);
+      this.report();
       this.changed();
+    } else if (moved && !stale) {
+      this.report();
     }
+  }
+
+  /** Tell the test hooks what is drawn, and whether the view is complete. */
+  private report() {
+    // Settled once every part of the view is drawn (a build is synchronous)
+    const settled = this.wanted.every((part) => !this.pending.has(part));
+
+    if (settled || this.shown > 0) {
+      markLayerContent("shapes", {
+        drawn: this.shown,
+        wanted: this.shown,
+        resident: this.resident(),
+      });
+    }
+    if (settled) markLayerSettled("shapes");
   }
 
   private resident() {
@@ -308,7 +342,10 @@ export class ShapesLayer extends BaseLayer {
           polygons,
           grid: gridOf(polygons),
           triangles: new Map(),
+          points: 0,
         });
+        this.size ||= sizeOf(polygons);
+        this.arrived++;
         // Over the limit: the parts the view does not hold go, oldest first
         for (const old of this.parts.keys()) {
           if (this.parts.size <= MAX_PARTS) break;
@@ -324,14 +361,22 @@ export class ShapesLayer extends BaseLayer {
       .finally(() => {
         this.pending.delete(part);
         if (this.disposed || this._status !== "ready") return;
-        // Drawn at once, whatever was built a moment ago
-        this.lastBuild = 0;
+        // The last part of the view is drawn at once; the ones before it
+        // no more often than any other rebuild
+        if (this.wanted.every((p) => !this.pending.has(p))) this.lastBuild = 0;
         this.settingsChanged();
       });
   }
 
-  /** Build the polygons in `rect`, from the parts read so far. */
-  private build(rect: Rect, colors: THREE.BufferAttribute | null) {
+  /**
+   * Build the polygons in `rect`, from the parts read so far, each with
+   * `points` points at most (0: all of them).
+   */
+  private build(
+    rect: Rect,
+    colors: THREE.BufferAttribute | null,
+    points: number,
+  ) {
     const rgb = colors?.array as ArrayLike<number> | undefined;
     const alphas = this.cellAttribute("alpha")?.array as
       | ArrayLike<number>
@@ -347,14 +392,15 @@ export class ShapesLayer extends BaseLayer {
       alphas && c >= 0 && c < alphas.length && 1 / alphas[c] < 0 ? faded : 1;
     // What is drawn: per part, its polygons in the view
     const shown: Shown[] = [];
+    const most = points ? Math.floor(MAX_POINTS / points) : MAX_SHAPES;
     let count = 0;
 
     for (const number of this.wanted) {
       const part = this.parts.get(number);
 
-      if (!part || count >= MAX_SHAPES) continue;
+      if (!part || count >= most) continue;
       const { cell } = part.polygons;
-      const list = inView(part, rect, MAX_SHAPES - count).filter(
+      const list = inView(part, rect, most - count).filter(
         (p) => alphaOf(cell[p]) > 0,
       );
 
@@ -392,7 +438,7 @@ export class ShapesLayer extends BaseLayer {
       for (const { part, list } of which) {
         const { starts } = part.polygons;
 
-        for (const p of list) edges += starts[p + 1] - starts[p];
+        for (const p of list) edges += kept(starts[p + 1] - starts[p], points);
       }
       const pos = new Float32Array(edges * 6);
       const clr = new Float32Array(edges * 8);
@@ -405,10 +451,12 @@ export class ShapesLayer extends BaseLayer {
           const a = starts[p];
           const n = starts[p + 1] - a;
 
+          const m = kept(n, points);
+
           pick(cell[p]);
-          for (let i = 0; i < n; i++) {
-            const v0 = (a + i) * 2;
-            const v1 = (a + ((i + 1) % n)) * 2;
+          for (let i = 0; i < m; i++) {
+            const v0 = (a + Math.floor((i * n) / m)) * 2;
+            const v1 = (a + Math.floor((((i + 1) % m) * n) / m)) * 2;
 
             pos[k * 6] = coords[v0];
             pos[k * 6 + 1] = coords[v0 + 1];
@@ -437,7 +485,7 @@ export class ShapesLayer extends BaseLayer {
       for (const { part, list } of shown) {
         const { starts } = part.polygons;
 
-        for (const p of list) verts += starts[p + 1] - starts[p];
+        for (const p of list) verts += kept(starts[p + 1] - starts[p], points);
       }
       const pos = new Float32Array(verts * 3);
       const clr = new Float32Array(verts * 4);
@@ -450,15 +498,18 @@ export class ShapesLayer extends BaseLayer {
         for (const p of list) {
           const a = starts[p];
           const n = starts[p + 1] - a;
+          const k = kept(n, points);
 
           colorOf(cell[p], col);
-          for (let i = 0; i < n; i++) {
-            pos[(base + i) * 3] = coords[(a + i) * 2];
-            pos[(base + i) * 3 + 1] = coords[(a + i) * 2 + 1];
+          for (let i = 0; i < k; i++) {
+            const v = (a + Math.floor((i * n) / k)) * 2;
+
+            pos[(base + i) * 3] = coords[v];
+            pos[(base + i) * 3 + 1] = coords[v + 1];
             clr.set(col, (base + i) * 4);
           }
-          for (const t of triangulate(part, p)) index.push(base + t);
-          base += n;
+          for (const t of triangulate(part, p, points)) index.push(base + t);
+          base += k;
         }
       }
       // Filled in the cell's colour, outlined in its border's
@@ -530,6 +581,8 @@ interface Part {
   polygons: CellPolygons;
   grid: { x0: number; y0: number; nx: number; cells: Map<number, number[]> };
   triangles: Map<number, number[]>;
+  /** The points per polygon `triangles` was computed with (0: all). */
+  points: number;
 }
 
 /** Polygons of one part to draw. */
@@ -538,9 +591,12 @@ interface Shown {
   list: number[];
 }
 
-/** The view and a band around it, so a small pan shows no gap. */
+/**
+ * The view and a band around it: what is built, so that a pan within the
+ * band needs nothing rebuilt.
+ */
 function withMargin(rect: Rect): Rect {
-  const margin = (rect.maxX - rect.minX) * 0.15 + GRID;
+  const margin = (rect.maxX - rect.minX) * 0.3 + GRID;
 
   return {
     minX: rect.minX - margin,
@@ -548,6 +604,50 @@ function withMargin(rect: Rect): Rect {
     maxX: rect.maxX + margin,
     maxY: rect.maxY + margin,
   };
+}
+
+const within = (a: Rect, b: Rect) =>
+  a.minX >= b.minX && a.minY >= b.minY && a.maxX <= b.maxX && a.maxY <= b.maxY;
+
+/**
+ * Points drawn per polygon for one that is `px` pixels across (0: all of
+ * them). Under a couple of dozen pixels a polygon of a few points cannot be
+ * told from the full one.
+ */
+export function pointsFor(px: number): number {
+  if (!(px > 0) || px >= 24) return 0;
+  if (px >= 10) return 12;
+  if (px >= 5) return 8;
+
+  return 5;
+}
+
+/** Points kept of a polygon of `n`, `points` at most (0: all). */
+const kept = (n: number, points: number) => (points && n > points ? points : n);
+
+/** Extent of a typical polygon: the median over a sample of them. */
+function sizeOf({ coords, starts }: CellPolygons): number {
+  const count = starts.length - 1;
+  const step = Math.max(1, Math.floor(count / 256));
+  const sizes: number[] = [];
+
+  for (let p = 0; p < count; p += step) {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+
+    for (let v = starts[p]; v < starts[p + 1]; v++) {
+      x0 = Math.min(x0, coords[v * 2]);
+      x1 = Math.max(x1, coords[v * 2]);
+      y0 = Math.min(y0, coords[v * 2 + 1]);
+      y1 = Math.max(y1, coords[v * 2 + 1]);
+    }
+    if (x1 >= x0) sizes.push(Math.max(x1 - x0, y1 - y0));
+  }
+  sizes.sort((a, b) => a - b);
+
+  return sizes[sizes.length >> 1] ?? 0;
 }
 
 /** Bucket polygons by their first vertex into a GRID-sized index. */
@@ -601,16 +701,28 @@ function inView({ grid: g }: Part, rect: Rect, limit: number): number[] {
   return out;
 }
 
-/** A polygon's triangles as local vertex indices, computed once. */
-function triangulate(part: Part, p: number): number[] {
+/**
+ * A polygon's triangles as indices into its `points` kept points (0: all),
+ * computed once per level of detail.
+ */
+function triangulate(part: Part, p: number, points: number): number[] {
+  if (part.points !== points) {
+    part.triangles.clear();
+    part.points = points;
+  }
   let tri = part.triangles.get(p);
 
   if (!tri) {
     const { coords, starts } = part.polygons;
+    const a = starts[p];
+    const n = starts[p + 1] - a;
+    const k = kept(n, points);
     const contour: THREE.Vector2[] = [];
 
-    for (let v = starts[p]; v < starts[p + 1]; v++) {
-      contour.push(new THREE.Vector2(coords[v * 2], coords[v * 2 + 1]));
+    for (let i = 0; i < k; i++) {
+      const v = (a + Math.floor((i * n) / k)) * 2;
+
+      contour.push(new THREE.Vector2(coords[v], coords[v + 1]));
     }
     tri = THREE.ShapeUtils.triangulateShape(contour, []).flat();
     part.triangles.set(p, tri);

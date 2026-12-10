@@ -31,7 +31,7 @@ vi.mock("comlink", () => ({
 vi.mock("@/lib/net/load-meter", () => ({ attachLoadMeter: () => {} }));
 
 import { LayerHost } from "@/lib/scene/LayerHost";
-import { ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
+import { pointsFor, ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
 import { shapesFileKey } from "@/lib/spatialdata/shapesFile";
 import { openTiledShapes } from "@/lib/spatialdata/tiledShapes";
 import { outerRingFromJson } from "@/lib/spatialdata/wkb";
@@ -269,5 +269,60 @@ describe("the shapes layer over a source read in parts", () => {
     expect(loaded).toEqual([0, 2]);
     expect(layer.status().drawn).toBe(1);
     expect(layer.status().resident).toBe(2);
+  });
+
+  it("draws a polygon with fewer points when it is small on screen, and keeps what it built while the view stays near", async () => {
+    expect([30, 24, 12, 6, 2].map(pointsFor)).toEqual([0, 0, 12, 8, 5]);
+    // One cell of 40 points, 10 units across
+    const ring = Array.from({ length: 40 }, (_, i) => [
+      5 * Math.cos((i * Math.PI) / 20),
+      5 * Math.sin((i * Math.PI) / 20),
+    ]).flat();
+    const host = new LayerHost(
+      new THREE.Group(),
+      new THREE.PerspectiveCamera(75, 1, 0.1, 1000),
+      { domElement: { width: 800, height: 600 } } as never,
+      vi.fn(),
+      () => null,
+      true,
+      {},
+    );
+    const layer = new ShapesLayer(async () => ({
+      coords: Float32Array.from(ring),
+      starts: Uint32Array.from([0, 40]),
+      cell: Int32Array.from([0]),
+    }));
+
+    host.attach(layer);
+    const look = (minX: number, width: number, unitsPerPixel: number) =>
+      layer.tick({
+        frame: 1,
+        now: 0,
+        view: { minX, minY: -50, maxX: minX + width, maxY: 50, unitsPerPixel },
+      });
+    const outline = () =>
+      (layer as unknown as { outline: THREE.LineSegments }).outline;
+    const pause = () => new Promise((r) => setTimeout(r, 150));
+
+    // 100 pixels across: every point, two per edge
+    look(-50, 100, 0.1);
+    await pause();
+    look(-50, 100, 0.1);
+    expect(outline().geometry.getAttribute("position").count).toBe(80);
+    // 6 pixels across: 8 points
+    await pause();
+    look(-500, 1000, 1.6);
+    const far = outline();
+
+    expect(far.geometry.getAttribute("position").count).toBe(16);
+    // A pan inside the band that was built: nothing is rebuilt
+    await pause();
+    look(-400, 1000, 1.6);
+    expect(outline()).toBe(far);
+    // Out of it: rebuilt
+    await pause();
+    look(-950, 1000, 1.6);
+    expect(outline()).not.toBe(far);
+    expect(layer.status().drawn).toBe(1);
   });
 });
