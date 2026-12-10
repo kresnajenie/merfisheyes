@@ -13,7 +13,7 @@ import type { SpatialDataStore } from "@/lib/spatialdata/store";
 import type { StandardizedDataset } from "@/lib/StandardizedDataset";
 import type { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
 import type { SpatialDataImage } from "@/lib/spatialdata/image";
-import type { CellPolygons } from "@/lib/spatialdata/shapes";
+import type { CellPolygons, ShapesSource } from "@/lib/spatialdata/shapes";
 import type { MoleculeLayerOptions } from "@/lib/webgl/MoleculeLayer";
 import type { DatasetLinkConfig } from "@/lib/config/dataset-links";
 
@@ -52,8 +52,11 @@ import { MoleculeLayer } from "@/lib/webgl/MoleculeLayer";
 export interface OpenedElements {
   /** A multiscale image, drawn under everything else. */
   image?: SpatialDataImage;
-  /** Cell polygons, read the first time they are drawn. */
-  shapes?: () => Promise<CellPolygons>;
+  /**
+   * Cell polygons, read the first time they are drawn: all at once, or by
+   * tile from an element with a tile index.
+   */
+  shapes?: (() => Promise<CellPolygons>) | ShapesSource;
   /** Molecules in the Zarr points format, drawn a view at a time. */
   points?: SingleMoleculeDataset;
   /** Molecules as per-gene files (the legacy folder), drawn whole per gene. */
