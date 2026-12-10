@@ -1,0 +1,264 @@
+"""scripts/raw_merfish_final.py (through scripts/prepare.py): a decoder's final spots — one
+file per field, decode group and set, molecules already placed in µm, de-duplicated and
+assigned to cells — become one store, on a small run shaped like Sonia's
+(HttHuman_Snonia__08_03_2023: FinalDecodedSpots…/saveDecodedFinalV2--MERFISH_Analysis_group<g>--
+Conv_zscan__<field>--_set<K>.npz)."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import prepare  # noqa: E402
+import raw_merfish_final as rmf  # noqa: E402
+
+PX, Z_STEP, W_PX = 0.10833, 0.4, 1000          # µm a pixel, µm a plane, a field's width in pixels
+STEP_UM = 90.0                                  # fields 108 µm wide, 90 µm apart: 18 µm overlaps
+GROUPS = {"MERFISH_Analysis_group1": ["ACTB", "GAD1", "NRGN"], "MERFISH_Analysis_group2": ["HTT", "SST", "APOE"]}
+BLANKS = ["blank0000", "blank0001"]             # the same names in every group, as hers
+HEADER = ["z", "x", "y", "abs_brightness", "score", "cell_id", "ifov", "iset", "z_um_abs", "x_um_abs", "y_um_abs"]
+HEADER_CELLS = ["cell_id", "volm", "zc", "xc", "yc", "z_um_abs", "x_um_abs", "y_um_abs"]
+
+
+def quiet(*_):
+    pass
+
+
+def make_final(root: Path, version: str = "FinalDecodedSpotsFineSegmCorrect", sets=("1", "2"),
+               seed: int = 3, drop: tuple | None = None) -> dict:
+    """A run of final spots: per set a 2 × 2 grid of overlapping fields, each molecule kept in
+    the field whose centre is nearest (as the decoder leaves them), cells of a few µm whose
+    molecules carry their id — some cells straddle two fields. Returns the truth."""
+    from scipy.spatial import cKDTree
+
+    rng = np.random.default_rng(seed)
+    out = root / version
+    out.mkdir(parents=True, exist_ok=True)
+    truth = {"cells": {}, "counts": {}, "centre": {}, "molecules": 0, "non_blank": 0, "origin": {}}
+    w_um = W_PX * PX
+    for k, sid in enumerate(sets):
+        origin = np.array([3000.0 + 50 * k, 600.0 + 20 * k])
+        corners = origin + np.array([[0, 0], [STEP_UM, 0], [0, STEP_UM], [STEP_UM, STEP_UM]])
+        centres = corners + w_um / 2
+        truth["origin"][sid] = origin
+        # cells: some at the seams between fields
+        cells = {i + 1: c for i, c in enumerate(
+            [origin + [20, 20], origin + [STEP_UM + 5, 40], origin + [100, STEP_UM + 4], origin + [60, 150],
+             origin + [150, 150], origin + [STEP_UM + 1, STEP_UM + 1]])}
+        cid = np.array(list(cells))
+        cxy = np.array(list(cells.values()))
+        tree = cKDTree(cxy)
+        for f, corner in enumerate(corners):
+            for g, (group, panel) in enumerate(GROUPS.items()):
+                if drop == (sid, f, group):
+                    continue
+                n = 2500
+                local = rng.uniform(0, W_PX, (n, 2))
+                xy = corner + local * PX
+                # the decoder's overlap rule: a molecule stays with its nearest field centre
+                own = cKDTree(centres).query(xy, p=np.inf)[1] == f
+                # and molecules near a cell centre are made dense, so every cell holds some
+                local, xy = local[own], xy[own]
+                extra = cxy[rng.integers(0, len(cxy), 300)] + rng.normal(0, 1.2, (300, 2))
+                extra = extra[cKDTree(centres).query(extra, p=np.inf)[1] == f]
+                xy = np.r_[xy, extra]
+                local = np.r_[local, (extra - corner) / PX]
+                m = len(xy)
+                z = rng.uniform(0, 30, m)
+                d, j = tree.query(xy)
+                cell = np.where(d < 3.0, cid[j], 0)
+                names = np.array(panel + BLANKS)
+                genes = names[rng.integers(0, len(names), m)]
+                score = rng.uniform(-0.7, -0.01, m)
+                XF = np.c_[z, local, rng.uniform(1e3, 5e4, m), score, cell, np.full(m, f), np.full(m, int(sid)),
+                           z * Z_STEP, xy].astype(np.float32)
+                # its cells: every cell with molecules here, its volume its molecules; placed, as hers,
+                # a few µm off and differently in each group (so never read for where a cell is)
+                ids, nums = np.unique(cell[cell > 0], return_counts=True)
+                info = np.array([[i, v, 10, 0, 0, 5.0, *(cells[i] + [6.0 * g, -3.0])] for i, v in zip(ids, nums)],
+                                np.float32).reshape(-1, len(HEADER_CELLS))
+                np.savez_compressed(out / f"saveDecodedFinalV2--{group}--Conv_zscan__{f:03d}--_set{sid}.npz",
+                                    XF=XF, genes=genes, header=np.array(HEADER), cellinfo=info,
+                                    header_cells=np.array(HEADER_CELLS))
+                truth["molecules"] += m
+                truth["non_blank"] += int((~np.char.startswith(genes.astype(str), "blank")).sum())
+                for i, gname, p in zip(cell[cell > 0], genes[cell > 0], XF[cell > 0][:, 9:11].astype(float)):
+                    key = f"set{sid}--{int(i)}"
+                    truth["counts"].setdefault(key, {}).setdefault(str(gname), 0)
+                    truth["counts"][key][str(gname)] += 1
+                    s = truth["centre"].setdefault(key, np.zeros(3))
+                    s += [p[0], p[1], 1]
+        truth["cells"][sid] = sorted(k for k in truth["counts"] if k.startswith(f"set{sid}--"))
+    # a cell is where its molecules are (every group, every field)
+    truth["centre"] = {k: v[:2] / v[2] for k, v in truth["centre"].items()}
+    return truth
+
+
+def table(store: Path):
+    import anndata as ad
+
+    return ad.read_zarr(store / "tables" / "table")
+
+
+def test_recognised_by_what_the_files_hold(tmp_path):
+    make_final(tmp_path / "run", sets=("1",))
+    assert prepare.recognise(tmp_path / "run") == "merfish_final"
+    assert prepare.recognise(tmp_path / "run" / "FinalDecodedSpotsFineSegmCorrect") == "merfish_final"
+    # a file named like one but holding something else is not
+    other = tmp_path / "other"
+    other.mkdir()
+    np.savez(other / "saveDecodedFinalV2--g1--Conv_zscan__000--_set1.npz", XF=np.zeros((3, 3)),
+             genes=np.array(["a", "b", "c"]), header=np.array(["z", "x", "y"]))
+    assert not rmf.looks_like(other)
+    sc = rmf.scale(next((tmp_path / "run" / "FinalDecodedSpotsFineSegmCorrect").glob("*.npz")))
+    assert sc["pixels"] and abs(sc["px"] - PX) < 1e-5 and abs(sc["z_step"] - Z_STEP) < 1e-5
+
+
+def test_final_spots_become_one_store(tmp_path):
+    truth = make_final(tmp_path / "run")
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=lines.append) == 0
+    store = tmp_path / "out" / "run.zarr"
+    t = table(store)
+    # one row per cell, its parts joined over fields and groups
+    expected = sorted(truth["counts"])
+    assert sorted(t.obs_names) == expected
+    assert sorted(t.var_names) == sorted(g for p in GROUPS.values() for g in p)    # blanks out of X
+    X = t[expected].X.toarray() if hasattr(t.X, "toarray") else np.asarray(t[expected].X)
+    for r, name in enumerate(expected):
+        for c, gname in enumerate(t.var_names):
+            assert X[r, c] == truth["counts"][name].get(gname, 0), (name, gname)
+        blanks = sum(v for g, v in truth["counts"][name].items() if g.startswith("blank"))
+        assert t.obs.loc[name, "n_blank"] == blanks
+    # every molecule but the blanks drawn
+    import zarr
+
+    assert int(zarr.open_group(store / "points" / "molecules", mode="r").attrs["points:n_points"]) == truth["non_blank"]
+    # each cell at its molecules' mean (not the files' cell rows, set off per group), in its set's frame (origin: the lowest field corner), y flipped onto the grid
+    shifts = {s["section"]: s for s in json.loads(t.uns["merfisheyes_sections"])}
+    for name, (x, y), sec in zip(t.obs_names, t.obsm["spatial"], t.obs["section"]):
+        cx, cy = truth["centre"][name] - truth["origin"][str(sec)]
+        sh = shifts[str(sec)]
+        assert abs(x - (cx + sh["dx"])) < 0.01 and abs(y - (sh["dy"] - cy)) < 0.01, name
+    # the cells' volumes, summed over their parts
+    assert "volume_voxels" in t.obs and (t.obs["volume_voxels"] > 0).all()
+    rec = json.loads((tmp_path / "out" / ".merfisheyes-source.json").read_text()) \
+        if (tmp_path / "out" / ".merfisheyes-source.json").exists() else None
+    stats = json.loads((tmp_path / "out" / "stats.json").read_text())
+    assert stats["input"] == "merfish_final" and stats["cells"] == len(expected)
+    assert rec is None or rec.get("layout") == "final_spots"
+
+
+def test_several_versions_are_asked(tmp_path):
+    make_final(tmp_path / "run", sets=("1",))
+    make_final(tmp_path / "run", version="final_spots4", sets=("1",), seed=9)
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=lines.append) == 3
+    asked = " ".join(str(m) for m in lines)
+    assert "unanswered" in asked and "FinalDecodedSpotsFineSegmCorrect" in asked and "final_spots4" in asked
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out2", name="run", log=quiet,
+                           fields={"final_spots": "final_spots4"}) == 0
+
+
+def test_a_field_without_a_group_still_converts(tmp_path):
+    """Never stops to ask: a field lacking one group's file keeps its other groups (said)."""
+    make_final(tmp_path / "run", sets=("1",), drop=("1", 2, "MERFISH_Analysis_group2"))
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=lines.append) == 0
+    assert any("lack a group" in str(m) for m in lines)
+
+
+def test_a_set_built_before_is_kept(tmp_path):
+    make_final(tmp_path / "run", sets=("1", "2"))
+    work = tmp_path / "work"
+    folder = tmp_path / "run" / "FinalDecodedSpotsFineSegmCorrect"
+    rmf.build(folder, work, sets=["1"], workers=1, log=quiet)
+    lines = []
+    rep = rmf.build(folder, work, sets=["1", "2"], workers=1, log=lines.append)
+    assert "set 1: written before" in lines and set(rep["sets"]) == {"1", "2"}
+    # the cells of both sets, each once, on one panel
+    import raw_merfish as rm
+
+    run = rm.detect(work)
+    panel, fields, problems = rm.read_cells(run, progress=quiet)
+    assert not problems
+    kept = [n for f in fields for n, k in zip(f.cells, f.keep) if k]
+    assert len(kept) == len(set(kept))
+    assert set(panel) == {g for p in GROUPS.values() for g in p} | set(BLANKS)
+
+
+@pytest.mark.parametrize("bad", ["rotated"])
+def test_pixels_that_are_not_a_scale_are_refused(tmp_path, bad):
+    out = tmp_path / "v"
+    out.mkdir()
+    n = 50
+    rng = np.random.default_rng(0)
+    local = rng.uniform(0, 1000, (n, 2))
+    xy = np.c_[local[:, 1], local[:, 0]] * PX     # x_um follows y: turned
+    XF = np.c_[np.zeros(n), local, np.zeros((n, 5)), np.zeros(n), xy].astype(np.float32)
+    f = out / "saveDecodedFinalV2--g1--Conv_zscan__000--_set1.npz"
+    np.savez(f, XF=XF, genes=np.array(["A"] * n), header=np.array(HEADER))
+    with pytest.raises(rmf.NotFinal, match="not a plain scale"):
+        rmf.scale(f)
+
+
+def test_a_stricter_score_cutoff_is_applied_and_rebuilds(tmp_path):
+    make_final(tmp_path / "run", sets=("1",))
+    folder = tmp_path / "run" / "FinalDecodedSpotsFineSegmCorrect"
+    work = tmp_path / "work"
+    every = rmf.build(folder, work, workers=1, log=quiet)["sets"]["1"]["molecules"]
+    lines = []
+    strict = rmf.build(folder, work, workers=1, cut=-0.3, log=lines.append)["sets"]["1"]["molecules"]
+    assert any("built again" in l for l in lines)          # another cutoff: not the set built before
+    with np.load(work / "final_spots" / "spots_final_set1.npz") as d:
+        assert d["XF"][:, 3].min() >= -0.3 and len(d["XF"]) == strict
+    assert 0.3 * every < strict < 0.6 * every              # scores uniform in [-0.7, -0.01]
+
+
+def check(path, **opts):
+    import raw_merfish as rm
+
+    out = path.parent / "check.json"
+    args = path.parent / "args.json"
+    args.write_text(json.dumps(opts))
+    assert rm.main(["check", "--run", str(path), "--work", str(path.parent / "chk"), "--args", str(args),
+                    "--out", str(out)]) == 0
+    return json.loads(out.read_text())
+
+
+def test_the_check_reads_final_spots(tmp_path):
+    make_final(tmp_path / "run", sets=("1", "2"))
+    make_final(tmp_path / "run", version="final_spots4", sets=("1",), seed=9)
+    r = check(tmp_path / "run")
+    assert r["layout"] == "final_spots" and not r["version_chosen"]
+    # two versions: which one is the person's question, with the same file's molecules in each
+    q = {x["key"]: x for x in r["questions"]}
+    assert "final_spots" in q and "FinalDecodedSpotsFineSegmCorrect" in q["final_spots"]["text"]
+    assert all(v["molecules_in_one_file"] for v in r["versions"])
+    # the most complete version stands for the run's size
+    assert r["version"] == "FinalDecodedSpotsFineSegmCorrect" and [p["set"] for p in r["per_set"]] == ["1", "2"]
+    assert r["panel"]["genes"] == 6 and r["panel"]["blanks"] == 2 and r["panel"]["groups"] == 2
+    # the decoder's cutoff is the floor; stricter ones keep less, the suggestion keeps the decoder's
+    rows = r["score"]["cutoffs"]
+    assert rows[0]["molecules_kept"] == 1.0 and all(a["molecules_kept"] > b["molecules_kept"] for a, b in zip(rows, rows[1:]))
+    assert q["score"]["suggest"] == "keep"
+    assert r["cells"]["segmented"] and r["estimate"]["molecules"] > 0
+    # chosen: no version question, and its own sets
+    r = check(tmp_path / "run", final_spots="final_spots4", sets="1")
+    assert r["version_chosen"] and r["version"] == "final_spots4"
+    assert "final_spots" not in {x["key"] for x in r["questions"]} and [p["set"] for p in r["per_set"]] == ["1"]
+
+
+def test_the_check_of_a_store_converted_from_final_spots(tmp_path):
+    make_final(tmp_path / "run", sets=("1", "2"))
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", sets=["1"], log=quiet) == 0
+    r = check(tmp_path / "out" / "run.zarr")
+    assert r["layout"] == "final_spots" and r["converted"]["sets"] == ["1"] and r["new_sets"] == ["2"]
+    assert [p["set"] for p in r["per_set"]] == ["2"]           # the estimate is of the set it lacks
+    assert r["converted"]["answers"]["work"]

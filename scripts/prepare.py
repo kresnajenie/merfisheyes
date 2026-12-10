@@ -82,7 +82,8 @@ class Unrecognised(Exception):
 
 def recognise(path: Path, molecule_columns: str | None = None) -> str:
     """`h5ad`, `table` (AnnData Zarr), `xenium`, `merscope`, `visium`,
-    `merfish_run` (the baseline shape), `merfish_fields` (a run saved field by field, or a
+    `merfish_run` (the baseline shape), `merfish_final` (a decoder's final spots, field by
+    field and group: raw_merfish_final), `merfish_fields` (a run saved field by field, or a
     folder inside one), `transcripts` or `folder`."""
     if path.is_file():
         kind = prepare_folder.kind_of(path, molecule_columns)
@@ -100,6 +101,11 @@ def recognise(path: Path, molecule_columns: str | None = None) -> str:
         return "xenium"
     if (path / "cell_by_gene.csv").exists() and (path / "cell_metadata.csv").exists():
         return "merscope"
+    import raw_merfish_final
+
+    if raw_merfish_final.looks_like(path):
+        # before the baseline: a folder of a decoder's final spots may be named final_spots too
+        return "merfish_final"
     if (path / "final_spots").is_dir():
         # before the folder of parts: a run folder often holds .h5ad files too
         import raw_merfish
@@ -266,7 +272,7 @@ def prepare(
             log(f"error: MapMyCells: {why}")
             return 2
     notes: dict = {}      # what a run left for later (MapMyCells that failed at the end): in the record
-    if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
+    if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in RAW_KINDS):
         if not resume:
             log(f"error: {out} is not empty; give a new folder")
             return 2
@@ -287,7 +293,7 @@ def prepare(
     # "auto": a raw run works its workers out again at each stage (meyes_common.idle_workers);
     # everything else once, here
     asked_workers = workers
-    if kind not in ("merfish_run", "merfish_fields"):
+    if kind not in RAW_KINDS:
         workers = meyes_common.resolve_workers(workers)
     try:
         if kind == "xenium":
@@ -327,6 +333,13 @@ def prepare(
             report, conversion = prepare_fields(
                 source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
                 cluster=cluster, label_csv=label_csv, resume=resume, images=images, min_molecules=min_molecules,
+                mapmycells=mapmycells, species=species, notes=notes, log=log)
+            if report is None:
+                return 3
+        elif kind == "merfish_final":
+            report, conversion = prepare_final(
+                source, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
+                cluster=cluster, label_csv=label_csv, resume=resume, min_molecules=min_molecules,
                 mapmycells=mapmycells, species=species, notes=notes, log=log)
             if report is None:
                 return 3
@@ -397,6 +410,50 @@ def prepare(
 
 
 MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps (work, job) — not the dataset
+RAW_KINDS = ("merfish_run", "merfish_fields", "merfish_final")   # converted through a work folder; resumable
+
+
+def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool, workers,
+                  cluster: bool, label_csv, resume: bool, min_molecules: int, mapmycells, species: str,
+                  log, notes: dict | None = None):
+    """A decoder's final spots (raw_merfish_final): one version of them chosen (`fields["final_spots"]`,
+    else the only one), its baseline shape built in a work folder (OUT/.merfisheyes/work unless
+    `fields["work"]` says; kept, so converting again reuses the sets built), then converted like
+    any run — without images: the spots are placed already, and no mosaic is read.
+    Returns (report, conversion), or (None, None) when a question is unanswered."""
+    import prepare_merfish_run
+    import raw_merfish_final as rmf
+
+    try:
+        folder, _found, ask = rmf.pick(source, fields.get("final_spots"))
+    except rmf.NotFinal as e:
+        log(f"error: {e}")
+        return None, None
+    if ask:
+        log(f"error: unanswered: {ask}")
+        return None, None
+    work = Path(fields.get("work") or out / MANAGED / "work").expanduser().resolve()
+    log(f"{folder}: the final spots → the baseline shape in {work}")
+    try:
+        built = rmf.build(folder, work, sets=sets, workers=meyes_common.resolve_workers(workers),
+                          strict=bool(fields.get("strict")), cut=fields.get("score"), log=log)
+    except rmf.NotFinal as e:
+        log(f"error: {e}")
+        return None, None
+    chosen = [s for s in built["sets"] if not sets or s in [str(int(x)) for x in sets]]
+    if not chosen:
+        log(f"error: no set could be built: {'; '.join(built['left_out'].values())}")
+        return None, None
+    for k, why in built["left_out"].items():
+        log(f"left out: set {k} — {why}")
+    extra = work / rmf.EXTRA_CSV
+    report = prepare_merfish_run.prepare_merfish_run(
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster,
+        label_csv=[extra, *(label_csv or [])] if extra.exists() else label_csv, resume=resume, outlines=False,
+        images=False, min_molecules=min_molecules, mapmycells=mapmycells, species=species, run_folder=source,
+        scratch=work, notes=notes, log=log)
+    return report, {"layout": "final_spots", "run": str(source), "final_spots": str(folder),
+                    "sets": chosen, "score": fields.get("score"), "left_out": built["left_out"], "work": str(work)}
 
 
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
@@ -522,9 +579,12 @@ def main(argv=None) -> int:
                     help="a raw MERFISH run: an .h5ad of the same run whose labels and embeddings join by cell name")
     ap.add_argument("--species", default="mouse", help="with --mapmycells: the reference's species (mouse, human)")
     ap.add_argument("--score", type=float,
-                    help="a run saved field by field: keep the decoder's candidates with scoreA ≥ this (the check suggests one)")
+                    help="a run saved field by field: keep the decoder's candidates with scoreA ≥ this (the check suggests one);"
+                         " final spots: a stricter cutoff than the decoder's own (default: none)")
     ap.add_argument("--decoded", action="append", default=[],
                     help="a run saved field by field: SET=FOLDER (relative to analysis/) where a set was decoded twice")
+    ap.add_argument("--final-spots", help="a decoder's final spots: which version (a folder's name or path),"
+                    " when the run holds several")
     ap.add_argument("--masks", help="a run saved field by field: the masks folder (relative to analysis/), or none")
     ap.add_argument("--library", help="a run saved field by field: the library, when it has several")
     ap.add_argument("--raw-images", default="-1",
@@ -564,7 +624,7 @@ def main(argv=None) -> int:
         mapmycells=args.mapmycells,
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         species=args.species,
-        fields={"score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
+        fields={"final_spots": args.final_spots, "score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
                 "masks": args.masks, "library": args.library, "work": args.work, "strict": args.strict,
                 "images": None if args.raw_images.lower() == "none" else [int(c) for c in args.raw_images.split(",")]},
         resume=args.resume,

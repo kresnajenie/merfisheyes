@@ -191,8 +191,8 @@ def detect(folder: str | os.PathLike) -> Run:
     if not spots.is_dir():
         hint = ""
         if any(root.glob("*/saveDecodedFinalV1*.npz")) or any(root.glob("saveDecodedFinalV1*.npz")):
-            hint = (" It holds per-field saveDecodedFinalV1 files: that layout is not"
-                    " read yet (it is not de-duplicated or stitched per set).")
+            hint = (" It holds per-field saveDecodedFinalV1 files without placed molecules: that layout is"
+                    " not read (final spots whose header names x_um_abs, y_um_abs are: raw_merfish_final.py).")
         raise NotARun(f"No {SPOTS_DIR}/ folder in {root}: not a raw MERFISH run in the"
                       f" baseline shape (docs/specs/raw-merfish-profile.md).{hint}")
     sets: list[SpotSet] = []
@@ -995,7 +995,32 @@ def main(argv=None) -> int:
         say = lambda m: print(f"[{time.time() - started:5.1f} s] {m}", flush=True)   # noqa: E731
         import raw_merfish_fields as rf
 
+        import raw_merfish_final as rmf
+
         converted = rf.read_conversion(Path(a.run))
+        final = converted[1] if converted and converted[1].get("layout") == "final_spots" else None
+        if final or (not (Path(a.run) / SPOTS_DIR).is_dir() and not converted and rmf.looks_like(Path(a.run))):
+            # a decoder's final spots, field by field (one version of them chosen), or a store converted from them
+            if final:
+                say(f"{converted[0].name} was converted from {final['final_spots']} (sets {', '.join(final['sets'])})")
+                a.run = final["run"]
+                opts.setdefault("final_spots", final.get("final_spots"))
+                opts.setdefault("converted_sets", final.get("sets"))
+            try:
+                result = rmf.check(Path(a.run), Path(a.work), opts, progress=say)
+            except rmf.NotFinal as e:
+                raise NotARun(str(e)) from None
+            if final:
+                have = [str(x) for x in final.get("sets", [])]
+                result["converted"] = {"store": str(converted[0]), "sets": have, "answers": final}
+                every = next((v["sets"] for v in result["versions"] if v["path"] == result["version_path"]), {})
+                result["new_sets"] = [k for k in every if k not in have]
+            text = json.dumps(result, indent=1, default=float)
+            if a.out:
+                Path(a.out).write_text(text)
+            else:
+                print(text)
+            return 0
         if converted and converted[1].get("layout") == "baseline":
             # a store converted from a run in the baseline shape: that run, and what the store holds
             say(f"{converted[0].name} was converted from {converted[1]['run']} (sets {', '.join(converted[1]['sets'])})")

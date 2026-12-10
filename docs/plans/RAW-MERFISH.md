@@ -680,6 +680,92 @@ reference with its files directly in the folder. The job failed at the end
   resume skips finished molecules and images (each keeps its `.tmp` folder
   until done).
 
+**4f. A decoder's final spots — `scripts/raw_merfish_final.py` (steps 1–5
+built and checked 2026-12-10, in MCP 0.5.7, not committed yet).** Sonia's `HttHuman_Snonia__08_03_2023`
+(72.5 TB over four shares; the user: she has the most data in the lab, and
+others will have data like hers). Its `decodedNew_*.npz` hold `XH_pruned`
+and `dist_best`, not the `X3d` / `scoreA` the field reader needs, and each
+field is decoded in **six groups of genes** (about 190 each, 1,128 in all;
+group 1 on bbfish124, 2–6 on Papaya2). But the run also holds the decoder's
+**final spots**, one file per field, group and set
+(`saveDecodedFinalV2--MERFISH_Analysis_group2--Conv_zscan__000--_set1.npz`),
+which name their columns (`header`, `header_cells`), and those are what is
+converted. Read from her files (2026-12-10, read only):
+- molecules are placed: `x_um_abs = 0.10833·x + corner` exactly, the same
+  corner in every group, 0.4 µm a plane — no field placement, no images;
+- de-duplicated in overlaps (0.3 % same-gene pairs within 0.5 µm in a
+  317 × 16 µm overlap) and filtered by score (≥ −0.75 in `FineSegmCorrect`,
+  ≥ −1.5 in `final_spots4`);
+- assigned to cells by `cell_id` (0: none), one id per cell across the
+  set's fields (a split cell's parts agree within 0.5 µm);
+- the files' own cell rows (`cellinfo`) place one cell differently in each
+  group, by up to 7 µm, none on its molecules (which agree across groups
+  within a µm): **a cell is placed at its molecules' mean**; `cellinfo`
+  gives its volume only;
+- several versions of the final spots (five folders: `FinalDecodedSpots`,
+  `…FineSegm`, `…FineSegmCorrect`, `…V2`, `final_spots4`; field 000 of set
+  1 holds 275,739 molecules in one and 56,247 in another): the person
+  chooses (`--final-spots`; the conversion asks when there are several);
+- blanks (`blank0000`… — the same names in every group) are 8–17 % of
+  molecules per group at her cutoff, with as many blank codewords as genes.
+
+Built: `raw_merfish_final.py` finds the versions by what the files hold,
+writes each set's spot file (the decoder's pixels) and each cell's parts
+joined (counts over fields and groups) into the field whose centre is
+nearest; `prepare.py` recognises the layout (`merfish_final`, before the
+baseline) and converts through the same `prepare_merfish_run.py` (no
+images, no outlines; volumes as `volume_voxels`). Tests: 6 on a small run
+shaped like hers. Checked on a copy of six fields of set 1
+(`FineSegmCorrect`): 7,994,444 molecules (12.6 % blanks), 551 cells ×
+1,128 genes in 58 s; against her own `DataFramesTrafficCorrect` table for
+the 305 cells wholly in those fields, totals agree to +0.1 % (median; 64
+identical gene by gene; the 10 % of cells short by up to 15 % reach fields
+beyond the copy). Her table's centroids sit about 6 µm from the cells'
+molecules, as the `cellinfo` rows do.
+
+**4 (done).** `raw_merfish_final.check` behind `raw_merfish.py check`
+(and `meyes_raw_check`, `final_spots`): every version with its files,
+sets, date and the molecules of one same file in each (her run holds a
+sixth, `spred`: one test file, marked "partial"); the most complete version
+stands for the sizes until one is chosen; the score floor (the decoder's
+cutoff — nothing below it is in the files) and stricter cutoffs with the
+blank share each keeps (suggested: keep the decoder's; `--score` applies a
+stricter one, and a work folder built at another cutoff is rebuilt); the
+panel by group; molecules per cell; the estimate from every file's size
+and the six largest fields read whole. On her run: 68 s; `final_spots4`
+is 3.1 G molecules in 190 GB, about 1.9 h on the lab server (rates measured
+on set 1, below; the field-by-field rates said 5.6 h). `meyes_open_local`
+passes `final_spots` (`--final-spots`); a store converted from final spots
+is checked for the sets it lacks. The bundle test now walks every bundled
+script's imports, inside functions too (it had missed this reader).
+
+**5 (done).** Set 1 of `FinalDecodedSpotsFineSegmCorrect` (her table's
+version), the whole set: 538,118,498 molecules (465 M drawn), 36,590 cells
+× 1,128 genes, 17 Leiden clusters; 16.5 min (286 s to the baseline shape,
+reading 21.9 GB over SMB with 8 workers), 5.5 GB peak memory, a 6.7 GB
+store and 16 GB of work files; validated. Against her
+`DataFramesTrafficCorrect` set 1 table (29,287 rows, 27,363 cell ids):
+- every one of her cells is in the store; per-gene totals correlate
+  0.99992; median cell +0.2 %, 18 % identical gene by gene;
+- 10 % of cells have more molecules here (up to +38 %), 96 % of them one row
+  in her table: a cell the decoder split between two fields' files is
+  counted there in one field only (cell 5200005: 4,612 molecules in field
+  051, 9,133 in 052; her 8,022 is 052's without blanks). The two parts are
+  different molecules (nearest across them 0.5–0.7 µm in 3-D, the same gene
+  rarely), so the store's count — every molecule the decoder gave the cell
+  — is the complete one;
+- 9,227 cells only here (median 125 molecules): her table keeps cells of at
+  least 2,500 voxels, and 85.5 % of them are smaller (min_molecules can cut
+  small cells; volumes are in the table);
+- her centroids sit 5.6, 2.8 µm from the cells' molecules (as `cellinfo`).
+
+Left: **6** the whole run (the user's Desktop stress test, 0.5.7 `.mcpb`).
+Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
+the `FineSegmCorrect` her traffic tables pair with) and whether a split
+cell counted in one field is deliberate. Her table's labels (Leiden, CAG
+level, HTT number) join when its names (`Conv_zscan__000_<cell_id>`) are
+mapped to ours (`set1--<cell_id>`) — not built.
+
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker
 ([ONE-PIPELINE.md](ONE-PIPELINE.md)) and on the cluster

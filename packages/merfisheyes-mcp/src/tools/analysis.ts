@@ -65,6 +65,7 @@ const compact = (v: unknown, max = 20_000) => {
  * no other knowledge has them ready. */
 export function askBeforeConverting(r: Record<string, unknown>): string[] {
   if (r.layout === "fields") return askFieldRun(r);
+  if (r.layout === "final_spots") return askFinalRun(r);
   if (r.converted) return askRemaining(r, baselineCall(r));
   const sets = Array.isArray(r.per_set) ? (r.per_set as { set: string }[]).map((p) => p.set) : [];
   const est = (r.conversion_estimate ?? {}) as { store_gb?: number; minutes?: number };
@@ -175,6 +176,67 @@ function askFieldRun(r: Record<string, unknown>): string[] {
     ...lines,
     `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, cluster, mapmycells, raw_images, metadata.`,
     "The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list). Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.",
+  ];
+}
+
+/** After a check of a decoder's final spots, field by field (Sonia's layout:
+ * molecules placed, de-duplicated and assigned to cells already). */
+function askFinalRun(r: Record<string, unknown>): string[] {
+  const conv = r.converted as { answers?: Record<string, unknown> } | undefined;
+
+  if (conv) {
+    const a = conv.answers ?? {};
+
+    return askRemaining(r, fieldCall(String(r.run), { ...answersOf(r), final_spots: a.final_spots }));
+  }
+  const per = (r.per_set ?? []) as { set: string; fields: number; groups: number; molecules_estimated: number }[];
+  const qs = (r.questions ?? []) as Q[];
+  const panel = (r.panel ?? {}) as { genes?: number; blanks?: number; groups?: number };
+  const cells = (r.cells ?? {}) as {
+    segmented?: boolean;
+    median?: number;
+    in_cells?: number;
+    cutoffs?: { cutoff: number; cells_left_out: number; molecules_left_out: number }[];
+  };
+  const res = (r.resources ?? {}) as { disk_free_gb?: number; memory_free_gb?: number; cores?: number };
+  const pct = (x: number) => `${(100 * x).toFixed(x < 0.01 ? 1 : 0)}%`;
+  const lines: string[] = [];
+  let n = 0;
+  const q = (t: string) => lines.push(`${++n}. ${t}`);
+  const version = qs.find((x) => x.key === "final_spots");
+  const score = qs.find((x) => x.key === "score");
+
+  if (version && !r.version_chosen) q(`Version: ${version.text}`);
+  q(
+    `Sets: all ${per.length} (${per.map((p) => `${p.set}: ${p.fields} fields, ~${(p.molecules_estimated / 1e6).toFixed(0)} M molecules`).join("; ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${version && !r.version_chosen ? ` (Sizes are ${r.version}'s; check again with final_spots once chosen.)` : ""}`,
+  );
+  if (score) q(score.text);
+  q(
+    cells.segmented
+      ? `Cell cutoff: the decoder assigned molecules to cells (${pct(cells.in_cells ?? 0)} in one; median ${cells.median ?? "?"} molecules per cell in the sample) — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`
+      : "Cells: the molecules are not assigned to cells — molecules only, no cell table.",
+  );
+  q(
+    "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
+  );
+  q(
+    "Labels: an .h5ad of this run whose labels join the cells by name, if they have one (labels_from). Cells are named set<K>--<cell_id>; a table indexed otherwise (e.g. <field>_<cell_id>) does not join yet — say so.",
+  );
+  q(
+    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}The work files (the run rebuilt per set, so a later conversion with more sets builds only those) go in the output's hidden .merfisheyes/ folder.`,
+  );
+  q(
+    `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
+  );
+
+  return [
+    "",
+    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder; there are no images to place (none are read).`,
+    ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
+    "Ask the person in ONE message, each with your recommendation (do not convert until they answer):",
+    ...lines,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), min_molecules, cluster, mapmycells, labels_from, metadata.`,
+    `The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list).${res.memory_free_gb !== undefined ? ` It needs the memory above (${res.memory_free_gb} GB is free now): on a shared computer, say so before starting.` : ""} Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.`,
   ];
 }
 
@@ -633,6 +695,12 @@ export function registerAnalysisTools(server: McpServer) {
           .number()
           .optional()
           .describe("Field runs: check at this cutoff (default: suggested)"),
+        final_spots: z
+          .string()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe("Final spots: the version (folder) to check, once the person has chosen"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()
@@ -651,13 +719,13 @@ export function registerAnalysisTools(server: McpServer) {
       }),
       annotations: { ...ACT, readOnlyHint: true, idempotentHint: true },
     },
-    async ({ path: p, genes, set, field_metric, plots, score, decoded, masks, library, sets, fresh }) => {
+    async ({ path: p, genes, set, field_metric, plots, score, final_spots, decoded, masks, library, sets, fresh }) => {
       try {
         const folder = p.startsWith("~")
           ? join(homedir(), p.slice(1))
           : resolve(p);
         const job = await startRawCheck(folder, {
-          genes, set, field_metric, score, decoded, masks, library, sets: sets?.join(","), fresh,
+          genes, set, field_metric, score, final_spots, decoded, masks, library, sets: sets?.join(","), fresh,
         });
 
         job.want = plots ?? null;

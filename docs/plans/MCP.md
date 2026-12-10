@@ -9,8 +9,11 @@ anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
 decisions taken, the steps with their gates. **Status (2026-12-10):
-- The package is at 0.5.6; npm has 0.5.5 (published by the user 2026-12-10,
-  tagged latest, README from e503fa8). 0.5.6: a long job's workers are half the idle
+- The package is at 0.5.7; npm has 0.5.6 (published by the user 2026-12-10).
+  0.5.7: a decoder's final spots, field by field (Sonia's layout,
+  RAW-MERFISH 4f) — meyes_raw_check reads them (the versions, the score
+  floor and stricter cutoffs, the panel by group, the estimate) and
+  meyes_open_local converts the version chosen (`final_spots`). 0.5.6: a long job's workers are half the idle
   cores, 4–16, worked out again when each stage starts (MapMyCells
   included, inside a conversion and on its own; `--workers auto`,
   `meyes_common.idle_workers`); a number given stays. The README covers

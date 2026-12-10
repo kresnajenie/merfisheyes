@@ -636,7 +636,7 @@ export interface Converted {
 export const MANAGED = ".merfisheyes";
 
 const EXIT: Record<number, string> = {
-  2: "MERFISHEYES does not recognise this as spatial data: it opens a SpatialData store, an .h5ad (with obsm['spatial']), a Xenium export, a MERSCOPE region, a Visium output, a raw MERFISH run (final_spots/ + final_mats/) or a molecule table (gene, x, y columns)",
+  2: "MERFISHEYES does not recognise this as spatial data: it opens a SpatialData store, an .h5ad (with obsm['spatial']), a Xenium export, a MERSCOPE region, a Visium output, a raw MERFISH run (final_spots/ + final_mats/, the scope's own fields, or a decoder's final spots) or a molecule table (gene, x, y columns)",
   3: "the input is incomplete or unusable",
   4: "the converted store did not pass validation",
 };
@@ -655,8 +655,11 @@ export interface ConvertOptions {
   /** A raw MERFISH run: the folders of mosaics placed under the cells
    * (undefined: all; []: none). */
   mosaics?: string[];
-  /** A run saved field by field: the decoder's score cutoff. */
+  /** A run saved field by field: the decoder's score cutoff (final spots: a
+   * stricter one than the decoder's own; default none). */
   score?: number;
+  /** A decoder's final spots: which version (folder) of them to convert. */
+  finalSpots?: string;
   /** … where a set was decoded twice: set → folder (relative to analysis/). */
   decoded?: Record<string, string>;
   /** … the masks folder (relative to analysis/), or "none". */
@@ -717,13 +720,13 @@ export function keptWork(store: string): { work: string; gb: number } | null {
   const rec = readConversion(store);
   const work = typeof rec?.work === "string" ? rec.work : null;
 
-  if (!work || !existsSync(join(work, "fields_report.json"))) return null;
+  if (!work || !["fields_report.json", "final_report.json"].some((f) => existsSync(join(work, f)))) return null;
 
   return { work, gb: Math.round(folderBytes(work) / 1e8) / 10 };
 }
 
 /** Delete that work folder (the person said yes): only a folder this
- * pipeline built — it holds fields_report.json and final_spots/ — and never
+ * pipeline built — it holds fields_report.json (or final_report.json) and final_spots/ — and never
  * one inside the run it was built from. */
 export function removeWork(store: string): string {
   const rec = readConversion(store);
@@ -763,6 +766,7 @@ export async function convert(
     labelsFrom: opts.labelsFrom ? resolve(opts.labelsFrom) : undefined,
     mosaics: opts.mosaics ? [...opts.mosaics].sort() : undefined,
     score: opts.score,
+    finalSpots: opts.finalSpots,
     decoded: opts.decoded && Object.keys(opts.decoded).length ? opts.decoded : undefined,
     masks: opts.masks,
     library: opts.library,
@@ -879,6 +883,7 @@ export async function convert(
           : ["--no-images"]
         : []),
       ...(options.score !== undefined ? ["--score", String(options.score)] : []),
+      ...(options.finalSpots ? ["--final-spots", options.finalSpots] : []),
       ...Object.entries(options.decoded ?? {}).flatMap(([k, v]) => ["--decoded", `${k}=${v}`]),
       ...(options.masks ? ["--masks", options.masks] : []),
       ...(options.library ? ["--library", options.library] : []),

@@ -45,6 +45,7 @@ type OpenArgs = {
   labels_from?: string;
   mosaics?: string[];
   score?: number;
+  final_spots?: string;
   decoded?: Record<string, string>;
   masks?: string;
   library?: string;
@@ -64,13 +65,14 @@ async function openAndDescribe(
   onLine: (l: string) => void,
   onRunner: (dir: string) => void,
 ): Promise<Record<string, unknown>> {
-  const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined;
+  const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined || a.final_spots !== undefined;
   const options = {
     out: a.output,
     sets: a.sets,
     labelsFrom: a.labels_from,
     mosaics: a.mosaics,
     score: a.score,
+    finalSpots: a.final_spots,
     decoded: a.decoded,
     masks: a.masks,
     library: a.library,
@@ -154,8 +156,14 @@ export function registerLocalTools(server: McpServer) {
           .max(50)
           .optional()
           .describe(
-            "Field run: the score cutoff (scoreA) chosen",
+            "Field run: the score cutoff (scoreA) chosen; final spots: a stricter cutoff, only if asked",
           ),
+        final_spots: z
+          .string()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe("Final spots: the version (folder) chosen, when the run holds several"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()

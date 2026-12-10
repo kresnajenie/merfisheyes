@@ -87,6 +87,31 @@ The names below (folders, members, columns) are defined once, at the top of
   the nearest voxel within 2.5 µm). The store keeps whether, not which:
   each molecule's `unassigned` (0 or 1), as other converters write it.
 
+## Final spots (a decoder's own output, field by field)
+
+A second input shape, read by `scripts/raw_merfish_final.py` and brought to
+the baseline above (RAW-MERFISH step 4f):
+
+| Requirement | Level |
+|---|---|
+| Files `<anything>--<group>--<field>--_set<K>.npz`, one per field, decode group and set, in one folder per version | MUST |
+| Each file's `XF` (molecules × columns) with `header` naming them; `x_um_abs`, `y_um_abs` among them (µm in the set's frame); `genes`, one per molecule | MUST |
+| `z_um_abs`, `score`, `cell_id` (0: in no cell) | SHOULD — without `cell_id` there are no cells |
+| `x`, `y`, `z` (the decoder's pixels and planes): the pixel size and z step, from `x_um_abs = px·x + corner`; a fit that is not a plain scale is refused | MAY — else 1 µm a pixel |
+| `cellinfo` with `header_cells` (`cell_id`, `volm`, `vol_nuc`) | MAY — volumes only; positions are not read (they differ by group) |
+
+- Molecules are trusted as placed, filtered and de-duplicated; nothing is cut
+  again. A field's molecules are all its groups'; a group's file that is
+  missing or unreadable leaves that field without it (said).
+- A cell is one `cell_id` per set: counts summed over fields and groups,
+  placed at its molecules' mean, written (as `set<K>--<cell_id>`) into the
+  mat of the field whose centre is nearest, so the baseline's overlap rule
+  reads it once.
+- `XF` in the baseline: `z / z_step`, `(x_um_abs − origin) / px`,
+  `(y_um_abs − origin) / px`, `score`, field; the origin is the set's lowest
+  field corner; a field's width is its pixels' 99.9th percentile rounded up
+  to a hundred.
+
 ## Mosaics
 
 - A mosaic was stitched from the fields' **stage** positions; the spots from

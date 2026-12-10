@@ -212,20 +212,17 @@ describe("opening what the viewer cannot read yet", () => {
 
   it("bundles every script prepare.py needs", () => {
     const repo = join(__dirname, "..", "..", "..", "scripts");
-    const src = readFileSync(join(repo, "prepare.py"), "utf8");
-    const imported = [...src.matchAll(/^(?:from|import) (\w+)/gm)]
-      .map((m) => `${m[1]}.py`)
-      .filter((f) => {
-        try {
-          readFileSync(join(repo, f));
+    // every local import of every bundled script, inside functions too
+    // (prepare.py imports a raw run's readers only when it meets one)
+    for (const script of SCRIPTS as string[]) {
+      if (!script.endsWith(".py") || !existsSync(join(repo, script))) continue;
+      const src = readFileSync(join(repo, script), "utf8");
+      const imported = [...src.matchAll(/^\s*(?:from|import) (\w+)/gm)]
+        .map((m) => `${m[1]}.py`)
+        .filter((f) => existsSync(join(repo, f)));
 
-          return true;
-        } catch {
-          return false;
-        }
-      });
-
-    for (const f of imported) expect(SCRIPTS).toContain(f);
+      for (const f of imported) expect(SCRIPTS, `${script} imports ${f}`).toContain(f);
+    }
   });
 
   it("bundles the metadata writer and what it imports", () => {

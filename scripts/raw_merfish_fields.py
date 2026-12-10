@@ -1421,7 +1421,7 @@ def remember(root: Path, store: Path, info: dict) -> None:
     except (OSError, ValueError):
         past = []
     entry = {"store": str(Path(store).resolve()), **{k: info.get(k) for k in (
-        "library", "sets", "score", "decoded", "masks", "images", "min_molecules", "cluster", "mapmycells",
+        "library", "sets", "score", "decoded", "masks", "images", "min_molecules", "cluster", "mapmycells", "final_spots",
         "converted_at")}}
     past = [e for e in past if e.get("store") != entry["store"]] + [entry]
     _keep(past, f)

@@ -77,4 +77,49 @@ describe("what an agent reads keeps it inside the tools", () => {
     expect(ask).toMatch(/"unknown" \(they do not know\) or "N\/A"/);
     expect(ask).toMatch(/meyes_open_local with path="\/data\/MouseA56"/);
   });
+  it("asks which version of a decoder's final spots, and keeps its cutoff unless asked", () => {
+    const est = { molecules: 3.1e9, hours: 5.6, work_gb: 173, store_gb: 58, memory_gb: 120, workers: 14 };
+    const check = {
+      layout: "final_spots",
+      run: "/media/run",
+      version: "final_spots4",
+      version_chosen: false,
+      per_set: [
+        { set: "1", fields: 156, groups: 6, molecules_estimated: 4.7e8 },
+        { set: "2", fields: 230, groups: 6, molecules_estimated: 4.9e8 },
+      ],
+      panel: { genes: 1128, blanks: 189, groups: 6 },
+      cells: { segmented: true, in_cells: 0.28, median: 5521, cutoffs: [{ cutoff: 5, cells_left_out: 0.001, molecules_left_out: 0 }] },
+      questions: [
+        { key: "final_spots", text: "Which version of the final spots to convert: final_spots4 (6,540 files)", options: {}, suggest: null },
+        { key: "score", text: "Score cutoff: the decoder kept molecules scoring ≥ -1.50", options: [], suggest: "keep" },
+      ],
+      flags: ["only 28% of molecules are in a cell"],
+      estimate: est,
+      resources: { disk_free_gb: 900, memory_free_gb: 400 },
+    };
+    const ask = askBeforeConverting(check).join("\n");
+
+    expect(ask).toMatch(/1\. Version: Which version/);
+    expect(ask).toMatch(/1,128 genes|1128 genes/);
+    expect(ask).toMatch(/Sizes are final_spots4's/);
+    expect(ask).toMatch(/≥ -1\.50/);
+    expect(ask).toMatch(/only 28%/);
+    expect(ask).toMatch(/about 5\.6 h with 14 workers/);
+    expect(ask).toMatch(/final_spots \(the version\)/);
+    // chosen already: no version question, the call names it
+    const chosen = askBeforeConverting({ ...check, version_chosen: true, questions: check.questions.slice(1) }).join("\n");
+
+    expect(chosen).not.toMatch(/Version:/);
+    expect(chosen).toMatch(/final_spots \(the version: "final_spots4"\)/);
+    // a store converted from them: the remaining sets, with the version it was made from
+    const more = askBeforeConverting({
+      ...check,
+      converted: { store: "/out/run.zarr", sets: ["1"], answers: { final_spots: "/media/run/final_spots4", cluster: true } },
+      new_sets: ["2"],
+    }).join("\n");
+
+    expect(more).toMatch(/holds sets 1 of \/media\/run; 1 more is there: 2/);
+    expect(more).toMatch(/"final_spots":"\/media\/run\/final_spots4"/);
+  });
 });
