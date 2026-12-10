@@ -68,6 +68,9 @@ export async function openTiledShapes(
   let rowOf = new Map<string, number>();
   let opened: Promise<void> | null = null;
   let worker: Worker | null = null;
+  // One handle for the worker's life: when a handle is collected, comlink
+  // tells the worker to stop listening, and later calls are never answered
+  let remote: Comlink.Remote<ShapesWorkerApi> | null = null;
   let idle: ReturnType<typeof setTimeout> | null = null;
   let busy = 0;
 
@@ -89,15 +92,17 @@ export async function openTiledShapes(
         { type: "module" },
       );
       attachLoadMeter(worker);
+      remote = Comlink.wrap<ShapesWorkerApi>(worker);
     }
     busy++;
     try {
-      return await Comlink.wrap<ShapesWorkerApi>(worker).decodeGroup(...args);
+      return await remote!.decodeGroup(...args);
     } finally {
       if (--busy === 0) {
         idle = setTimeout(() => {
           worker?.terminate();
           worker = null;
+          remote = null;
         }, WORKER_IDLE_MS);
       }
     }

@@ -15,13 +15,17 @@ import * as THREE from "three";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // No workers under vitest: the worker's functions are called directly
-const worker = vi.hoisted(() => ({ api: null as unknown }));
+const worker = vi.hoisted(() => ({ api: null as unknown, wraps: 0 }));
 
 vi.mock("comlink", () => ({
   expose: (api: unknown) => {
     worker.api = api;
   },
-  wrap: () => worker.api,
+  wrap: () => {
+    worker.wraps++;
+
+    return worker.api;
+  },
   transfer: (value: unknown) => value,
 }));
 vi.mock("@/lib/net/load-meter", () => ({ attachLoadMeter: () => {} }));
@@ -170,6 +174,23 @@ describe("a shapes element with a tile index (RFC 4)", () => {
     expect(ofFile.reduce((n, r) => n + r.bytes, 0)).toBeLessThan(size(FILE));
     // Nothing where there are no shapes
     expect(source.partsIn({ minX: 500, minY: 500, maxX: 600, maxY: 600 })).toEqual([]);
+  });
+});
+
+describe("the worker that decodes row groups", () => {
+  // comlink tells a worker to stop listening once a handle to it is
+  // collected: with a handle per read, the reads after the first view were
+  // never answered, and nothing was drawn after a pan
+  it("is reached through one handle, however many parts are read", async () => {
+    const { sd } = fixtureStore("shapes_rfc4");
+    const source = (await openTiledShapes(sd, "cell_boundaries", async () => IDS))!;
+
+    await source.open();
+    worker.wraps = 0;
+    await Promise.all([0, 1].map((p) => source.loadPart(p)));
+    await source.loadPart(2);
+    await source.loadPart(3);
+    expect(worker.wraps).toBe(1);
   });
 });
 
