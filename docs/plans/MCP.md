@@ -8,9 +8,16 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-09):
-- The package is at 0.5.5 (npm 0.5.0 published; 0.5.1–0.5.5 wait for
-  the user). 0.5.5: "BIL" is written out as "Brain Image Library" wherever
+decisions taken, the steps with their gates. **Status (2026-12-10):
+- The package is at 0.5.6; npm has 0.5.5 (published by the user 2026-12-10,
+  tagged latest, README from e503fa8). 0.5.6: a long job's workers are half the idle
+  cores, 4–16, worked out again when each stage starts (MapMyCells
+  included, inside a conversion and on its own; `--workers auto`,
+  `meyes_common.idle_workers`); a number given stays. The README covers
+  30 tools, the site's connector, where everything runs, and installing
+  once: Desktop's Code tab loads both the extension and `claude mcp add`
+  servers, and on 12-05 and 12-09 it called the npx copy (npm 0.5.0) every
+  time. 0.5.5: "BIL" is written out as "Brain Image Library" wherever
   a person reads it (site and tools; the value `bil` and the index columns
   are unchanged); meyes_find_datasets takes `bil_hosted` (has a BIL code:
   the `bil` category plus curated rows, 92 vs 155 in meyes-index-2026-11-23)

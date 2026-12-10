@@ -68,6 +68,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import meyes_common  # noqa: E402
 import prepare_folder  # noqa: E402
 
 PACKAGES = ["anndata", "numpy", "pandas", "pyarrow", "scipy", "spatialdata", "spatialdata-io", "zarr"]
@@ -283,6 +284,11 @@ def prepare(
     log(f"{source.name}: {kind} → {out}/{name}.zarr")
 
     label_csv = [Path(c).resolve() for c in ([labels] if isinstance(labels, (str, Path)) else labels or [])]
+    # "auto": a raw run works its workers out again at each stage (meyes_common.idle_workers);
+    # everything else once, here
+    asked_workers = workers
+    if kind not in ("merfish_run", "merfish_fields"):
+        workers = meyes_common.resolve_workers(workers)
     try:
         if kind == "xenium":
             import prepare_xenium
@@ -310,7 +316,7 @@ def prepare(
 
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
-                workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
+                workers=asked_workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
                 mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
                 notes=notes, log=log,
             )
@@ -319,7 +325,7 @@ def prepare(
                           "mosaics": mosaics, "labels_from": str(labels_from) if labels_from else None}
         elif kind == "merfish_fields":
             report, conversion = prepare_fields(
-                source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=workers,
+                source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
                 cluster=cluster, label_csv=label_csv, resume=resume, images=images, min_molecules=min_molecules,
                 mapmycells=mapmycells, species=species, notes=notes, log=log)
             if report is None:
@@ -426,7 +432,8 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     colours = fields.get("images", [-1]) if images else None
     log(f"{root.name}: sets {', '.join(chosen)} → the baseline shape in {work}")
     try:
-        built = rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None,
+        built = rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=meyes_common.resolve_workers(workers),
+                         colours=colours or None,
                          strict=bool(fields.get("strict")), log=log)
     except (rf.LeftOut, rf.NotFields) as e:      # strict: the first problem stops it, said as an error
         log(f"error: {e} (strict: stopped here; the sets built before it are kept in {work})")
@@ -451,10 +458,10 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     if left_out:
         log(f"the store holds sets {', '.join(chosen)}; sets {', '.join(left_out)} were left out. Converting into"
             " the same output again, with the same answers, tries only those (the rest are reused) and writes the store again")
-    # the build takes up to 16 workers (raw_merfish_fields.MAX_WORKERS); writing the store holds
+    # the build takes up to 16 workers (meyes_common.MAX_WORKERS); writing the store holds
     # one set's molecules per worker (a few GB each), so it keeps to 8 — the memory measured
     report = prepare_merfish_run.prepare_merfish_run(
-        work, out, name=name, sets=chosen, keep_z=keep_z, workers=min(workers, 8), cluster=cluster, label_csv=label_csv,
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster, label_csv=label_csv,
         resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
         run_folder=root, scratch=work, notes=notes, log=log)
     analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])
@@ -504,7 +511,8 @@ def main(argv=None) -> int:
                     help="per-cell labels to add to the table (a MapMyCells CSV, an artifact mask); "
                          "repeat for several, merged in the order given")
     ap.add_argument("--molecule-columns", help="a molecule table's columns as GENE,X,Y[,Z] when they are not recognised, or gene=G,x=X,y=Y[,z=Z][,cell=C] to also split assigned and unassigned molecules by C")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=meyes_common.workers_arg, default="auto",
+                    help="a number, or auto (default): half the idle cores, 4–16, worked out at each stage")
     ap.add_argument("--sets", help="a raw MERFISH run: only these sets, e.g. 1,2,9")
     ap.add_argument("--mosaics", help="a raw MERFISH run: only these folders of mosaics (e.g. H0_final,Cre_mk)")
     ap.add_argument("--min-molecules", type=int, default=0,

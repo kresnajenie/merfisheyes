@@ -6,7 +6,43 @@ worker (worker/entrypoint.py) and the legacy processors.
 """
 from __future__ import annotations
 
+import os
 import re
+
+# Workers for a long step on a computer others may share: half the idle cores, worked out
+# when each stage starts (the load changes over hours), at least MIN_WORKERS and at most
+# MAX_WORKERS. 16 built Sam's set 4 27% faster than 8 on a busy 64-core server (520 s → 378 s,
+# 2026-12-05); 4 keeps one busy moment from slowing a job for hours (Sam PVT3_7 MapMyCells
+# ran on 5 for hours after the server freed up, 2026-12-08)
+MIN_WORKERS = 4
+MAX_WORKERS = 16
+
+
+def idle_workers(cores: int | None = None, load: float | None = None) -> int:
+    cores = cores if cores is not None else (os.cpu_count() or 1)
+    if load is None:
+        load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
+    return max(min(MIN_WORKERS, cores), min(MAX_WORKERS, int((cores - load) // 2)))
+
+
+def resolve_workers(workers) -> int:
+    """A number the person gave stays; "auto" (or None) is the rule above, as loaded now."""
+    if workers is None or str(workers).strip().lower() == "auto":
+        return idle_workers()
+    return max(1, int(workers))
+
+
+def workers_arg(value: str):
+    """argparse type for --workers: a number, or "auto"."""
+    if value.strip().lower() == "auto":
+        return "auto"
+    try:
+        n = int(value)
+    except ValueError:
+        raise __import__("argparse").ArgumentTypeError(f"{value!r}: a number of workers, or auto")
+    if n < 1:
+        raise __import__("argparse").ArgumentTypeError("workers: at least 1")
+    return n
 
 # Control probes / unassigned codewords are not genes. Mirrors
 # lib/utils/gene-filters.ts shouldFilterGene() — the two lists must stay equal.

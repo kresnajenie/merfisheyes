@@ -56,14 +56,13 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from meyes_common import MAX_WORKERS, idle_workers  # noqa: E402  (the rule: meyes_common)
 
 ASSIGN_UM = 2.5         # a molecule counts for a cell within this of its voxels (Step5)
 MERGE_UM = 0.25         # same-gene candidates closer than this are one molecule
 SEARCH_UM = 25.0        # largest stage error looked for between neighbours
 PAIRS = 16              # neighbour pairs used to fit orientation and camera
 SHARP = 3.0             # a displacement peak this many times the next tallest: the pair lines up
-MAX_WORKERS = 16        # half the idle cores, at most this: Sam's set 4 built in 520 s with 8 and 378 s
-                        # with 16 (load 35–46, 64 cores; 0.9 GB either way) — 2026-12-05
 PLACE_CUT = -0.5        # placement reads molecules at least this sure, whatever the cutoff kept:
                         # bright ones line the overlaps up, and a loose cutoff (−1.0 on Sam's run)
                         # makes the overlap search many times slower for nothing
@@ -1073,7 +1072,7 @@ def resources(where: Path) -> dict:
     return {"cores": cores, "load": round(load, 1), "memory_gb": round(total, 1) if total else None,
             "memory_free_gb": round(avail, 1) if avail else None,
             "disk_free_gb": round(shutil.disk_usage(where).free / 2**30, 1),
-            "workers": max(1, min(MAX_WORKERS, int((cores - load) // 2)))}
+            "workers": idle_workers(cores, load)}
 
 
 def estimate(decoded_bytes: int, cand_per_byte: float, over_cut: float, kept: float, fields: int,

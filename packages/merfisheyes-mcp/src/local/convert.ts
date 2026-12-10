@@ -13,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, homedir, loadavg, release } from "node:os";
+import { homedir, release } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -741,12 +741,6 @@ export function removeWork(store: string): string {
   return `Deleted ${work} (${kept.gb} GB). The store is unchanged; converting more sets of this run later builds every set again.`;
 }
 
-/** Workers for a long step on this computer as loaded now: half the idle
- * cores, 1–16 (a shared server keeps room for its people; 16 built Sam's
- * set 4 27% faster than 8 on a busy 64-core server, raw_merfish_fields.MAX_WORKERS). */
-export function idleWorkers(): number {
-  return Math.max(1, Math.min(16, Math.floor((cpus().length - loadavg()[0]) / 2)));
-}
 
 /**
  * Convert `input` into a store (in the cache unless `out` says where), or
@@ -874,8 +868,9 @@ export async function convert(
       work,
       "--work",
       baseline,
+      // half the idle cores, 4–16, worked out again at each stage (meyes_common.idle_workers)
       "--workers",
-      String(idleWorkers()),
+      "auto",
       ...(options.sets ? ["--sets", options.sets.join(",")] : []),
       ...(options.labelsFrom ? ["--labels-from", options.labelsFrom] : []),
       ...(options.mosaics

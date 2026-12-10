@@ -593,6 +593,14 @@ folder.
   measured 2026-12-05 on the 64-core server at load 35–46 with the user's
   conversion running beside it — so the gain on an idle machine is likely
   larger. At that load the rule gives 13.
+  **0.5.6 (user, 2026-12-10): at least 4, and worked out again when each
+  stage starts.** The 12-08 rerun chose 5 at the start (a busy moment) and
+  kept 5 for MapMyCells, hours later, after the server had freed up; the
+  stand-alone `meyes_mapmycells` took half of all cores (32) whatever the
+  load. Now one rule everywhere (`meyes_common.idle_workers`: half the idle
+  cores, 4–16): the extension passes `--workers auto`; the fields build,
+  writing the store (still capped at 8 for memory) and MapMyCells each
+  work it out as they start; a number the person gives stays.
 
 **4e. A long job never stops to ask, and keeps to one folder (built
 2026-12-07, 0.5.2).**
