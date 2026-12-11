@@ -447,13 +447,17 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
     for k, why in built["left_out"].items():
         log(f"left out: set {k} — {why}")
     extra = work / rmf.EXTRA_CSV
+    # the cells' outlines: the run's own segmentation, the one the molecules were counted in (read only)
+    masks = rmf.cell_masks(folder, work, chosen, log) if fields.get("masks") != "none" else {}
     report = prepare_merfish_run.prepare_merfish_run(
         work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster,
-        label_csv=[extra, *(label_csv or [])] if extra.exists() else label_csv, resume=resume, outlines=False,
+        label_csv=[extra, *(label_csv or [])] if extra.exists() else label_csv, resume=resume, outlines=bool(masks),
         images=False, min_molecules=min_molecules, mapmycells=mapmycells, species=species, run_folder=source,
-        scratch=work, notes=notes, log=log)
+        scratch=work, notes=notes, cell_masks=masks or None, log=log)
     return report, {"layout": "final_spots", "run": str(source), "final_spots": str(folder),
-                    "sets": chosen, "score": fields.get("score"), "left_out": built["left_out"], "work": str(work)}
+                    "sets": chosen, "score": fields.get("score"), "left_out": built["left_out"], "work": str(work),
+                    "masks": sorted({(json.loads((work / "final_report.json").read_text())["sets"][k].get("masks") or {}).get("kind")
+                                     for k in chosen} - {None}) or "none"}
 
 
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,

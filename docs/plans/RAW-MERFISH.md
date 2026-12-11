@@ -759,6 +759,19 @@ store and 16 GB of work files; validated. Against her
   small cells; volumes are in the table);
 - her centroids sit 5.6, 2.8 µm from the cells' molecules (as `cellinfo`).
 
+**5b (outlines, 2026-12-10).** The user saw set 1 without segmentation:
+the final spots hold each molecule's cell, not its shape. Her run holds it
+in `FineSegmentation/<field>--P1__HTT_CAG_B_polyA__set<K>_fine3dsegmV2.npz`
+(37 × 1000 × 1000 labels, a third of the field's pixels; the baseline's
+`Segmentation2d` format), and a cell's id names its mask: 5200005 is field
+052, label 5. Masks and molecules agree in x, y to 0.15 µm (median); in 3-D
+only 35 % of molecules sit inside their label (a z offset of ~2 planes and
+the lab's 2.5 µm rule), so outlines are traced over every plane, in 2-D.
+`raw_merfish_final.find_masks` finds the run's segmentations by their
+files and picks the one the molecules were counted in (93 %; `fine3dsegm`
+4 %, nuclei 2 %); `prepare_merfish_run.build_outlines` takes each cell's
+own mask (`cell_masks`). The check reports it; `masks="none"` leaves it out.
+
 Left: **6** the whole run (the user's Desktop stress test, 0.5.7 `.mcpb`).
 Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
 the `FineSegmCorrect` her traffic tables pair with) and whether a split

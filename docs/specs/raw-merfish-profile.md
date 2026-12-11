@@ -99,14 +99,22 @@ the baseline above (RAW-MERFISH step 4f):
 | `z_um_abs`, `score`, `cell_id` (0: in no cell) | SHOULD — without `cell_id` there are no cells |
 | `x`, `y`, `z` (the decoder's pixels and planes): the pixel size and z step, from `x_um_abs = px·x + corner`; a fit that is not a plain scale is refused | MAY — else 1 µm a pixel |
 | `cellinfo` with `header_cells` (`cell_id`, `volm`, `vol_nuc`) | MAY — volumes only; positions are not read (they differ by group) |
+| A segmentation in a folder beside the version's: one file per field and set, named `<field>--…set<K>…npz`, holding `segm` (a 2-D or 3-D integer label mask, z × x × y, axis 1 the molecules' `x`) and `shape` (the field's full size in pixels) — the baseline's `Segmentation2d` format | MAY — the cells' outlines; without it cells are points |
+| `cell_id` = field number × 10^k + the cell's label in that field's mask | MUST for outlines |
 
 - Molecules are trusted as placed, filtered and de-duplicated; nothing is cut
-  again. A field's molecules are all its groups'; a group's file that is
+  again (a stricter score cutoff only when asked). A field's molecules are all its groups'; a group's file that is
   missing or unreadable leaves that field without it (said).
 - A cell is one `cell_id` per set: counts summed over fields and groups,
   placed at its molecules' mean, written (as `set<K>--<cell_id>`) into the
   mat of the field whose centre is nearest, so the baseline's overlap rule
   reads it once.
+- Outlines: of the run's segmentations (Sonia's: `fine3dsegm`, `fine3dsegmV2`,
+  nuclei), the one whose labels the molecules were counted in — the most of
+  a sample field's own-cell molecules in or within 2.5 µm of their label in
+  2-D, at least half (hers: 93 % against 4 % and 2 %). A cell's outline is
+  its own field's mask (the field its id names), over every plane, as the
+  baseline traces it. Masks are read, never used to assign molecules again.
 - `XF` in the baseline: `z / z_step`, `(x_um_abs − origin) / px`,
   `(y_um_abs − origin) / px`, `score`, field; the origin is the set's lowest
   field corner; a field's width is its pixels' 99.9th percentile rounded up

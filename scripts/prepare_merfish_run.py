@@ -269,19 +269,42 @@ def _outline_field(task: dict) -> tuple[list[str], list[np.ndarray]]:
     """One field's outlines (a worker process): names and rings, set frame."""
     segm, resc = rm.read_mask(task["mask"])
     rings = rm.cell_outlines(segm, resc, task["labels"], task["corner"], task["xy_um"])
-    names = [f"{task['field']}--{lab}" for lab in task["labels"] if lab in rings]
-    return names, [rings[lab] for lab in task["labels"] if lab in rings]
+    names = task.get("names") or [f"{task['field']}--{lab}" for lab in task["labels"]]
+    return ([n for n, lab in zip(names, task["labels"]) if lab in rings],
+            [rings[lab] for lab in task["labels"] if lab in rings])
 
 
-def build_outlines(run: rm.Run, sets: list[rm.SpotSet], obs, shifts: dict, workers: int, log):
+def build_outlines(run: rm.Run, sets: list[rm.SpotSet], obs, shifts: dict, workers: int, log,
+                   cell_masks: dict | None = None):
     """Every cell's outline from its field's mask (Segmentation2d), placed
     as the cells are: a GeoDataFrame indexed by cell name, or None when the
-    run has no masks."""
+    run has no masks. `cell_masks` ({cell name: (mask file, label, field)}):
+    each cell's own mask, where its name does not say it (final spots: the
+    field the id names, not the one the cell was placed in)."""
     import geopandas as gpd
     import shapely
 
     by_field = obs.groupby("field", observed=True).groups
     tasks, no_mask = [], 0
+    if cell_masks is not None:
+        corner = {(s.id, f): (s, s.pos_px[i]) for s in sets for i, f in enumerate(s.fovs)}
+        groups: dict[tuple, list] = {}
+        for name in obs.index:
+            hit = cell_masks.get(name)
+            if hit is None:
+                no_mask += 1
+                continue
+            mask, label, field = hit
+            sid = name.split("--", 1)[0].removeprefix("set")
+            if (sid, field) in corner:
+                groups.setdefault((sid, field, mask), []).append((name, int(label)))
+            else:
+                no_mask += 1
+        for (sid, field, mask), cells in groups.items():
+            s, c = corner[(sid, field)]
+            tasks.append({"mask": mask, "field": field, "set": sid, "corner": c, "xy_um": s.xy_um,
+                          "labels": [lab for _, lab in cells], "names": [n for n, _ in cells]})
+        by_field = {}
     for s in sets:
         for i, f in enumerate(s.fovs):
             if f not in by_field:
@@ -471,7 +494,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
                         mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
-                        scratch: Path | None = None, notes: dict | None = None, log=print):
+                        scratch: Path | None = None, notes: dict | None = None, cell_masks: dict | None = None,
+                        log=print):
     # "auto" is worked out now and again before MapMyCells, hours later (meyes_common.idle_workers);
     # `cap` bounds writing the store (memory), not MapMyCells
     asked_workers = workers
@@ -516,7 +540,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
         if adata is None:
             raise SystemExit(f"{run.root.name}: no cell mats for these sets — molecules alone are"
                              " not converted yet")
-        shapes = build_outlines(run, chosen, adata.obs, shifts, workers, log) if outlines else None
+        shapes = build_outlines(run, chosen, adata.obs, shifts, workers, log, cell_masks) if outlines else None
         if shapes is not None:
             import pandas as pd
 

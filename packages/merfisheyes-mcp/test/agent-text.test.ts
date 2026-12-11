@@ -90,6 +90,7 @@ describe("what an agent reads keeps it inside the tools", () => {
       ],
       panel: { genes: 1128, blanks: 189, groups: 6 },
       cells: { segmented: true, in_cells: 0.28, median: 5521, cutoffs: [{ cutoff: 5, cells_left_out: 0.001, molecules_left_out: 0 }] },
+      outlines: { from: "FineSegmentation/{field}--P1__set{K}_fine3dsegmV2.npz", near: 0.93, fields_with_mask: 156, fields: 156 },
       questions: [
         { key: "final_spots", text: "Which version of the final spots to convert: final_spots4 (6,540 files)", options: {}, suggest: null },
         { key: "score", text: "Score cutoff: the decoder kept molecules scoring ≥ -1.50", options: [], suggest: "keep" },
@@ -105,6 +106,7 @@ describe("what an agent reads keeps it inside the tools", () => {
     expect(ask).toMatch(/Sizes are final_spots4's/);
     expect(ask).toMatch(/≥ -1\.50/);
     expect(ask).toMatch(/only 28%/);
+    expect(ask).toMatch(/Cell outlines: from the run's own segmentation, FineSegmentation.*93%/);
     expect(ask).toMatch(/about 5\.6 h with 14 workers/);
     expect(ask).toMatch(/final_spots \(the version\)/);
     // chosen already: no version question, the call names it

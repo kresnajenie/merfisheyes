@@ -31,10 +31,13 @@ def quiet(*_):
 
 
 def make_final(root: Path, version: str = "FinalDecodedSpotsFineSegmCorrect", sets=("1", "2"),
-               seed: int = 3, drop: tuple | None = None) -> dict:
+               seed: int = 3, drop: tuple | None = None, masks: bool = False) -> dict:
     """A run of final spots: per set a 2 × 2 grid of overlapping fields, each molecule kept in
     the field whose centre is nearest (as the decoder leaves them), cells of a few µm whose
-    molecules carry their id — some cells straddle two fields. Returns the truth."""
+    molecules carry their id — field number × 100000 + label, as hers — some cells straddle two
+    fields. `masks`: the run's segmentation beside it (her FineSegmentation/…_fine3dsegmV2.npz:
+    each cell a disk in its own field's mask) and a decoy (…_fine3dsegm.npz, labels shuffled).
+    Returns the truth."""
     from scipy.spatial import cKDTree
 
     rng = np.random.default_rng(seed)
@@ -48,10 +51,26 @@ def make_final(root: Path, version: str = "FinalDecodedSpotsFineSegmCorrect", se
         centres = corners + w_um / 2
         truth["origin"][sid] = origin
         # cells: some at the seams between fields
-        cells = {i + 1: c for i, c in enumerate(
-            [origin + [20, 20], origin + [STEP_UM + 5, 40], origin + [100, STEP_UM + 4], origin + [60, 150],
-             origin + [150, 150], origin + [STEP_UM + 1, STEP_UM + 1]])}
+        where = [origin + [20, 20], origin + [STEP_UM + 5, 40], origin + [100, STEP_UM + 4], origin + [60, 150],
+                 origin + [150, 150], origin + [STEP_UM + 1, STEP_UM + 1]]
+        owner = cKDTree(centres).query(np.array(where), p=np.inf)[1]
+        cells = {int(o) * 100000 + lab: c for lab, (o, c) in enumerate(zip(owner, where), 1)}
         cid = np.array(list(cells))
+        truth.setdefault("where", {}).update({f"set{sid}--{i}": c for i, c in cells.items()})
+        if masks:
+            seg = root / "FineSegmentation"
+            seg.mkdir(parents=True, exist_ok=True)
+            yy, xx = np.mgrid[0:W_PX // 3, 0:W_PX // 3]
+            for f, corner in enumerate(corners):
+                m = np.zeros((4, W_PX // 3, W_PX // 3), np.uint16)
+                for i, c in cells.items():
+                    if i // 100000 == f:
+                        ci, cj = (c - corner) / PX / 3          # mask axis 1 is x, axis 2 is y
+                        m[:, (xx - cj) ** 2 + (yy - ci) ** 2 <= (3.0 / PX / 3) ** 2] = i % 100000
+                shape = np.array([4, W_PX, W_PX], np.int32)
+                np.savez_compressed(seg / f"Conv_zscan__{f:03d}--P1__HTT__set{sid}_fine3dsegmV2.npz", segm=m, shape=shape)
+                decoy = np.where(m > 0, (m % 6) + 1, 0).astype(np.uint16)
+                np.savez_compressed(seg / f"Conv_zscan__{f:03d}--P1__HTT__set{sid}_fine3dsegm.npz", segm=decoy, shape=shape)
         cxy = np.array(list(cells.values()))
         tree = cKDTree(cxy)
         for f, corner in enumerate(corners):
@@ -262,3 +281,50 @@ def test_the_check_of_a_store_converted_from_final_spots(tmp_path):
     assert r["layout"] == "final_spots" and r["converted"]["sets"] == ["1"] and r["new_sets"] == ["2"]
     assert [p["set"] for p in r["per_set"]] == ["2"]           # the estimate is of the set it lacks
     assert r["converted"]["answers"]["work"]
+
+
+def test_outlines_come_from_the_runs_own_segmentation(tmp_path):
+    truth = make_final(tmp_path / "run", sets=("1", "2"), masks=True)
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=lines.append) == 0
+    said = "\n".join(lines)
+    assert "outlines from FineSegmentation/{field}--P1__HTT__set{K}_fine3dsegmV2.npz" in said, said
+    import geopandas as gpd
+    import spatialdata as sd
+
+    sdata = sd.read_zarr(tmp_path / "out" / "run.zarr", selection=("shapes", "tables"))   # not points: spatialdata cannot read ours yet
+    shapes = sdata.shapes["cell_boundaries"]
+    t = sdata.tables["table"]
+    assert isinstance(shapes, gpd.GeoDataFrame) and sorted(shapes.index) == sorted(truth["counts"])
+    # each outline a disk around its cell, the cell (its molecules' mean) inside it
+    for name in shapes.index:
+        poly = shapes.geometry[name]
+        assert 20 < poly.area < 36, (name, poly.area)           # π · 3² ≈ 28 µm²
+        x, y = t[name].obsm["spatial"][0][:2]
+        assert poly.distance(gpd.points_from_xy([x], [y])[0]) < 1.0, name
+    # her counts kept: no molecule assigned again by the masks
+    X = t[sorted(truth["counts"])].X
+    X = X.toarray() if hasattr(X, "toarray") else np.asarray(X)
+    for r, name in enumerate(sorted(truth["counts"])):
+        for c, g in enumerate(t.var_names):
+            assert X[r, c] == truth["counts"][name].get(g, 0)
+    rec = json.loads((tmp_path / "out" / "run.zarr" / "zarr.json").read_text())["attributes"]
+    assert any("fine3dsegmV2" in k for k in json.dumps(rec).split('"'))
+
+
+def test_without_masks_there_are_no_outlines(tmp_path):
+    make_final(tmp_path / "run", sets=("1",))
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", log=lines.append) == 0
+    assert any("no cell masks found" in l for l in lines)
+    assert not (tmp_path / "out" / "run.zarr" / "shapes").exists()
+
+
+def test_the_check_says_where_the_outlines_come_from(tmp_path):
+    make_final(tmp_path / "run", sets=("1",), masks=True)
+    r = check(tmp_path / "run")
+    assert r["outlines"]["from"].endswith("_fine3dsegmV2.npz") and r["outlines"]["near"] > 0.9
+    assert r["outlines"]["fields_with_mask"] == 4
+    make_final(tmp_path / "bare", sets=("1",))
+    r = check(tmp_path / "bare")
+    assert r["outlines"] is None and any("cells without outlines" in f for f in r["flags"])

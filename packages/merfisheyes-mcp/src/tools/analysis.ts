@@ -192,6 +192,7 @@ function askFinalRun(r: Record<string, unknown>): string[] {
   const per = (r.per_set ?? []) as { set: string; fields: number; groups: number; molecules_estimated: number }[];
   const qs = (r.questions ?? []) as Q[];
   const panel = (r.panel ?? {}) as { genes?: number; blanks?: number; groups?: number };
+  const outlines = r.outlines as { from: string; near: number; fields_with_mask: number; fields: number } | null;
   const cells = (r.cells ?? {}) as {
     segmented?: boolean;
     median?: number;
@@ -231,11 +232,11 @@ function askFinalRun(r: Record<string, unknown>): string[] {
 
   return [
     "",
-    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder; there are no images to place (none are read).`,
+    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder; there are no images to place (none are read). ${outlines ? `Cell outlines: from the run's own segmentation, ${outlines.from} (${Math.round(100 * outlines.near)}% of the sampled molecules lie in or within 2.5 µm of their cell; ${outlines.fields_with_mask} of ${outlines.fields} fields have a mask) — say so; masks="none" leaves them out.` : "No cell outlines (no segmentation of these cells was found in the run): cells are points."}`,
     ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
     "Ask the person in ONE message, each with your recommendation (do not convert until they answer):",
     ...lines,
-    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), min_molecules, cluster, mapmycells, labels_from, metadata.`,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), min_molecules, cluster, mapmycells, labels_from, metadata.`,
     `The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list).${res.memory_free_gb !== undefined ? ` It needs the memory above (${res.memory_free_gb} GB is free now): on a shared computer, say so before starting.` : ""} Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.`,
   ];
 }

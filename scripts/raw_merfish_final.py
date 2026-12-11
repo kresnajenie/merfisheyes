@@ -540,6 +540,183 @@ def write_mats(work: Path, sids: list[str], log=print) -> None:
     log(f"cells: {sum(len(d['ids']) for d in loaded.values()):,} in {len(loaded)} set(s), {len(panel):,} genes and blanks")
 
 
+# ── cell masks: the outlines ─────────────────────────────────────────────
+#
+# The final spots carry each molecule's cell, not the cell's shape. The decoder's segmentation is
+# elsewhere in the run: one 3-D label mask per field (`segm`, z × x × y at a fraction of the field's
+# pixels, `shape` the field's full size: the lab's Segmentation2d format, raw_merfish.read_mask). A
+# cell's id names its mask: field number × 10^k + label (Sonia: 5200005 is field 052, label 5), so
+# a cell split between fields' files has one outline, its own field's. Several segmentations may sit
+# in a run (hers: fine3dsegm, fine3dsegmV2, nuclei): the one whose labels the molecules were counted
+# in is the one whose own-field molecules lie in or near their label (the lab's rule counts a
+# molecule within 2.5 µm of a cell's voxels). Masks are read, never changed; molecules are never
+# assigned again.
+
+NEAR_UM = 2.5            # the lab's assignment distance (raw_merfish.ASSIGN_UM)
+MASKS_OK = 0.5           # a segmentation is the molecules' when at least this share lie near their label
+
+
+def id_base(field_number: int, ids: np.ndarray, numbers=None) -> int | None:
+    """10^k such that most of a field's cell ids are field_number · 10^k + label, and nearly all
+    name one of the set's fields (`numbers`) — None: not so. Field 0 cannot tell (any k fits)."""
+    ids = ids[ids > 0]
+    if not len(ids) or field_number == 0:
+        return None
+    for k in range(3, 8):
+        b = 10 ** k
+        if np.mean(ids // b == field_number) > 0.5 and (
+                numbers is None or np.mean(np.isin(ids // b, list(numbers))) > 0.95):
+            return b
+    return None
+
+
+def _mask_kinds(root: Path, fields: list[str], sid: str, skip: set[Path]) -> dict[str, dict[str, Path]]:
+    """Folders of per-field files named for this set's fields: {kind: {field: path}}, a kind being
+    the name with its field and set taken out (…set1_fine3dsegmV2.npz → …set{K}_fine3dsegmV2.npz)."""
+    names = set(fields)
+    out: dict[str, dict[str, Path]] = {}
+    try:
+        dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.name.startswith(".") and d not in skip]
+    except OSError:
+        return out
+    set_re = re.compile(rf"set{sid}(?!\d)")
+    for d in dirs:
+        peek = _named_any(d, PEEK)
+        if not any(n.split("--", 1)[0] in names for n in peek):
+            continue
+        for n in _named_any(d, None):
+            head, _, rest = n.partition("--")
+            if head in names and n.endswith(".npz") and set_re.search(rest):
+                kind = f"{d.name}/{{field}}--" + set_re.sub("set{K}", rest)
+                out.setdefault(kind, {})[head] = d / n
+    return out
+
+
+def _named_any(folder: Path, limit: int | None) -> list[str]:
+    out = []
+    try:
+        with os.scandir(folder) as it:
+            for e in it:
+                out.append(e.name)
+                if limit and len(out) >= limit:
+                    break
+    except OSError:
+        pass
+    return out
+
+
+def _is_mask(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "segm.npy" not in z.namelist():
+                return False
+        with np.load(path, allow_pickle=False) as d:
+            m = d["segm"]
+            return m.ndim in (2, 3) and m.dtype.kind in "iu"
+    except Exception:  # noqa: BLE001 — not a mask
+        return False
+
+
+def _near_share(mask: Path, xf_px: np.ndarray, labels: np.ndarray, px_um: float) -> float:
+    """The share of molecules (field pixels x, y) in or within NEAR_UM of their label, in 2-D."""
+    from scipy import ndimage
+
+    import raw_merfish as rm
+
+    segm, resc = rm.read_mask(mask)
+    flat = segm if segm.ndim == 2 else np.zeros(segm.shape[1:], segm.dtype)
+    if segm.ndim == 3:
+        for plane in segm:               # the first label met through the planes (labels do not overlap in 2-D much)
+            flat = np.where(flat == 0, plane, flat)
+    step = float(resc[-1]) * px_um       # µm a mask pixel
+    dist, (ii, jj) = ndimage.distance_transform_edt(flat == 0, return_indices=True)
+    near = flat[ii, jj]
+    near[dist * step > NEAR_UM] = 0
+    i = np.clip((xf_px[:, 0] / resc[-2]).astype(int), 0, flat.shape[0] - 1)
+    j = np.clip((xf_px[:, 1] / resc[-1]).astype(int), 0, flat.shape[1] - 1)
+    return float(np.mean(near[i, j] == labels))
+
+
+def find_masks(folder: Path, sid: str, log=print) -> dict | None:
+    """The segmentation the set's molecules were counted in: {"kind", "masks": {field: path},
+    "base", "near", "others": {kind: near}} — or None (said why). Read from the run's folders
+    beside the version's; one sample field (the set's largest) is read whole."""
+    import raw_merfish as rm
+
+    folder = Path(folder)
+    fields, files, groups = index_set(folder, sid)
+    if not fields:
+        return None
+    numbered = [f for f in fields if _field_number(f)[0] > 0] or fields     # field 0's ids cannot tell the scheme
+    sample = max(numbered, key=lambda f: sum(p.stat().st_size for p in files[f].values()))
+    number = _field_number(sample)[0]
+    xs, cs = [], []
+    for p in files[sample].values():
+        with np.load(p, allow_pickle=False) as d:
+            h = [str(x) for x in d["header"]]
+            if not {COL_X_PX, COL_Y_PX, COL_CELL} <= set(h):
+                log(f"set {sid}: no outlines — the molecules carry no field pixels or cell")
+                return None
+            xf = np.asarray(d["XF"], np.float64)
+        xs.append(xf[:, [h.index(COL_X_PX), h.index(COL_Y_PX)]])
+        cs.append(xf[:, h.index(COL_CELL)].astype(np.int64))
+    xy, cell = np.concatenate(xs), np.concatenate(cs)
+    base = id_base(number, cell, {_field_number(f)[0] for f in fields})
+    if base is None:
+        log(f"set {sid}: no outlines — cell ids do not name a field and a label (field {sample})")
+        return None
+    own = (cell > 0) & (cell // base == number)
+    px = scale(next(iter(files[sample].values())))["px"]
+    roots = [folder.parent] + ([folder.parent.parent] if folder.parent.parent != folder.parent else [])
+    seen, kinds = set(), {}
+    for r in roots:
+        for k, m in _mask_kinds(r, fields, sid, {folder}).items():
+            if k not in seen and sample in m and _is_mask(m[sample]):
+                seen.add(k)
+                kinds[k] = m
+    if not kinds:
+        log(f"set {sid}: no cell masks found beside {folder.name} (per-field files named <field>--…set{sid}… holding"
+            " segm): cells without outlines")
+        return None
+    scores = {k: _near_share(m[sample], xy[own], cell[own] % base, px) for k, m in kinds.items()}
+    best = max(scores, key=scores.get)
+    if scores[best] < MASKS_OK:
+        log(f"set {sid}: no outlines — no segmentation matches the molecules' cells ("
+            + ", ".join(f"{k}: {v:.0%}" for k, v in scores.items()) + f" within {NEAR_UM} µm, field {sample})")
+        return None
+    m = kinds[best]
+    log(f"set {sid}: outlines from {best} ({scores[best]:.0%} of field {sample}'s molecules in or within {NEAR_UM} µm"
+        f" of their cell; {len(m)} of {len(fields)} fields have a mask)")
+    return {"kind": best, "masks": {f: str(p) for f, p in m.items()}, "base": base, "near": scores[best],
+            "others": {k: v for k, v in scores.items() if k != best}, "fields": {f: _field_number(f)[0] for f in fields}}
+
+
+def cell_masks(folder: Path, work: Path, sids: list[str], log=print) -> dict[str, tuple[str, int, str]]:
+    """Every built cell's mask: {cell name: (mask file, label, its field's name in the baseline)}.
+    Kept in the work folder's report (a set's masks are found once)."""
+    work = Path(work)
+    report_file = work / "final_report.json"
+    report = json.loads(report_file.read_text())
+    out: dict[str, tuple[str, int, str]] = {}
+    for sid in sids:
+        info = report["sets"].get(sid, {})
+        if "masks" not in info:
+            info["masks"] = find_masks(folder, sid, log)
+            report_file.write_text(json.dumps(report, indent=1, default=float) + "\n")
+        found = info["masks"]
+        if not found:
+            continue
+        by_number = {n: f for f, n in found["fields"].items()}
+        with np.load(work / ".final" / f"cells_set{sid}.npz") as d:
+            ids = d["ids"]
+        b = found["base"]
+        for c in ids.tolist():
+            f = by_number.get(c // b)
+            if f is not None and f in found["masks"]:
+                out[f"set{sid}--{c}"] = (found["masks"][f], c % b, f"set{sid}--{f}")
+    return out
+
+
 # ── the check, before converting ─────────────────────────────────────────
 
 SAMPLE_FIELDS = 6           # the sample set's largest fields (where the tissue is), every group read
@@ -711,6 +888,18 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
         flags.append(f"blank codewords are {bl.mean():.0%} of the molecules at the decoder's cutoff (set {sample_set}'s"
                      " largest fields): a noisy decode, or a loose cutoff")
 
+    # the cells' outlines: the run's own segmentation, the one the molecules were counted in
+    outlines = None
+    if cells["segmented"] and opts.get("masks") != "none":
+        progress(f"set {sample_set}: looking for the cells' masks beside {look.name}")
+        said = []
+        found_masks = find_masks(look, sample_set, said.append)
+        if found_masks:
+            outlines = {"from": found_masks["kind"], "near": found_masks["near"], "others": found_masks["others"],
+                        "fields_with_mask": len(found_masks["masks"]), "fields": len(files_of[sample_set][0])}
+        else:
+            flags.append(f"cells without outlines: {said[-1].split(' — ', 1)[-1] if said else 'no masks found'}")
+
     res = rf.resources(Path(opts.get("output") or work))
     per_byte = len(sc) / max(read_bytes, 1)
 
@@ -741,7 +930,7 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
                   "per_group": {k: {"genes": len(v["genes"]), "blanks": len(v["blanks"])} for k, v in sorted(per_group.items())}},
         "sample": {"set": sample_set, "fields": by_size, "molecules": int(len(sc)), "blank_share": float(bl.mean())},
         "score": {"floor": float(sc.min()), "cutoffs": rows, "cut": cut, "scored": bool(scored)},
-        "cells": cells, "frame": {"um_per_px": sc0["px"], "z_step_um": sc0["z_step"], "pixels": sc0["pixels"]},
+        "cells": cells, "outlines": outlines, "frame": {"um_per_px": sc0["px"], "z_step_um": sc0["z_step"], "pixels": sc0["pixels"]},
         "images": {"raw_stacks": False, "note": "the spots are placed already; no mosaic or raw stack is read"},
         "estimate": est, "estimate_first_two": cost(want[:2]) if len(want) > 2 else None,
         "resources": res, "plots": {}, "seconds": round(time.time() - t0),
