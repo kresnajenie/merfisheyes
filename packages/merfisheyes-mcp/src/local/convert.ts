@@ -663,6 +663,11 @@ export interface ConvertOptions {
   /** A raw run spread over several folders: its other folders (those on the
    * shares beside the input's are found without this). */
   also?: string[];
+  /** A raw run: keep the molecules' z (3-D). */
+  keepZ?: boolean;
+  /** A store converted from a raw run (`out`, else the input): add the
+   * run's mosaics to it, nothing else rewritten (addImages). */
+  addImages?: boolean;
   /** … where a set was decoded twice: set → folder (relative to analysis/). */
   decoded?: Record<string, string>;
   /** … the masks folder (relative to analysis/), or "none". */
@@ -771,6 +776,7 @@ export async function convert(
     score: opts.score,
     finalSpots: opts.finalSpots,
     also: opts.also?.length ? opts.also.map((p) => resolve(p)) : undefined,
+    keepZ: opts.keepZ || undefined,
     decoded: opts.decoded && Object.keys(opts.decoded).length ? opts.decoded : undefined,
     masks: opts.masks,
     library: opts.library,
@@ -889,6 +895,7 @@ export async function convert(
       ...(options.score !== undefined ? ["--score", String(options.score)] : []),
       ...(options.finalSpots ? ["--final-spots", options.finalSpots] : []),
       ...(options.also ?? []).flatMap((p) => ["--also", p]),
+      ...(options.keepZ ? ["--keep-z"] : []),
       ...Object.entries(options.decoded ?? {}).flatMap(([k, v]) => ["--decoded", `${k}=${v}`]),
       ...(options.masks ? ["--masks", options.masks] : []),
       ...(options.library ? ["--library", options.library] : []),
@@ -990,4 +997,74 @@ export async function convert(
     ...(Object.keys(flagged).length ? { flagged } : {}),
     ...(Object.keys(notDone).length ? { notDone } : {}),
   };
+}
+
+/**
+ * Add a raw run's mosaics to a store converted from it without them
+ * (scripts/raw_merfish_images.py --add-to): the run, its work folder and its
+ * locations are read from the store's conversion record, and nothing but the
+ * images (and stats.json, metadata) is written. Runs apart from this server
+ * like a conversion; a later call with the same options follows it, or
+ * returns at once if it has finished.
+ */
+export async function addImages(folder: string, opts: ConvertOptions = {}): Promise<Converted> {
+  const abs = resolve(folder);
+
+  if (!readConversion(abs))
+    throw new Error(
+      `${abs} holds no store converted from a raw MERFISH run (it has no conversion record): convert the run with images instead.`,
+    );
+  if (opts.mosaics && !opts.mosaics.length)
+    throw new Error("add_images with mosaics=[] adds nothing: name the mosaics, or leave mosaics out for all.");
+  const prepare = findPrepare();
+
+  if (!prepare) throw new Error(PIPELINE_MISSING);
+  const { python } = await pipelinePython(join(prepare, "..", "requirements.txt"));
+  const runner = join(abs, MANAGED, "images-job");
+  const marker = join(abs, MANAGED, "images-job.json");
+  const asked = JSON.stringify({ mosaics: opts.mosaics ? [...opts.mosaics].sort() : null, also: opts.also ?? [] });
+  const sameAsk = existsSync(marker) && readFileSync(marker, "utf8") === asked;
+  const was = runnerState(runner);
+  const started = Date.now();
+  let result: { code: number; output: string[] };
+
+  if (sameAsk && was?.state === "running") {
+    opts.onLine?.(`Already adding images since ${new Date(was.started * 1000).toLocaleString()}: following it`);
+    opts.onRunner?.(runner);
+    result = await follow(runner, opts.onLine);
+  } else if (sameAsk && was?.state === "done" && was.code === 0) {
+    return { folder: abs, reused: true, seconds: 0, kept: keptWork(abs) };
+  } else {
+    mkdirSync(join(abs, MANAGED), { recursive: true });
+    writeFileSync(marker, asked);
+    startDetached(
+      runner,
+      python,
+      [
+        join(dirname(prepare), "raw_merfish_images.py"),
+        "--add-to",
+        abs,
+        "--workers",
+        "auto",
+        ...(opts.mosaics?.length ? ["--mosaics", opts.mosaics.join(",")] : []),
+        ...(opts.also ?? []).flatMap((p) => ["--also", resolve(p)]),
+      ],
+      10,
+      `images for ${basename(abs)}`,
+    );
+    opts.onRunner?.(runner);
+    result = await follow(runner, opts.onLine);
+  }
+  if (result.code !== 0) {
+    const reason = result.output
+      .filter((l) => /^error: /.test(l))
+      .map((l) => l.slice(7))
+      .join(" ");
+
+    throw new Error(
+      `Could not add images to ${abs}: ${reason || EXIT[result.code] || `stopped (exit ${result.code})`}. The store's cells and molecules are as they were.\n${result.output.slice(-8).join("\n")}`,
+    );
+  }
+
+  return { folder: abs, reused: false, seconds: (Date.now() - started) / 1000, kept: keptWork(abs) };
 }

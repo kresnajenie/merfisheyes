@@ -155,5 +155,38 @@ describe("what an agent reads keeps it inside the tools", () => {
     expect(ask).toMatch(/A1_Htt_Nup98 \(col0, col1/);
     expect(ask).toMatch(/mosaics \(the rounds chosen; \[\] for none\)/);
     expect(ask).not.toMatch(/no images/i);
+    expect(ask).toMatch(/keep_z=true, suggested/);
+    expect(ask).toMatch(/also \(only folders of the run the check did not list\), keep_z,/);
+  });
+  it("offers to add images to a converted store that has none, and carries keep_z", () => {
+    const base = {
+      layout: "final_spots",
+      run: "/media/Papaya2/run",
+      version: "final_spots4",
+      version_chosen: true,
+      versions: [],
+      images: { locations: ["/media/Papaya2/run"], mosaics: [{ folder: "A1_Htt", location: "/media/Papaya2/run", sets: 5, channels: ["col0", "col1"], gb: 11, store_gb: 4.3, minutes: 15 }] },
+      questions: [{ key: "mosaics", text: "Images: …", options: [], suggest: "all" }],
+      estimate: { molecules: 1e9, hours: 1, work_gb: 1, store_gb: 1, memory_gb: 1, workers: 8 },
+    };
+    const done = askBeforeConverting({
+      ...base,
+      converted: { store: "/out/run/run.zarr", sets: ["1", "2"], answers: { final_spots: "/media/Papaya2/run/final_spots4", keep_z: true, work: "/out/run/.merfisheyes/work" }, images: [] },
+      new_sets: [],
+    }).join("\n");
+
+    expect(done).toMatch(/already holds every set/);
+    expect(done).toMatch(/run\.zarr has no images, and the run has mosaics: A1_Htt \(2 channels, \+4\.3 GB\)/);
+    expect(done).toMatch(/"add_images":true/);
+    expect(done).toMatch(/\/out\/run\/\.merfisheyes\/work/);
+    // with images already: not offered
+    const has = askBeforeConverting({
+      ...base,
+      converted: { store: "/out/run/run.zarr", sets: ["1"], answers: { keep_z: true }, images: ["mosaics"] },
+      new_sets: ["2"],
+    }).join("\n");
+
+    expect(has).not.toMatch(/add_images/);
+    expect(has).toMatch(/"keep_z":true/);
   });
 });

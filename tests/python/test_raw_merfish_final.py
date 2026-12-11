@@ -347,3 +347,59 @@ def test_the_check_lists_mosaics_in_every_location_of_the_run(tmp_path):
     assert q["suggest"] == "all" and "A1_Htt_Nup98" in q["text"]
     bare = rmf.check(tmp_path / "Papaya2" / "run", tmp_path / "work", {}, progress=lambda *_: None)
     assert bare["images"]["mosaics"] == [] and "no mosaics" in bare["images"]["note"]
+
+
+def test_keep_z_gives_every_molecule_its_depth(tmp_path):
+    """--keep-z: the molecules are 3-D, each at its z_um_abs (the decoder's plane × its z step)."""
+    import points_zarr as pz
+
+    make_final(tmp_path / "run", sets=("1",))
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", keep_z=True, log=lambda *_: None) == 0
+    el = tmp_path / "out" / "run.zarr" / "points" / "molecules"
+    _, attrs = pz.open_element(el)
+    assert attrs["axes"] == ["x", "y", "z"]
+    gene = next(iter(GROUPS.values()))[0]
+    want = []
+    for f in sorted((tmp_path / "run" / "FinalDecodedSpotsFineSegmCorrect").glob("*.npz")):
+        with np.load(f) as d:
+            h = list(d["header"])
+            want.append(d["XF"][d["genes"].astype(str) == gene][:, h.index("z_um_abs")])
+    got = pz.feature_points(el, gene, level=0)
+    assert np.allclose(np.sort(got["z"]), np.sort(np.concatenate(want)), atol=0.01)
+    rec = json.loads((tmp_path / "out" / "run.zarr" / "zarr.json").read_text())["attributes"]["meyes_conversion"]
+    assert rec["keep_z"] is True
+    assert json.loads((tmp_path / "out" / "stats.json").read_text())["dims"] == 3
+
+
+def test_images_added_to_a_store_converted_without_them(tmp_path):
+    """The images-only step: everything it needs read from the store's record (the run, its work
+    folder, its locations); the store's cells and molecules untouched; the record says so."""
+    import tifffile
+
+    import raw_merfish_images as rmi
+
+    make_final(tmp_path / "run", sets=("1",))
+    out = tmp_path / "out"
+    assert prepare.prepare(tmp_path / "run", out, name="run", images=False, log=lambda *_: None) == 0
+    store = out / "run.zarr"
+    assert not (store / "images").exists()
+    molecules_before = (store / "points" / "molecules" / "zarr.json").read_text()
+    other = tmp_path / "share2" / "run" / "mosaics"
+    other.mkdir(parents=True)
+    tifffile.imwrite(other / "A1_Htt__set1_col0.tiff", np.random.default_rng(1).uniform(0, 1000, (60, 60)).astype(np.float32))
+    said = []
+    with pytest.raises(SystemExit, match="no mosaics"):
+        rmi.add_images(out, log=said.append)                      # not in the run's own folder …
+    reports = rmi.add_images(out, also=[other.parent], log=said.append)   # … but in another of its folders
+    assert [r["set"] for r in reports] == ["1"]
+    assert (store / "images" / "A1_Htt" / "zarr.json").exists()
+    assert (store / "points" / "molecules" / "zarr.json").read_text() == molecules_before
+    rec = json.loads((store / "zarr.json").read_text())["attributes"]["meyes_conversion"]
+    assert rec["images"] == "all" and "images_added_at" in rec
+    assert json.loads((out / "stats.json").read_text())["images"] == ["A1_Htt"]
+    # its work folder gone: said, nothing written
+    import shutil
+
+    shutil.rmtree(rec["work"])
+    with pytest.raises(SystemExit, match="work folder .* is gone"):
+        rmi.add_images(out, also=[other.parent], log=said.append)

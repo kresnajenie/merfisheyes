@@ -65,6 +65,12 @@ The names below (folders, members, columns) are defined once, at the top of
   `uns['merfisheyes_sections']` (back: x − dx, dy − y). No rotation: the
   fields' own orientation is right as written (cells imaged twice in an
   overlap sit within a micron of their twin only as written).
+- **z.** Molecules are flat unless the conversion keeps z (`--keep-z`,
+  `keep_z`; the agent suggests it for raw runs): then each molecule's z in µm
+  (`XF` z × the plane step; final spots: their `z_um_abs`) — the depth inside
+  its own section. Cells (their molecules' mean x, y), outlines (a mask over
+  every plane) and images (projections) stay flat; sets are not stacked
+  into one volume. The store's conversion record says `keep_z`.
 
 ## Identity and blanks
 
@@ -162,3 +168,12 @@ the baseline above (RAW-MERFISH step 4f):
 - A set whose mosaic does not correlate with its cells (peak < 0.15) is left
   out with a warning; a set with fewer than 4 trusted fields is placed by
   the coarse fit alone (±10 µm), with a warning.
+- **Images added afterwards.** A store converted without images is given
+  them alone (`raw_merfish_images.py --add-to OUT`, `add_images`): the run,
+  its layout, its work folder and its locations are read from the store's
+  conversion record; the store's images (if any) are replaced, nothing else
+  is rewritten; stats.json, the metadata and the record (`images` or
+  `mosaics`, `images_added_at`) are brought up to date and the store is
+  validated. Final spots need the conversion's work folder (where each cell
+  is); a run saved field by field takes its images from the raw stacks while
+  it is built, so is converted again instead.

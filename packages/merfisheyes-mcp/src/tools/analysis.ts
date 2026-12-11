@@ -86,8 +86,9 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
           `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, +${m.minutes} min)`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
         ]
       : []),
-    `${mosaics.length ? 5 : 4}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
-    `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
+    `${mosaics.length ? 5 : 4}. ${"Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?"}`,
+    `${mosaics.length ? 6 : 5}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
+    `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}keep_z, metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
   ];
 }
 
@@ -152,6 +153,7 @@ function askFieldRun(r: Record<string, unknown>): string[] {
   q(
     "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
   );
+  q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
   if (img.raw_stacks)
     q(
       `Images: DAPI from the raw stacks (raw_images=[-1], the default), other colours of the ${img.colours ?? "?"} (e.g. [0, -1]), or none ([]).`,
@@ -174,7 +176,7 @@ function askFieldRun(r: Record<string, unknown>): string[] {
     ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
     "Show the person the plots and ask in ONE message, each with your recommendation (do not convert until they answer):",
     ...lines,
-    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, cluster, mapmycells, raw_images, metadata.`,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, keep_z, cluster, mapmycells, raw_images, metadata.`,
     "The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list). Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.",
   ];
 }
@@ -230,6 +232,7 @@ function askFinalRun(r: Record<string, unknown>): string[] {
   q(
     "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
   );
+  q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
   q(
     "Labels: an .h5ad of this run whose labels join the cells by name, if they have one (labels_from). Cells are named set<K>--<cell_id>; a table indexed otherwise (e.g. <field>_<cell_id>) does not join yet — say so.",
   );
@@ -246,7 +249,7 @@ function askFinalRun(r: Record<string, unknown>): string[] {
     ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
     "Ask the person in ONE message, each with your recommendation (do not convert until they answer):",
     ...lines,
-    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), ${mosaics.length ? "mosaics (the rounds chosen; [] for none), " : ""}also (only folders of the run the check did not list), min_molecules, cluster, mapmycells, labels_from, metadata.`,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), ${mosaics.length ? "mosaics (the rounds chosen; [] for none), " : ""}also (only folders of the run the check did not list), keep_z, min_molecules, cluster, mapmycells, labels_from, metadata.`,
     `The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list).${res.memory_free_gb !== undefined ? ` It needs the memory above (${res.memory_free_gb} GB is free now): on a shared computer, say so before starting.` : ""} Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.`,
   ];
 }
@@ -265,6 +268,7 @@ function answersOf(r: Record<string, unknown>): Record<string, unknown> {
     library: a.library,
     raw_images: a.images ?? undefined,
     min_molecules: a.min_molecules || undefined,
+    keep_z: a.keep_z || undefined,
     cluster: a.cluster,
     mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
   };
@@ -280,6 +284,7 @@ function baselineCall(r: Record<string, unknown>): string {
     mosaics: a.mosaics ?? undefined,
     labels_from: a.labels_from ?? undefined,
     min_molecules: a.min_molecules || undefined,
+    keep_z: a.keep_z || undefined,
     cluster: a.cluster,
     mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
   });
@@ -288,13 +293,23 @@ function baselineCall(r: Record<string, unknown>): string {
 /** A store converted before: what it holds, the answers it was made with,
  * and the remaining sets' questions only. */
 function askRemaining(r: Record<string, unknown>, call: string): string[] {
-  const c = r.converted as { store: string; sets: string[]; answers: Record<string, unknown> };
+  const c = r.converted as { store: string; sets: string[]; answers: Record<string, unknown>; images?: string[] };
   const fresh = (r.new_sets ?? []) as string[];
-  const qs = ((r.questions ?? []) as Q[]).map((q) => q.text);
+  const qs = ((r.questions ?? []) as Q[]).filter((q) => q.key !== "mosaics").map((q) => q.text);
   const a = c.answers ?? {};
+  // a store converted without images, of a run that has mosaics: they can be added alone
+  const found = ((r.images as { mosaics?: Mosaic[] } | undefined)?.mosaics ?? (r.mosaics as Mosaic[] | undefined) ?? []);
+  const imagesLine =
+    c.images && !c.images.length && found.length && r.layout !== "fields"
+      ? `${basename(c.store)} has no images, and the run has mosaics: ${found.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB)`).join("; ")}. They can be added to it alone — nothing else is rewritten, about ${Math.max(1, Math.round(found.reduce((t, m) => t + m.minutes, 0) / 4))} min with 4 workers: meyes_open_local with ${JSON.stringify({ path: r.run, output: dirname(c.store), add_images: true })} (plus mosaics=[…] for only some). Its work folder must still be there (${String(a.work ?? "the output's .merfisheyes/work")}).`
+      : null;
 
   if (!fresh.length)
-    return ["", `${basename(c.store)} already holds every set of ${r.run} (${c.sets.join(", ")}): nothing remains to convert.`];
+    return [
+      "",
+      `${basename(c.store)} already holds every set of ${r.run} (${c.sets.join(", ")}): nothing remains to convert.`,
+      ...(imagesLine ? [imagesLine, "Ask the person whether to add them (and which), then make that call; it runs as a job (meyes_job)."] : []),
+    ];
 
   return [
     "",
@@ -306,8 +321,11 @@ function askRemaining(r: Record<string, unknown>, call: string): string[] {
     ...qs.map((t, i) => `${i + 2}. ${t}`),
     `Then: ${call}${qs.length ? " — plus decoded for the sets asked about" : ""}.`,
     "It runs apart from this conversation; follow it with meyes_job and report each set as it finishes.",
+    ...(imagesLine ? [`Or, for images only: ${imagesLine}`] : []),
   ];
 }
+
+type Mosaic = { folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number };
 
 function report(job: Job, extra: string[] = []) {
   const secs = ((Date.now() - job.started) / 1000).toFixed(0);

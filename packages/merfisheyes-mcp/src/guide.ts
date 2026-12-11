@@ -35,6 +35,8 @@ Say what you chose when you choose something yourself (a root cell, a cluster na
 
 ## Any raw run: everything it holds, from every place it is kept
 A conversion uses everything the run holds — molecules, cells, outlines, images — unless the person says to leave something out (then pass it: mosaics=[], masks="none"). A run is often spread over several shares (/media/A/<run>, /media/B/<run>, …: spots on one, mosaics on others): the check finds the same folder on the shares beside the one given and lists every location; read them out. Pass also=[…] only for a folder of the run it did not list (another name, another mount). A storage listing the person pastes (shares and sizes) tells you where the run is: give path=one of its folders, and also= those the check did not find.
+Molecules in 3-D: suggest keep_z=true for every raw run (each molecule keeps its depth in its section; the viewer's 3D shows it). Cells, outlines and images stay flat, and sets are not stacked into one volume (they lie side by side). Flat only if the person asks.
+A store converted without images, of a run with mosaics: meyes_raw_check(path=the store's folder) offers them; meyes_open_local(path=the run, output=the store's folder, add_images=true[, mosaics=[…]]) places them into it as a job — nothing else is rewritten, so it takes minutes, not a new conversion. It needs the conversion's work folder (final spots: where each cell is): never delete .merfisheyes/work while images may still be wanted.
 
 ## A raw MERFISH run, stitched by the lab pipeline (final_spots/ + final_mats/)
 From "here is my run folder" to a viewed store, in this order:

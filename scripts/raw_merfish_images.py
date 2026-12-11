@@ -594,18 +594,100 @@ def add_to_store(source: Path, folder: Path, *, folders: list[str] | None = None
     return reports
 
 
+def add_images(folder: Path, *, mosaics: list[str] | None = None, also=(), workers=4, log=print) -> list[dict]:
+    """A store converted from a raw run, given its images afterwards: the run's mosaics
+    (`mosaics` by name; None: all) placed into it — nothing else is rewritten. Everything is
+    read from the store's conversion record: the run, its layout, its work folder (final spots:
+    where each cell is, which the mosaics are placed by) and its locations (`also`: more).
+    Images the store held are replaced. Returns a report per folder and set."""
+    import meyes_common
+    import raw_merfish_fields as rf
+
+    folder = Path(folder).expanduser().resolve()
+    rec = rf.read_conversion(folder)
+    if rec is None:
+        raise SystemExit(f"{folder} holds no store converted from a raw MERFISH run (its root has no"
+                         f" {rf.CONVERSION} record): convert the run with images instead")
+    store, info = rec
+    layout, run = info.get("layout"), Path(info.get("run") or "")
+    if layout == "final_spots":
+        source = Path(info.get("work") or "")
+        if not (source / rm.SPOTS_DIR).is_dir():
+            raise SystemExit(f"the conversion's work folder {source} is gone — it holds where each cell is, which the"
+                             " mosaics are placed by: convert the run again, with images")
+        version = Path(info.get("final_spots") or run)
+        top = version.parent if run.resolve() == version.resolve() else run
+        key = "images"
+    elif layout == "baseline":
+        source = top = run
+        key = "mosaics"
+    else:
+        raise SystemExit("a run saved field by field takes its images from the raw stacks while its sets are built:"
+                         " convert it again with raw_images")
+    if not top.is_dir():
+        raise SystemExit(f"the run {top} cannot be read (a share not mounted?)")
+    silent: list[str] = []
+    roots = rm.locations(top, [*(also or ()), *(info.get("locations") or [])[1:]], silent=silent)
+    log(f"{store.name}: images from {layout} run {top}; looked for in {', '.join(map(str, roots))}"
+        + (f" ({len(silent)} share(s) did not answer: {', '.join(silent[:6])})" if silent else ""))
+    found = find_mosaics(rm.detect(source), roots)
+    if not found:
+        raise SystemExit(f"no mosaics in {', '.join(map(str, roots))}")
+    if mosaics:
+        unknown = sorted(set(mosaics) - {m.name for m in found})
+        if unknown:
+            raise SystemExit(f"no mosaics {', '.join(unknown)} (the run has: {', '.join(m.name for m in found)})")
+    old = sorted(p.name for p in (store / "images").iterdir() if p.is_dir()) if (store / "images").is_dir() else []
+    if old:
+        log(f"the store's images ({', '.join(old)}) are replaced")
+        for n in old:
+            shutil.rmtree(store / "images" / n)
+    reports = add_to_store(source, folder, folders=mosaics or None, workers=meyes_common.resolve_workers(workers),
+                           roots=roots, log=log)
+    rf.record_conversion(store, {key: sorted(mosaics) if mosaics else "all",
+                                 "images_added_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+    return reports
+
+
 def main(argv=None) -> int:
-    """List a run's mosaics; with --to, place them into a finished conversion of the run."""
+    """List a run's mosaics; with --to, place them into a finished conversion of the run; with
+    --add-to, into a store converted from a raw run (all it needs is read from the store)."""
     import argparse
 
+    import meyes_common
+
     ap = argparse.ArgumentParser(description=main.__doc__)
-    ap.add_argument("run", type=Path)
+    ap.add_argument("run", type=Path, nargs="?")
     ap.add_argument("--to", type=Path, help="a folder prepare.py wrote from this run")
+    ap.add_argument("--add-to", type=Path, help="a folder holding a store converted from a raw run: its images")
+    ap.add_argument("--also", type=Path, action="append", default=[], help="with --add-to: another folder of the run")
     ap.add_argument("--mosaics", help="only these folders, e.g. H0_final,Cre_mk (default: all)")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=meyes_common.workers_arg, default=4)
     a = ap.parse_args(argv)
+    chosen = a.mosaics.split(",") if a.mosaics else None
+    if a.add_to:
+        import validate_store
+
+        try:
+            reports = add_images(a.add_to, mosaics=chosen, also=a.also, workers=a.workers,
+                                 log=lambda m: print(m, flush=True))
+        except SystemExit as e:
+            print(f"error: {e}", flush=True)
+            return 3
+        import raw_merfish_fields as rf
+
+        store, _ = rf.read_conversion(a.add_to)
+        placed = sum(1 for r in reports if "skipped" not in r)
+        print(f"images: {placed} of {len(reports)} (folder, set) placed", flush=True)
+        report = validate_store.validate(store, Path(a.add_to) / "mapping.json")
+        for level, where, msg in report.lines:
+            if level in ("FAIL", "WARN"):
+                print(f"{level:4} {where}: {msg}", flush=True)
+        return 4 if report.failed else 0
+    if a.run is None:
+        ap.error("give a run, or --add-to")
     if a.to:
-        add_to_store(a.run, a.to, folders=a.mosaics.split(",") if a.mosaics else None, workers=a.workers)
+        add_to_store(a.run, a.to, folders=chosen, workers=meyes_common.resolve_workers(a.workers))
         return 0
     for mo in find_mosaics(rm.detect(a.run)):
         print(f"{mo.folder}: {len(mo.files)} set(s), channels {', '.join(mo.channels)}, {mo.gb:.1f} GB")

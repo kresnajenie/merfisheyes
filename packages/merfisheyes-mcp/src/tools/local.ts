@@ -47,6 +47,8 @@ type OpenArgs = {
   score?: number;
   final_spots?: string;
   also?: string[];
+  keep_z?: boolean;
+  add_images?: boolean;
   decoded?: Record<string, string>;
   masks?: string;
   library?: string;
@@ -75,6 +77,8 @@ async function openAndDescribe(
     score: a.score,
     finalSpots: a.final_spots,
     also: a.also,
+    keepZ: a.keep_z,
+    addImages: a.add_images,
     decoded: a.decoded,
     masks: a.masks,
     library: a.library,
@@ -166,6 +170,16 @@ export function registerLocalTools(server: McpServer) {
           .max(1000)
           .optional()
           .describe("Final spots: the version (folder) chosen, when the run holds several"),
+        keep_z: z
+          .boolean()
+          .optional()
+          .describe("Raw run: keep each molecule's z (3-D; suggested); default flat"),
+        add_images: z
+          .boolean()
+          .optional()
+          .describe(
+            "A store converted from a raw run without images (output = its folder): place the run's mosaics into it (mosaics=[…] for only some); nothing else is rewritten",
+          ),
         also: z
           .array(z.string().min(1).max(4096))
           .max(20)

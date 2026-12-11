@@ -808,8 +808,32 @@ measured: LamA/B 109 of 156 (after: 0.03 µm median, 0.19 at most), SC35
 In the viewer-free check, cell centres sit in their nuclei (inside the lamin
 rings). 2.1 GB of image for the set. Tests: 13 + 8 + 2 new; agent text.
 
-Left: **6** the whole run (the user's Desktop stress test, 0.5.7 `.mcpb`,
-started 2026-12-11 without images; with 0.5.8 they can be added).
+**5d (images afterwards; 3-D molecules, 2026-12-11).** The user's full run
+(0.5.7, `final_spots4`, sets 1–5, human MapMyCells) finished flat and
+without images: 156,232 cells, 2,831,571,046 molecules, a 37 GB store and
+92 GB of work files. The user wants images added to it, and asked why it is
+flat — the converter could keep z (`--keep-z`), but the extension never
+offered it (flat by default since the site's save dialog, 2026-10-23).
+Built (0.5.9):
+- `raw_merfish_images.add_images` / `raw_merfish_images.py --add-to OUT`:
+  a converted store given its mosaics alone — the run, layout, work folder
+  and locations from its conversion record; its images replaced, nothing
+  else rewritten; stats, metadata and the record (`images_added_at`) updated;
+  validated. `meyes_open_local(…, add_images=true)` runs it as a job; the
+  check of a store with no images, of a run with mosaics, offers it.
+- `keep_z` on `meyes_open_local`; every raw run's questions suggest 3-D;
+  the record carries it to "the remaining sets"; `stats.json` `dims` is 3
+  when the molecules are (it followed the cells).
+Set 1 of `final_spots4`, 3-D, no images: 14 min, 5.6 GB peak, validated;
+z from −1.3 to 18.2 µm (median 6.8; 37 planes of 0.5 µm); the molecules
+9.8 GB against 6.2 flat (+58 %: her z is fitted, not whole planes, so it
+compresses poorly — the whole run would be about +21 GB). Then images
+alone into it: 11 min 20 s, 4.8 GB peak, all 5 rounds placed as in 5c
+(polyA now as LamA/B, the round that measured the most fields), validated;
+a 12 GB store.
+
+Left: **6** the user adds images to the full store (0.5.9), or converts it
+again in 3-D with images.
 Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
 the `FineSegmCorrect` her traffic tables pair with) and whether a split
 cell counted in one field is deliberate. Her table's labels (Leiden, CAG

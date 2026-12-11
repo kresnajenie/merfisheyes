@@ -222,6 +222,12 @@ def locations(path: str | os.PathLike, also=(), wait: float = 20.0, silent: list
     return out
 
 
+def _store_images(store: Path) -> list[str]:
+    """The image elements a store holds (a converted store without any can be given them)."""
+    d = Path(store) / "images"
+    return sorted(p.name for p in d.iterdir() if (p / "zarr.json").exists()) if d.is_dir() else []
+
+
 def _set_id(p: Path) -> str:
     m = SET_NAME.search(p.stem)
     return m.group(1) if m else p.stem
@@ -1061,7 +1067,8 @@ def main(argv=None) -> int:
                 raise NotARun(str(e)) from None
             if final:
                 have = [str(x) for x in final.get("sets", [])]
-                result["converted"] = {"store": str(converted[0]), "sets": have, "answers": final}
+                result["converted"] = {"store": str(converted[0]), "sets": have, "answers": final,
+                                       "images": _store_images(converted[0])}
                 every = next((v["sets"] for v in result["versions"] if v["path"] == result["version_path"]), {})
                 result["new_sets"] = [k for k in every if k not in have]
             text = json.dumps(result, indent=1, default=float)
@@ -1098,7 +1105,8 @@ def main(argv=None) -> int:
                        progress=say)
         if converted:
             have = [str(x) for x in converted[1].get("sets", [])]
-            result["converted"] = {"store": str(converted[0]), "sets": have, "answers": converted[1]}
+            result["converted"] = {"store": str(converted[0]), "sets": have, "answers": converted[1],
+                                   "images": _store_images(converted[0])}
             result["new_sets"] = [s.id for s in run.sets if s.id not in have]
         text = json.dumps(result, indent=1)
         if a.out:

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { SITE } from "../config.ts";
 
 import {
+  addImages,
   type ConvertOptions,
   type Converted,
   convert,
@@ -228,6 +229,15 @@ export class LocalServer {
   ): Promise<{ share: Share; converted: Converted | null }> {
     const abs = resolve(path);
 
+    if (options.addImages) {
+      // a converted store given its images: written in place, then shared as it is
+      const converted = await addImages(options.out ?? abs, { ...options, onLine });
+      const share = await this.share(converted.folder);
+
+      this.remember({ input: abs, store: share.path, share });
+
+      return { share, converted };
+    }
     if (viewable(abs)) {
       const share = await this.share(abs);
 

@@ -225,8 +225,8 @@ def store_stats(store: Path) -> dict:
             frame = root["points"][name]["0"]["feature_major"]
             feature = points_zarr._col(frame, attrs["spatialdata_attrs"]["feature_key"])
             stats["molecule_genes"] = max(stats["molecule_genes"], int(feature["enum_values"].shape[0]))
-            if not stats["cells"]:
-                stats["dims"] = len(attrs.get("axes") or ["x", "y"])
+            # 3-D when the cells or the molecules are (--keep-z: 3-D molecules over flat cells)
+            stats["dims"] = max(stats["dims"], len(attrs.get("axes") or ["x", "y"]))
     if "images" in root:
         stats["images"] = sorted(root["images"])
     return stats
@@ -393,7 +393,7 @@ def prepare(
         import raw_merfish_fields
 
         raw_merfish_fields.record_conversion(store, {
-            **conversion, "min_molecules": min_molecules, "cluster": cluster,
+            **conversion, "min_molecules": min_molecules, "cluster": cluster, "keep_z": keep_z,
             "mapmycells": {"reference": str(mapmycells), "species": species} if mapmycells else None,
             **({"not_done": notes} if notes else {}),
             "pipeline": pipeline_version(), "converted_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
