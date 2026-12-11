@@ -23,9 +23,11 @@ STEP = 2850          # fields overlap by 150 pixels (16 µm)
 UM_PER_PX = 0.55     # the mosaic's true scale (the notebook's guess: 5 × 0.108)
 
 
-def synthetic_set(tmp_path: Path, seed=1):
+def synthetic_set(tmp_path: Path, seed=1, um_per_px=UM_PER_PX, transpose=False, name="set1_frameall_col0.tiff"):
     """A 3 × 3 field set, cells in an uneven tissue, and its mosaic: each field's tile drawn
-    where its stage put it (an offset of a few µm per field), y flipped, at 0.55 µm/px."""
+    where its stage put it (an offset of a few µm per field), y flipped, at 0.55 µm/px
+    (`um_per_px`; `transpose`: rows are x, as another decoder writes them)."""
+    UM_PER_PX = um_per_px
     import tifffile
     from scipy import ndimage
 
@@ -52,13 +54,16 @@ def synthetic_set(tmp_path: Path, seed=1):
         b = a + np.ceil(fov_um / UM_PER_PX).astype(int)
         h, _, _ = np.histogram2d(uv[:, 0], uv[:, 1], bins=[b[0] - a[0], b[1] - a[1]],
                                  range=[[a[0], b[0]], [a[1], b[1]]])
-        mosaic[a[0]:b[0], a[1]:b[1]] = 400 + 30_000 * ndimage.gaussian_filter(h, 2.5 / UM_PER_PX)
+        # as bright per µm² at any pixel size (a camera image, not counts per pixel)
+        mosaic[a[0]:b[0], a[1]:b[1]] = 400 + 30_000 * (0.55 / UM_PER_PX) ** 2 * ndimage.gaussian_filter(h, 2.5 / UM_PER_PX)
     mosaic += rng.normal(0, 20, mosaic.shape).astype(np.float32)
     mosaic = mosaic[:, ::-1]   # this microscope's mosaics come out flipped in y
+    if transpose:
+        mosaic = np.ascontiguousarray(mosaic.T)
     folder = tmp_path / "Cre_mk" / "mosaics"
     folder.mkdir(parents=True)
-    tifffile.imwrite(folder / "set1_frameall_col0.tiff", mosaic)
-    return s, xy, owner, offsets, folder / "set1_frameall_col0.tiff"
+    tifffile.imwrite(folder / name, mosaic)
+    return s, xy, owner, offsets, folder / name
 
 
 def test_a_mosaic_is_placed_field_by_field(tmp_path):
@@ -185,3 +190,60 @@ def test_a_folder_without_cells_in_it_is_placed_as_one_with(tmp_path):
     borrowed = rmi.place_set({**task, "folder": "Cre_mk", "mapping": placed["mapping"]})
     assert borrowed["report"]["placed_as"] == "H0_final" and borrowed["canvas"] == placed["canvas"]
     assert np.array_equal(borrowed["block"], placed["block"])
+
+
+def test_another_decoders_mosaic_transposed_at_its_own_scale(tmp_path):
+    """Sonia's mosaics: rows are the set's y, every 3rd pixel (0.325 µm/px, not the notebook's
+    0.54). The fit tries the transpose, and the scale the mosaic's size says."""
+    s, xy, owner, offsets, tiff = synthetic_set(tmp_path, um_per_px=0.325, transpose=True,
+                                                name="P1__HTT__set1_col0.tiff")
+    assert rmi._guesses(s, rmi.tifffile_shape(tiff))[-1] == pytest.approx(0.325, rel=0.04)
+    ext = (s.pos_px.max(0) + s.fov_size[1:]) * s.xy_um
+    step = 0.325
+    grid = {"x0": 0.0, "y0": 0.0, "step": step, "nx": int(ext[0] / step) + 1, "ny": int(ext[1] / step) + 1}
+    out = rmi.place_set({"set": s, "folder": "P1", "first": 0, "files": {"col0": tiff}, "all_channels": ["col0"],
+                         "xy": xy, "w": np.ones(len(xy)), "field": owner, "grid": grid,
+                         "shift": {"dx": 0.0, "dy": float(ext[1])}})
+    rep = out["report"]
+    assert rep.get("transposed") and out["mapping"]["transpose"] == 1
+    assert np.allclose(rep["affine_um_per_px"], 0.325, atol=0.01)
+    assert rep["reliable"] >= 7 and rep["shift_after_um"][0] < 0.6
+
+
+def test_rounds_in_one_folder_and_runs_over_several_locations(tmp_path):
+    """Names with no frame tag (<round>__set1_col0.tiff); several rounds in one folder, each its
+    own mosaic named by the round; a run's mosaics in each of its locations."""
+    from test_raw_merfish import make_run
+
+    make_run(tmp_path / "A" / "run", sets=("1", "2"))
+    papaya1 = tmp_path / "B" / "run" / "mosaics"
+    bbfish = tmp_path / "C" / "run" / "mosaics"
+    for folder, names in {tmp_path / "A" / "run" / "mosaics": ["P1__polyA__set1_col0.tiff", "P1__polyA__set2_col0.tiff",
+                                                                "P1__polyA__set1_col0_annot.png"],
+                          papaya1: ["A1_Htt__set1_col0.tiff", "A1_Htt__set1_col1.tiff", "A1_Htt__set2_col0.tiff",
+                                    "A2_LamA__set1_col0.tiff", "P1__polyA__set1_col-1.png", "Thumbs.db"],
+                          bbfish: ["H24__set1_col0.tiff", "H24__set9_col0.tiff"]}.items():
+        folder.mkdir(parents=True)
+        for n in names:
+            (folder / n).write_bytes(b"x")
+    run = rm.detect(tmp_path / "A" / "run")
+    found = {m.name: m for m in rmi.find_mosaics(run, [tmp_path / "A" / "run", papaya1.parent, bbfish.parent])}
+    assert sorted(found) == ["A1_Htt", "A2_LamA", "H24", "P1__polyA"]
+    assert found["A1_Htt"].channels == ["col0", "col1"] and sorted(found["A1_Htt"].files) == ["1", "2"]
+    assert sorted(found["H24"].files) == ["1"]                     # no set 9
+    assert [m.name for m in rmi.find_mosaics(run)] == ["P1__polyA"]   # the run's own folder alone by default
+
+
+def test_a_runs_other_locations_are_the_same_folder_on_the_shares_beside_it(tmp_path, monkeypatch):
+    shares = tmp_path / "media"
+    for share in ("Papaya1", "Papaya2", "bbfish124", "empty"):
+        (shares / share).mkdir(parents=True)
+    for share in ("Papaya1", "Papaya2", "bbfish124"):
+        (shares / share / "Htt_run").mkdir()
+    monkeypatch.setattr(rm, "_mount_points", lambda: ["/", str(tmp_path)] + sorted(str(p) for p in shares.iterdir()))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    got = rm.locations(shares / "Papaya2" / "Htt_run", also=[elsewhere])
+    assert got == [shares / "Papaya2" / "Htt_run", shares / "Papaya1" / "Htt_run", shares / "bbfish124" / "Htt_run",
+                   elsewhere]
+    assert rm.locations(shares / "Papaya2") == [shares / "Papaya2"]     # a share itself: not every other share

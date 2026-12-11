@@ -123,5 +123,37 @@ describe("what an agent reads keeps it inside the tools", () => {
 
     expect(more).toMatch(/holds sets 1 of \/media\/run; 1 more is there: 2/);
     expect(more).toMatch(/"final_spots":"\/media\/run\/final_spots4"/);
+    // no mosaics anywhere: said, no images question
+    expect(ask).toMatch(/No mosaics were found in it/);
+    expect(ask).not.toMatch(/Images:/);
+  });
+  it("lists a final-spots run's locations and asks which of its mosaics go under the cells", () => {
+    const ask = askBeforeConverting({
+      layout: "final_spots",
+      run: "/media/Papaya2/run",
+      version: "final_spots4",
+      version_chosen: true,
+      per_set: [{ set: "1", fields: 156, groups: 6, molecules_estimated: 4.7e8 }],
+      panel: { genes: 1128, blanks: 189, groups: 6 },
+      cells: { segmented: true, in_cells: 0.28, median: 5521, cutoffs: [] },
+      outlines: null,
+      images: {
+        locations: ["/media/Papaya2/run", "/media/Papaya1/run", "/media/bbfish124/run"],
+        mosaics: [
+          { folder: "P1__HTT_CAG_B_polyA", location: "/media/Papaya2/run", sets: 5, channels: ["col0"], gb: 5.6, store_gb: 2.1, minutes: 5 },
+          { folder: "A1_Htt_Nup98", location: "/media/Papaya1/run", sets: 5, channels: ["col0", "col1"], gb: 11.2, store_gb: 4.3, minutes: 5 },
+        ],
+      },
+      questions: [],
+      flags: [],
+      estimate: { molecules: 4.7e8, hours: 1, work_gb: 10, store_gb: 6, memory_gb: 8, workers: 8 },
+      resources: {},
+    }).join("\n");
+
+    expect(ask).toMatch(/The run is in 3 locations .*\/media\/Papaya1\/run.*all are read/);
+    expect(ask).toMatch(/Images: 2 round\(s\) of mosaics in the run's 3 locations — P1__HTT_CAG_B_polyA \(col0; 5 sets; \+2\.1 GB/);
+    expect(ask).toMatch(/A1_Htt_Nup98 \(col0, col1/);
+    expect(ask).toMatch(/mosaics \(the rounds chosen; \[\] for none\)/);
+    expect(ask).not.toMatch(/no images/i);
   });
 });

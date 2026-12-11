@@ -324,7 +324,8 @@ def prepare(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
                 workers=asked_workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
                 mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
-                notes=notes, log=log,
+                notes=notes, image_roots=run_locations(source, source, (fields or {}).get("also"), log) if images else None,
+                log=log,
             )
             conversion = {"layout": "baseline", "run": str(source),
                           "sets": [str(x) for x in sets] if sets else [x.id for x in raw_merfish.detect(source).sets],
@@ -340,7 +341,7 @@ def prepare(
             report, conversion = prepare_final(
                 source, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
                 cluster=cluster, label_csv=label_csv, resume=resume, min_molecules=min_molecules,
-                mapmycells=mapmycells, species=species, notes=notes, log=log)
+                mapmycells=mapmycells, species=species, images=images, mosaics=mosaics, notes=notes, log=log)
             if report is None:
                 return 3
         elif kind == "transcripts":
@@ -413,13 +414,31 @@ MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps
 RAW_KINDS = ("merfish_run", "merfish_fields", "merfish_final")   # converted through a work folder; resumable
 
 
+def run_locations(root: Path, own: Path, also, log) -> list[Path] | None:
+    """Where a run's mosaics are looked for: `own` (the folder the converter reads), then the
+    run's other locations (raw_merfish.locations: the same folder on the shares beside `root`,
+    and `also`). None when it has no other: `own` alone, as before."""
+    import raw_merfish
+
+    silent: list[str] = []
+    where = raw_merfish.locations(root, also or (), silent=silent)[1:]
+    if silent:
+        log(f"{len(silent)} share(s) beside {Path(root).parent} did not answer: {', '.join(silent[:6])}")
+    if not where:
+        return None
+    log(f"the run's other locations, searched for mosaics too: {', '.join(map(str, where))}")
+    return [Path(own), *where]
+
+
 def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool, workers,
                   cluster: bool, label_csv, resume: bool, min_molecules: int, mapmycells, species: str,
-                  log, notes: dict | None = None):
+                  log, images: bool = True, mosaics: list[str] | None = None, notes: dict | None = None):
     """A decoder's final spots (raw_merfish_final): one version of them chosen (`fields["final_spots"]`,
     else the only one), its baseline shape built in a work folder (OUT/.merfisheyes/work unless
     `fields["work"]` says; kept, so converting again reuses the sets built), then converted like
-    any run — without images: the spots are placed already, and no mosaic is read.
+    any run: the cells' outlines from the run's segmentation, and its mosaics (`mosaics` by name;
+    None: all) looked for in every location of the run (rm.locations: the same folder on the
+    shares beside it, and `fields["also"]`) and placed under the cells.
     Returns (report, conversion), or (None, None) when a question is unanswered."""
     import prepare_merfish_run
     import raw_merfish_final as rmf
@@ -449,15 +468,21 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
     extra = work / rmf.EXTRA_CSV
     # the cells' outlines: the run's own segmentation, the one the molecules were counted in (read only)
     masks = rmf.cell_masks(folder, work, chosen, log) if fields.get("masks") != "none" else {}
+    # its mosaics: in the run's folder (the version's parent when the version was pointed at) and
+    # its other locations — never in the work folder
+    top = folder.parent if Path(source).resolve() == folder else Path(source).resolve()
+    where = [top, *(run_locations(top, top, fields.get("also"), log) or [])[1:]] if images else None
     report = prepare_merfish_run.prepare_merfish_run(
         work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster,
         label_csv=[extra, *(label_csv or [])] if extra.exists() else label_csv, resume=resume, outlines=bool(masks),
-        images=False, min_molecules=min_molecules, mapmycells=mapmycells, species=species, run_folder=source,
-        scratch=work, notes=notes, cell_masks=masks or None, log=log)
+        images=images, mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
+        run_folder=source, scratch=work, notes=notes, cell_masks=masks or None, image_roots=where, log=log)
     return report, {"layout": "final_spots", "run": str(source), "final_spots": str(folder),
                     "sets": chosen, "score": fields.get("score"), "left_out": built["left_out"], "work": str(work),
                     "masks": sorted({(json.loads((work / "final_report.json").read_text())["sets"][k].get("masks") or {}).get("kind")
-                                     for k in chosen} - {None}) or "none"}
+                                     for k in chosen} - {None}) or "none",
+                    "images": (mosaics or "all") if images else "none",
+                    "locations": [str(p) for p in where] if where else [str(source)]}
 
 
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
@@ -524,7 +549,8 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     report = prepare_merfish_run.prepare_merfish_run(
         work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster, label_csv=label_csv,
         resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
-        run_folder=root, scratch=work, notes=notes, log=log)
+        run_folder=root, scratch=work, notes=notes, log=log,
+        image_roots=run_locations(root, work, fields.get("also"), log) if colours else None)
     analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])
 
     def rel(p):
@@ -589,6 +615,9 @@ def main(argv=None) -> int:
                     help="a run saved field by field: SET=FOLDER (relative to analysis/) where a set was decoded twice")
     ap.add_argument("--final-spots", help="a decoder's final spots: which version (a folder's name or path),"
                     " when the run holds several")
+    ap.add_argument("--also", type=Path, action="append", default=[],
+                    help="a raw MERFISH run spread over several folders: another of its folders (repeat); the same"
+                         " folder on the shares beside INPUT's is found without it")
     ap.add_argument("--masks", help="a run saved field by field: the masks folder (relative to analysis/), or none")
     ap.add_argument("--library", help="a run saved field by field: the library, when it has several")
     ap.add_argument("--raw-images", default="-1",
@@ -629,7 +658,7 @@ def main(argv=None) -> int:
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         species=args.species,
         fields={"final_spots": args.final_spots, "score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
-                "masks": args.masks, "library": args.library, "work": args.work, "strict": args.strict,
+                "masks": args.masks, "library": args.library, "also": [str(p) for p in args.also], "work": args.work, "strict": args.strict,
                 "images": None if args.raw_images.lower() == "none" else [int(c) for c in args.raw_images.split(",")]},
         resume=args.resume,
     )

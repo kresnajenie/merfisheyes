@@ -173,6 +173,55 @@ class Run:
         }
 
 
+def _mount_points() -> list[str]:
+    """The mount points (/proc/mounts: read, nothing stat'ed — a share that hangs is not touched)."""
+    try:
+        lines = Path("/proc/mounts").read_text().splitlines()
+    except OSError:
+        return []
+    return sorted({ln.split()[1].replace("\\040", " ") for ln in lines if len(ln.split()) > 1})
+
+
+def locations(path: str | os.PathLike, also=(), wait: float = 20.0, silent: list | None = None) -> list[Path]:
+    """Every folder of one run: `path`, then the same folder path on the other mounts beside the
+    one it is on (a run spread over shares: /media/A/<run>, /media/B/<run>, …), then `also`.
+    Each share is asked at once and waited for up to `wait` s in all: one that does not answer
+    is left out (named in `silent`). A folder on no mount but / has no other locations."""
+    import threading
+
+    root = Path(path).expanduser().resolve()
+    out = [root]
+    mounts = _mount_points()
+    mine = max((m for m in mounts if m != "/" and (str(root) + "/").startswith(m.rstrip("/") + "/")),
+               key=len, default=None)
+    parent = str(Path(mine).parent) if mine else "/"
+    if mine and str(root) != mine and parent != "/":    # shares sit side by side: /media/*, /mnt/*, /Volumes/*
+        rel = root.relative_to(mine)
+        cands = [Path(m) / rel for m in mounts if m != mine and str(Path(m).parent) == parent]
+        seen: dict[Path, bool] = {}
+
+        def probe(c: Path) -> None:
+            try:
+                seen[c] = c.is_dir()
+            except OSError:
+                seen[c] = False
+
+        threads = [threading.Thread(target=probe, args=(c,), daemon=True) for c in cands]
+        for t in threads:
+            t.start()
+        end = time.time() + wait
+        for t in threads:
+            t.join(max(0.0, end - time.time()))
+        out += [c for c in cands if seen.get(c)]
+        if silent is not None:
+            silent += [str(Path(*c.parts[:len(Path(mine).parts)])) for c in cands if c not in seen]
+    for p in also or ():
+        q = Path(p).expanduser().resolve()
+        if q.is_dir() and q not in out:
+            out.append(q)
+    return out
+
+
 def _set_id(p: Path) -> str:
     m = SET_NAME.search(p.stem)
     return m.group(1) if m else p.stem

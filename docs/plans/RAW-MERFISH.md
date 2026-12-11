@@ -692,7 +692,7 @@ group 1 on bbfish124, 2–6 on Papaya2). But the run also holds the decoder's
 which name their columns (`header`, `header_cells`), and those are what is
 converted. Read from her files (2026-12-10, read only):
 - molecules are placed: `x_um_abs = 0.10833·x + corner` exactly, the same
-  corner in every group, 0.4 µm a plane — no field placement, no images;
+  corner in every group, 0.4 µm a plane — no field placement (images: 5c);
 - de-duplicated in overlaps (0.3 % same-gene pairs within 0.5 µm in a
   317 × 16 µm overlap) and filtered by score (≥ −0.75 in `FineSegmCorrect`,
   ≥ −1.5 in `final_spots4`);
@@ -772,7 +772,44 @@ files and picks the one the molecules were counted in (93 %; `fine3dsegm`
 4 %, nuclei 2 %); `prepare_merfish_run.build_outlines` takes each cell's
 own mask (`cell_masks`). The check reports it; `masks="none"` leaves it out.
 
-Left: **6** the whole run (the user's Desktop stress test, 0.5.7 `.mcpb`).
+**5c (images, and a run in several locations, 2026-12-11).** The user: a
+conversion uses everything the run holds — images too — unless told not to,
+and pointing at the run should be enough, wherever its parts are kept.
+Final spots were converted without images (4f said "no images"), and every
+reader took one folder. Her mosaics are `<round>__set<K>_col<c>.tiff` with
+no frame tag, several rounds in one folder, on three shares:
+`P1__HTT_CAG_B_polyA` (Papaya2), `A1_Htt_Nup98`, `A2_LamA_B`,
+`A3_SC35_gH2X` (Papaya1, two colours each; their `col-1` are PNGs) and
+`H24_MER2col` (bbfish124) — 8 channels, 15,181 × 14,235 px for set 1,
+float32, **transposed** against the spots (rows are y) at **every 3rd pixel**
+(0.327 µm), not the notebook's 5th. Built:
+- `raw_merfish.locations`: the run's folder, the same folder path on the
+  other mounts beside its own (from `/proc/mounts`, probed in threads for
+  20 s at most — four lab shares hang; they are named, not waited on) and
+  `--also` / `also=[…]`. Her run: Papaya2, Papaya1, **Papaya4** (only an
+  empty `mosaics/`; the NAS listing had missed it), bbfish124, bbfishdc21.
+  The baseline and field layouts search the extra locations for mosaics too;
+  a run with one location reads as before.
+- `raw_merfish_images`: names without a frame tag; one mosaic per round when
+  a folder holds several or sits at a location's top; the coarse fit tries
+  the transpose and the scale the mosaic's size says (when > 10 % from the
+  notebook's); the store's grid takes that resolution; a folder that cannot
+  place itself borrows the mapping of the folder on its canvas that measured
+  the most fields (it took the first); the contrast stretch's percentiles
+  from every 4th pixel (30 → 1.8 s a call on her mosaics).
+- `prepare_final` places mosaics (default all; `mosaics=[…]`, `[]` none);
+  the check lists the locations and each round and asks which.
+Set 1 of `final_spots4` with all 8 channels: 430.8 M molecules, 46 min on
+the shared server (images 25 of them, 4 workers beside the user's full run),
+9.4 GB peak, validated. Each round that placed itself found the same
+orientation (transposed, y flipped, 0.3273 µm/px, −0.12 to −0.15°); fields
+measured: LamA/B 109 of 156 (after: 0.03 µm median, 0.19 at most), SC35
+41, Htt/Nup98 15, H24 16; polyA (puncta) none, so placed as another round.
+In the viewer-free check, cell centres sit in their nuclei (inside the lamin
+rings). 2.1 GB of image for the set. Tests: 13 + 8 + 2 new; agent text.
+
+Left: **6** the whole run (the user's Desktop stress test, 0.5.7 `.mcpb`,
+started 2026-12-11 without images; with 0.5.8 they can be added).
 Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
 the `FineSegmCorrect` her traffic tables pair with) and whether a split
 cell counted in one field is deliberate. Her table's labels (Leiden, CAG

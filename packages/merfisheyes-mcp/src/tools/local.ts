@@ -46,6 +46,7 @@ type OpenArgs = {
   mosaics?: string[];
   score?: number;
   final_spots?: string;
+  also?: string[];
   decoded?: Record<string, string>;
   masks?: string;
   library?: string;
@@ -73,6 +74,7 @@ async function openAndDescribe(
     mosaics: a.mosaics,
     score: a.score,
     finalSpots: a.final_spots,
+    also: a.also,
     decoded: a.decoded,
     masks: a.masks,
     library: a.library,
@@ -164,6 +166,11 @@ export function registerLocalTools(server: McpServer) {
           .max(1000)
           .optional()
           .describe("Final spots: the version (folder) chosen, when the run holds several"),
+        also: z
+          .array(z.string().min(1).max(4096))
+          .max(20)
+          .optional()
+          .describe("Raw run spread over several folders (shares): its other folders. The same folder on the shares beside path's is found without this"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()

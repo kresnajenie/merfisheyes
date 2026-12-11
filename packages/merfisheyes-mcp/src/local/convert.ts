@@ -660,6 +660,9 @@ export interface ConvertOptions {
   score?: number;
   /** A decoder's final spots: which version (folder) of them to convert. */
   finalSpots?: string;
+  /** A raw run spread over several folders: its other folders (those on the
+   * shares beside the input's are found without this). */
+  also?: string[];
   /** … where a set was decoded twice: set → folder (relative to analysis/). */
   decoded?: Record<string, string>;
   /** … the masks folder (relative to analysis/), or "none". */
@@ -767,6 +770,7 @@ export async function convert(
     mosaics: opts.mosaics ? [...opts.mosaics].sort() : undefined,
     score: opts.score,
     finalSpots: opts.finalSpots,
+    also: opts.also?.length ? opts.also.map((p) => resolve(p)) : undefined,
     decoded: opts.decoded && Object.keys(opts.decoded).length ? opts.decoded : undefined,
     masks: opts.masks,
     library: opts.library,
@@ -884,6 +888,7 @@ export async function convert(
         : []),
       ...(options.score !== undefined ? ["--score", String(options.score)] : []),
       ...(options.finalSpots ? ["--final-spots", options.finalSpots] : []),
+      ...(options.also ?? []).flatMap((p) => ["--also", p]),
       ...Object.entries(options.decoded ?? {}).flatMap(([k, v]) => ["--decoded", `${k}=${v}`]),
       ...(options.masks ? ["--masks", options.masks] : []),
       ...(options.library ? ["--library", options.library] : []),

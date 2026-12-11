@@ -495,7 +495,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
                         mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
                         scratch: Path | None = None, notes: dict | None = None, cell_masks: dict | None = None,
-                        log=print):
+                        image_roots: list[Path] | None = None, log=print):
     # "auto" is worked out now and again before MapMyCells, hours later (meyes_common.idle_workers);
     # `cap` bounds writing the store (memory), not MapMyCells
     asked_workers = workers
@@ -525,7 +525,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
     if images and mosaics:   # a folder named wrong: say so now, not after the molecules
         import raw_merfish_images
 
-        have = {m.name for m in raw_merfish_images.find_mosaics(run)}
+        have = {m.name for m in raw_merfish_images.find_mosaics(run, image_roots)}
         if set(mosaics) - have:
             raise SystemExit(f"no mosaics folder {', '.join(sorted(set(mosaics) - have))} in {run.root.name}"
                              f" (it has: {', '.join(sorted(have)) or 'none'})")
@@ -574,7 +574,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
 
         import zarr
 
-        if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
+        if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers,
+                                             roots=image_roots, log=log):
             zarr.consolidate_metadata(str(store))
     if not mapmycells:
         return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)

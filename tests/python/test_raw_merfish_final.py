@@ -328,3 +328,22 @@ def test_the_check_says_where_the_outlines_come_from(tmp_path):
     make_final(tmp_path / "bare", sets=("1",))
     r = check(tmp_path / "bare")
     assert r["outlines"] is None and any("cells without outlines" in f for f in r["flags"])
+
+
+def test_the_check_lists_mosaics_in_every_location_of_the_run(tmp_path):
+    """Her run: spots on one share, mosaics on others (<round>__set<K>_col<c>.tiff) — each round
+    listed, and asked about; the default is all."""
+    make_final(tmp_path / "Papaya2" / "run", sets=("1",))
+    other = tmp_path / "Papaya1" / "run" / "mosaics"
+    other.mkdir(parents=True)
+    for n in ("A1_Htt_Nup98__set1_col0.tiff", "A1_Htt_Nup98__set1_col1.tiff", "A1_Htt_Nup98__set1_col0_annot.png",
+              "H24_MER2col__set1_col0.tiff", "H24_MER2col__set3_col0.tiff"):
+        (other / n).write_bytes(b"x")
+    r = rmf.check(tmp_path / "Papaya2" / "run", tmp_path / "work", {"also": [str(other.parent)]}, progress=lambda *_: None)
+    assert r["images"]["locations"] == [str(tmp_path / "Papaya2" / "run"), str(other.parent)]
+    got = {m["folder"]: m for m in r["images"]["mosaics"]}
+    assert sorted(got) == ["A1_Htt_Nup98", "H24_MER2col"] and got["A1_Htt_Nup98"]["channels"] == ["col0", "col1"]
+    q = next(q for q in r["questions"] if q["key"] == "mosaics")
+    assert q["suggest"] == "all" and "A1_Htt_Nup98" in q["text"]
+    bare = rmf.check(tmp_path / "Papaya2" / "run", tmp_path / "work", {}, progress=lambda *_: None)
+    assert bare["images"]["mosaics"] == [] and "no mosaics" in bare["images"]["note"]

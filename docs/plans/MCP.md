@@ -8,9 +8,11 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-10):
-- The package is at 0.5.7; npm has 0.5.6 (published by the user 2026-12-10).
-  0.5.7: a decoder's final spots, field by field (Sonia's layout,
+decisions taken, the steps with their gates. **Status (2026-12-11):
+- The package is at 0.5.8; npm has 0.5.6 (published by the user 2026-12-10).
+  0.5.8: a raw run's other locations (the same folder on the shares beside
+  it, found; `also=[…]` for others) searched for mosaics; final spots get
+  their images (RAW-MERFISH 5c). 0.5.7: a decoder's final spots, field by field (Sonia's layout,
   RAW-MERFISH 4f) — meyes_raw_check reads them (the versions, the score
   floor and stricter cutoffs, the panel by group, the estimate) and
   meyes_open_local converts the version chosen (`final_spots`). 0.5.6: a long job's workers are half the idle

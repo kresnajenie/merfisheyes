@@ -193,6 +193,12 @@ function askFinalRun(r: Record<string, unknown>): string[] {
   const qs = (r.questions ?? []) as Q[];
   const panel = (r.panel ?? {}) as { genes?: number; blanks?: number; groups?: number };
   const outlines = r.outlines as { from: string; near: number; fields_with_mask: number; fields: number } | null;
+  const images = (r.images ?? {}) as {
+    locations?: string[];
+    mosaics?: { folder: string; location: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number }[];
+  };
+  const mosaics = images.mosaics ?? [];
+  const places = images.locations ?? [String(r.run)];
   const cells = (r.cells ?? {}) as {
     segmented?: boolean;
     median?: number;
@@ -212,6 +218,10 @@ function askFinalRun(r: Record<string, unknown>): string[] {
     `Sets: all ${per.length} (${per.map((p) => `${p.set}: ${p.fields} fields, ~${(p.molecules_estimated / 1e6).toFixed(0)} M molecules`).join("; ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${version && !r.version_chosen ? ` (Sizes are ${r.version}'s; check again with final_spots once chosen.)` : ""}`,
   );
   if (score) q(score.text);
+  if (mosaics.length)
+    q(
+      `Images: ${mosaics.length} round(s) of mosaics in the run's ${places.length > 1 ? `${places.length} locations` : "folder"} — ${mosaics.map((m) => `${m.folder} (${m.channels.join(", ")}; ${m.sets} sets; +${m.store_gb} GB, about +${m.minutes} min)`).join("; ")}. By default all are placed under the cells, field by field, as one image with a channel per round and colour (the viewer shows up to 8 at once). Which (mosaics=[…]; [] for none)? Placed only if the person did not already say to leave images out.`,
+    );
   q(
     cells.segmented
       ? `Cell cutoff: the decoder assigned molecules to cells (${pct(cells.in_cells ?? 0)} in one; median ${cells.median ?? "?"} molecules per cell in the sample) — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`
@@ -232,11 +242,11 @@ function askFinalRun(r: Record<string, unknown>): string[] {
 
   return [
     "",
-    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder; there are no images to place (none are read). ${outlines ? `Cell outlines: from the run's own segmentation, ${outlines.from} (${Math.round(100 * outlines.near)}% of the sampled molecules lie in or within 2.5 µm of their cell; ${outlines.fields_with_mask} of ${outlines.fields} fields have a mask) — say so; masks="none" leaves them out.` : "No cell outlines (no segmentation of these cells was found in the run): cells are points."}`,
+    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder. ${places.length > 1 ? `The run is in ${places.length} locations (the same folder on the shares beside it, and any named with also): ${places.join(", ")} — say so; all are read. ` : ""}${mosaics.length ? "" : "No mosaics were found in it: no images. "}${outlines ? `Cell outlines: from the run's own segmentation, ${outlines.from} (${Math.round(100 * outlines.near)}% of the sampled molecules lie in or within 2.5 µm of their cell; ${outlines.fields_with_mask} of ${outlines.fields} fields have a mask) — say so; masks="none" leaves them out.` : "No cell outlines (no segmentation of these cells was found in the run): cells are points."}`,
     ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
     "Ask the person in ONE message, each with your recommendation (do not convert until they answer):",
     ...lines,
-    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), min_molecules, cluster, mapmycells, labels_from, metadata.`,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), ${mosaics.length ? "mosaics (the rounds chosen; [] for none), " : ""}also (only folders of the run the check did not list), min_molecules, cluster, mapmycells, labels_from, metadata.`,
     `The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list).${res.memory_free_gb !== undefined ? ` It needs the memory above (${res.memory_free_gb} GB is free now): on a shared computer, say so before starting.` : ""} Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.`,
   ];
 }
@@ -702,6 +712,11 @@ export function registerAnalysisTools(server: McpServer) {
           .max(1000)
           .optional()
           .describe("Final spots: the version (folder) to check, once the person has chosen"),
+        also: z
+          .array(z.string().min(1).max(4096))
+          .max(20)
+          .optional()
+          .describe("Raw run spread over several folders (shares): its other folders. The same folder on the shares beside path's is found without this"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()
@@ -720,13 +735,13 @@ export function registerAnalysisTools(server: McpServer) {
       }),
       annotations: { ...ACT, readOnlyHint: true, idempotentHint: true },
     },
-    async ({ path: p, genes, set, field_metric, plots, score, final_spots, decoded, masks, library, sets, fresh }) => {
+    async ({ path: p, genes, set, field_metric, plots, score, final_spots, also, decoded, masks, library, sets, fresh }) => {
       try {
         const folder = p.startsWith("~")
           ? join(homedir(), p.slice(1))
           : resolve(p);
         const job = await startRawCheck(folder, {
-          genes, set, field_metric, score, final_spots, decoded, masks, library, sets: sets?.join(","), fresh,
+          genes, set, field_metric, score, final_spots, also: also?.map((x) => resolve(x.startsWith("~") ? join(homedir(), x.slice(1)) : x)), decoded, masks, library, sets: sets?.join(","), fresh,
         });
 
         job.want = plots ?? null;

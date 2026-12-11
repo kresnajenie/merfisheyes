@@ -44,9 +44,12 @@ MOSAICS_DIR = "mosaics"
 # colour (col0, col-1: the last) anywhere in the name
 MOSAIC = re.compile(r"set[_-]?(?P<set>[0-9]+)(?!\d).*?(?:frame(?P<frame>[a-z]*\d*)|(?P<mid>middle\d*)).*?"
                     r"col[_-]?(?P<col>-?[0-9]+)\.tiff?$", re.I)
+# or no frame tag at all (<round>__set1_col0.tiff: one mosaic of the set, as another decoder writes it)
+PLAIN = re.compile(r"set[_-]?(?P<set>[0-9]+)(?!\d)[_-]*col[_-]?(?P<col>-?[0-9]+)\.tiff?$", re.I)
 UNSET = re.compile(r"(?:frame(?P<frame>[a-z]*\d*)|(?P<mid>middle\d*)).*?col[_-]?(?P<col>-?[0-9]+)\.tiff?$", re.I)
 PLACEMENT = "placement.json"   # beside mosaics already in their set's frame (raw_merfish_fields.py)
 RESC_GUESS = 5        # the notebook takes every 5th pixel
+SIZE_GUESS = 0.1      # a mosaic whose size says a scale this far from the notebook's: both are tried
 SEARCH_UM = 10.0      # the global search's grid
 SCALES = np.linspace(0.97, 1.05, 9)
 FINE_SCALE = 0.012    # ± around the best, per axis
@@ -77,16 +80,23 @@ class Mosaic:
 
 def _many_planes(m) -> bool:
     """A mosaic of many planes (frameall, middle5), not a single plane (frame20)."""
-    tag = (m["frame"] or m["mid"] or "").lower()
+    g = m.groupdict()
+    tag = (g.get("frame") or g.get("mid") or "").lower()
     return tag == "all" or tag.startswith("middle") or tag == ""
 
 
-def find_mosaics(run: rm.Run) -> list[Mosaic]:
-    """Folders of mosaics: any folder whose name says mosaic, in the run up to three levels
-    down — folders are walked, a folder of thousands of files is not (a run holds tens of
-    thousands of fit files)."""
-    ids = {s.id for s in run.sets}
-    folders, stack = [], [(run.root, 0)]
+def _mosaic_folders(root: Path) -> list[Path]:
+    """Folders whose name says mosaic: the root's own when it has any (a run on a slow share
+    is not walked), else any up to three levels down — folders are walked, a folder of
+    thousands of files is not (a run holds tens of thousands of fit files)."""
+    try:
+        top = sorted(Path(e.path) for e in os.scandir(root)
+                     if e.is_dir() and not e.name.startswith(".") and "mosaic" in e.name.lower())
+    except OSError:
+        return []
+    if top:
+        return top
+    folders, stack = [], [(root, 0)]
     while stack:
         d, depth = stack.pop()
         try:
@@ -98,23 +108,66 @@ def find_mosaics(run: rm.Run) -> list[Mosaic]:
                 folders.append(Path(e.path))
             elif depth < 3 and len(subs) < 2000:
                 stack.append((Path(e.path), depth + 1))
-    out = []
-    for folder in sorted(folders):
-        files: dict[str, dict[str, Path]] = {}
-        for p in sorted(folder.iterdir()):
-            m = MOSAIC.search(p.name)
-            sid = m and str(int(m["set"]))
-            if not m and len(ids) == 1 and (m := UNSET.search(p.name)):
-                sid = next(iter(ids))
-            if m and _many_planes(m) and sid in ids:
-                files.setdefault(sid, {})[f"col{m['col']}"] = p
-        if files:
-            channels = sorted({c for d in files.values() for c in d}, key=lambda c: int(c[3:]))
-            name = folder.parent.name if folder.name.lower() == MOSAICS_DIR else folder.name
+    return sorted(folders)
+
+
+def find_mosaics(run: rm.Run, roots: list[Path] | None = None) -> list[Mosaic]:
+    """The run's mosaics, in the folders named mosaic in `roots` (default: the run's own
+    folder; a run spread over shares: each of its locations, rm.locations). One per folder —
+    named after the folder holding `mosaics/` — or, when a folder holds several rounds
+    (A1_Htt_Nup98__set1_col0.tiff, A2_LamA_B__set1_col0.tiff) or sits at the top of a run
+    location, one per round, named by the text before the set."""
+    ids = {s.id for s in run.sets}
+    roots = [Path(r) for r in (roots or [run.root])]
+    out: list[Mosaic] = []
+    for root in roots:
+        for folder in _mosaic_folders(root):
+            rounds: dict[str, dict[str, dict[str, Path]]] = {}
+            try:
+                names = sorted(p.name for p in folder.iterdir())
+            except OSError:
+                continue
+            for n in names:
+                m = MOSAIC.search(n) or PLAIN.search(n)
+                sid = m and str(int(m["set"]))
+                if not m and len(ids) == 1 and (m := UNSET.search(n)):
+                    sid = next(iter(ids))
+                if m and _many_planes(m) and sid in ids:
+                    pre = n[:m.start()].rstrip("_-. ")
+                    rounds.setdefault(pre, {}).setdefault(sid, {})[f"col{m['col']}"] = folder / n
+            named = folder.parent.name if folder.name.lower() == MOSAICS_DIR else folder.name
+            by_round = len(rounds) > 1 or folder.parent in roots
             placed = folder / PLACEMENT
-            out.append(Mosaic(name, folder, channels, files,
-                              json.loads(placed.read_text()) if placed.exists() else {}))
+            placement = json.loads(placed.read_text()) if placed.exists() else {}
+            for pre, files in sorted(rounds.items()):
+                name = pre if by_round and pre else named
+                if any(o.name == name for o in out):    # the same name in two locations
+                    name = f"{name} ({root.parent.name})"
+                channels = sorted({c for d in files.values() for c in d}, key=lambda c: int(c[3:]))
+                out.append(Mosaic(name, folder, channels, files, placement))
     return out
+
+
+def tifffile_shape(path: Path) -> tuple[int, int]:
+    """A mosaic's pixels, from its header (the file is not read)."""
+    import tifffile
+
+    with tifffile.TiffFile(path) as t:
+        return tuple(t.series[0].shape[:2])
+
+
+def _size_guess(s: rm.SpotSet, shape) -> float:
+    """µm per mosaic pixel if the mosaic (`shape`, pixels) spans the set's fields."""
+    ext = (s.pos_px.max(0) + s.fov_size[1:3]) * s.xy_um
+    return float(np.sqrt(ext[0] * ext[1] / (shape[0] * shape[1])))
+
+
+def _guesses(s: rm.SpotSet, shape) -> list[float]:
+    """The scales to search around: the notebook's (every 5th pixel), and the one the mosaic's
+    size says when the two disagree (another decoder's mosaics: every 3rd pixel, …)."""
+    nb = s.xy_um * RESC_GUESS
+    by_size = _size_guess(s, shape)
+    return [nb] if abs(by_size / nb - 1) <= SIZE_GUESS else [nb, by_size]
 
 
 # ── placing one set ─────────────────────────────────────────────────────
@@ -133,16 +186,31 @@ def _xcorr(a, b, shape):
 
 
 def _contrast(m):
-    pos = m[m > 0]
+    # the stretch from every 4th pixel each way: the same percentiles, a sixteenth of the sort
+    # (a 15,000² mosaic: 30 s a call otherwise)
+    k = 4 if m.size > 4_000_000 else 1
+    pos = m[::k, ::k]
+    pos = pos[pos > 0]
     if not pos.size:
         return np.zeros_like(m)
     lo, hi = np.percentile(pos, [1, 99.5])
-    return np.log1p(np.clip(m, lo, hi) - lo)
+    t = m.dtype.type if m.dtype.kind == "f" else np.float32   # the mosaic's float32, not float64: 0.9 GB less a call
+    out = np.clip(m, t(lo), t(hi)).astype(t, copy=False)
+    out -= t(lo)
+    return np.log1p(out, out=out)
 
 
-def global_fit(mc: np.ndarray, xy: np.ndarray, w: np.ndarray, ext: np.ndarray, guess: float) -> dict:
-    """Axis flips, scale and offset of a mosaic (contrast-stretched, `mc`) against the cells'
-    density on a coarse grid. Scale: µm per mosaic pixel."""
+def orient(m: np.ndarray, g: dict) -> np.ndarray:
+    """A mosaic turned as the fit found it: transposed (its rows are the set's y), then flipped."""
+    m = m.T if g.get("transpose") else m
+    m = m[::-1] if g["flip"][0] else m
+    return m[:, ::-1] if g["flip"][1] else m
+
+
+def global_fit(mc: np.ndarray, xy: np.ndarray, w: np.ndarray, ext: np.ndarray, guess) -> dict:
+    """Orientation (a transpose, axis flips), scale and offset of a mosaic (contrast-stretched,
+    `mc`) against the cells' density on a coarse grid. Scale: µm per mosaic pixel, searched
+    around `guess` (one, or several to try)."""
     from scipy import ndimage
 
     g = SEARCH_UM
@@ -150,9 +218,8 @@ def global_fit(mc: np.ndarray, xy: np.ndarray, w: np.ndarray, ext: np.ndarray, g
     h, _, _ = np.histogram2d(xy[:, 0], xy[:, 1], bins=bins, range=[[0, bins[0] * g], [0, bins[1] * g]], weights=w)
     d = _norm(ndimage.gaussian_filter(np.log1p(h), 1.0), 25)
 
-    def score(fx, fy, sx, sy):
-        m = mc[::-1] if fx else mc
-        m = m[:, ::-1] if fy else m
+    def score(tr, fx, fy, sx, sy):
+        m = orient(mc, {"transpose": tr, "flip": [fx, fy]})
         m = _norm(ndimage.zoom(m, (sx / g, sy / g), order=1), 25)
         shape = (d.shape[0] + m.shape[0], d.shape[1] + m.shape[1])
         c = _xcorr(d, m, shape)
@@ -161,14 +228,15 @@ def global_fit(mc: np.ndarray, xy: np.ndarray, w: np.ndarray, ext: np.ndarray, g
         dj = j if j < d.shape[1] else j - shape[1]
         return float(c[i, j] / np.sqrt(d.size * m.size)), (di * g, dj * g)
 
-    tries = sorted(((*score(fx, fy, guess * k, guess * k), fx, fy, k) for fx in (0, 1) for fy in (0, 1)
-                    for k in SCALES), key=lambda t: -t[0])
-    peak, _, fx, fy, k = tries[0]
-    runner_up = next((t[0] for t in tries if (t[2], t[3]) != (fx, fy)), 0.0)
-    fine = max(((*score(fx, fy, guess * kx, guess * ky), kx, ky)
+    guesses = list(guess) if isinstance(guess, (list, tuple)) else [guess]
+    tries = sorted(((*score(tr, fx, fy, g0 * k, g0 * k), tr, fx, fy, g0, k) for g0 in guesses
+                    for tr in (0, 1) for fx in (0, 1) for fy in (0, 1) for k in SCALES), key=lambda t: -t[0])
+    peak, _, tr, fx, fy, g0, k = tries[0]
+    runner_up = next((t[0] for t in tries if (t[2], t[3], t[4]) != (tr, fx, fy)), 0.0)
+    fine = max(((*score(tr, fx, fy, g0 * kx, g0 * ky), kx, ky)
                 for kx in np.linspace(k - FINE_SCALE, k + FINE_SCALE, 5)
                 for ky in np.linspace(k - FINE_SCALE, k + FINE_SCALE, 5)), key=lambda t: t[0])
-    return {"flip": [int(fx), int(fy)], "um_per_px": [guess * fine[2], guess * fine[3]],
+    return {"flip": [int(fx), int(fy)], "transpose": int(tr), "um_per_px": [g0 * fine[2], g0 * fine[3]],
             "offset_um": [float(fine[1][0]), float(fine[1][1])], "peak": fine[0], "other_flips": runner_up}
 
 
@@ -276,30 +344,28 @@ def place_set(task: dict) -> dict:
     cells = [(f, xy[fid == f]) for f in np.unique(fid)]
     given = task.get("mapping")   # another folder's, on the same canvas: the same field positions
     if given:
-        g, best = {"flip": given["flip"]}, next(iter(ims))
+        g, best = {"flip": given["flip"], "transpose": given.get("transpose", 0)}, next(iter(ims))
         report = {"folder": task["folder"], "set": s.id, "placed_as": given["folder"], "flip": g["flip"],
                   "fields": len(centres)}
     else:
-        guess = s.xy_um * RESC_GUESS
+        guess = _guesses(s, canvas)
         fits = {c: global_fit(_contrast(m), xy, w, ext, guess) for c, m in ims.items()}
         best = max(fits, key=lambda c: fits[c]["peak"])
         g = fits[best]
         report = {"folder": task["folder"], "set": s.id, "channel_used": best, "global_peak": round(g["peak"], 3),
                   "flip": g["flip"], "um_per_px": [round(v, 4) for v in g["um_per_px"]]}
+        if g["transpose"]:
+            report["transposed"] = True
         if g["peak"] < MATCH:
             report["skipped"] = f"the mosaic does not match the set's cells (peak {g['peak']:.2f})"
             return {"report": report, "canvas": canvas}
 
-    def flip(m):
-        m = m[::-1] if g["flip"][0] else m
-        return m[:, ::-1] if g["flip"][1] else m
-
-    ims = {c: np.ascontiguousarray(flip(m)) for c, m in ims.items()}
+    ims = {c: np.ascontiguousarray(orient(m, g)) for c, m in ims.items()}
     if given:
         a, corr = np.array(given["a"]), np.array(given["corr"])
     else:
         a, corr = _fit_fields(_contrast(ims[best]), g, centres, cells, report)
-    mapping = {"folder": task["folder"], "flip": g["flip"], "a": a.tolist(), "corr": corr.tolist(),
+    mapping = {"folder": task["folder"], "flip": g["flip"], "transpose": g.get("transpose", 0), "a": a.tolist(), "corr": corr.tolist(),
                "own": not given and "warning" not in report}
 
     # sample onto the store's grid: x = x_set + dx, y = dy - y_set
@@ -350,15 +416,17 @@ def place_set(task: dict) -> dict:
 # ── the image element ───────────────────────────────────────────────────
 
 def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path, *,
-                 folders: list[str] | None = None, workers: int = 4, log=print) -> list[dict]:
-    """The run's mosaic folders (`folders` by name; None: all) as ONE image element of the
-    store — one channel per folder and colour (`H0_final col3`), each folder placed set by set
-    under the cells. Returns a report per folder and set."""
+                 folders: list[str] | None = None, workers: int = 4, roots: list[Path] | None = None,
+                 log=print) -> list[dict]:
+    """The run's mosaic folders (`folders` by name; None: all; looked for in `roots`, default
+    the run's folder) as ONE image element of the store — one channel per folder and colour
+    (`H0_final col3`), each folder placed set by set under the cells. Returns a report per
+    folder and set."""
     import zarr
 
     import prepare_folder
 
-    mosaics = find_mosaics(run)
+    mosaics = find_mosaics(run, roots)
     if folders is not None:
         unknown = sorted(set(folders) - {m.name for m in mosaics})
         if unknown:
@@ -378,7 +446,11 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
     x1 = max(b[2] + sh["dx"] for b, sh in boxes)
     y0 = min(sh["dy"] - b[3] for b, sh in boxes)
     y1 = max(sh["dy"] - b[1] for b, sh in boxes)
-    step = round(float(sets[0].xy_um * RESC_GUESS), 4)  # the mosaics' own resolution, about
+    # the mosaics' own resolution, about: the notebook's, or what their sizes say when they disagree
+    by_size = [_size_guess(s, tifffile_shape(m.files[s.id][c]))
+               for m in mosaics for s in sets if s.id in m.files for c in m.files[s.id]]
+    nb = float(sets[0].xy_um * RESC_GUESS)
+    step = round(float(np.median(by_size)) if by_size and abs(np.median(by_size) / nb - 1) > SIZE_GUESS else nb, 4)
     grid = {"x0": x0, "y0": y0, "step": step, "nx": int(np.ceil((x1 - x0) / step)), "ny": int(np.ceil((y1 - y0) / step))}
     def label(m, c):
         named = next((p["labels"][c] for p in m.placement.values() if c in p.get("labels", {})), None)
@@ -436,7 +508,7 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
     with ProcessPoolExecutor(max(1, min(workers, len(tasks), 4))) as pool:
         for t, o in zip(tasks, pool.map(place_set, tasks)):
             if o.get("mapping", {}).get("own"):
-                donors.setdefault(t["set"].id, []).append((o["canvas"], o["mapping"]))
+                donors.setdefault(t["set"].id, []).append((o["canvas"], o["mapping"], o["report"].get("reliable", 0)))
             if "block" in o and not o["mapping"]["own"] and any(
                     m.name != t["folder"] and t["set"].id in m.files for m in mosaics):
                 waiting.append((t, o))
@@ -445,8 +517,10 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
             write(o, n, len(tasks))
 
         def donor(t, o):
-            return next((m for c, m in donors.get(t["set"].id, []) if m["folder"] != t["folder"]
-                         and all(abs(a - b) <= CANVAS_PX for a, b in zip(c, o["canvas"]))), None)
+            # of the folders placed on the same canvas, the one that measured the most fields
+            fit = [(n, m) for c, m, n in donors.get(t["set"].id, []) if m["folder"] != t["folder"]
+                   and all(abs(a - b) <= CANVAS_PX for a, b in zip(c, o["canvas"]))]
+            return max(fit, key=lambda x: x[0])[1] if fit else None
 
         again = [({**t, "mapping": d}, o) for t, o in waiting if (d := donor(t, o))]
         for (t, _), o in zip(again, pool.map(place_set, [t for t, _ in again])):
@@ -482,7 +556,7 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
 
 
 def add_to_store(source: Path, folder: Path, *, folders: list[str] | None = None, workers: int = 4,
-                 log=print) -> list[dict]:
+                 roots: list[Path] | None = None, log=print) -> list[dict]:
     """A finished conversion gets the run's mosaics (`folders`; None: all) — sets and their
     places from the table's uns — then its stats.json and metadata (the person's answers
     kept) are brought up to date."""
@@ -506,7 +580,7 @@ def add_to_store(source: Path, folder: Path, *, folders: list[str] | None = None
     sets = [s for s in run.sets if s.id in shifts]
     if len(sets) != len(shifts):
         raise SystemExit(f"{run.root.name} lacks sets {sorted(set(shifts) - {s.id for s in sets})} of {store.name}")
-    reports = write_images(run, sets, shifts, store, folders=folders, workers=workers, log=log)
+    reports = write_images(run, sets, shifts, store, folders=folders, workers=workers, roots=roots, log=log)
     zarr.consolidate_metadata(str(store))
     stats_file = folder / "stats.json"
     if stats_file.exists():

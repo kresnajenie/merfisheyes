@@ -552,6 +552,7 @@ def write_mats(work: Path, sids: list[str], log=print) -> None:
 # molecule within 2.5 µm of a cell's voxels). Masks are read, never changed; molecules are never
 # assigned again.
 
+SECONDS_PER_MOSAIC_SET = 180  # one set of one round placed, one worker: Sonia's 15,000² px mosaics, 185 s (set 1, 2026-12-11)
 NEAR_UM = 2.5            # the lab's assignment distance (raw_merfish.ASSIGN_UM)
 MASKS_OK = 0.5           # a segmentation is the molecules' when at least this share lie near their label
 
@@ -756,6 +757,22 @@ def _cuts(scores: np.ndarray) -> list[float]:
     return out
 
 
+def find_images(sets: list[str], roots: list[Path]) -> list[dict]:
+    """The mosaics of these sets in the run's locations (raw_merfish_images.find_mosaics), as
+    the check lists them: what each adds to the store, and about how long placing takes."""
+    from types import SimpleNamespace
+
+    import raw_merfish as rm
+    import raw_merfish_images as rmi
+
+    run = SimpleNamespace(root=roots[0], sets=[SimpleNamespace(id=str(k)) for k in sets])
+    return [{"folder": m.name, "location": str(next((r for r in roots if m.folder.is_relative_to(r)), m.folder)),
+             "path": str(m.folder), "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1),
+             "store_gb": round(m.gb * rm.MOSAIC_STORE_RATIO, 1),
+             "minutes": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
+            for m in rmi.find_mosaics(run, roots)]
+
+
 def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> dict:
     """What the person hears before a conversion of final spots: the versions (the question
     when there are several), each set's fields and groups, the panel, the score and blank
@@ -900,6 +917,28 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
         else:
             flags.append(f"cells without outlines: {said[-1].split(' — ', 1)[-1] if said else 'no masks found'}")
 
+    # the run's other locations (the same folder on the shares beside it, and any named) and
+    # the mosaics in all of them: placed under the cells like any run's (raw_merfish_images)
+    progress(f"{path.name}: looking for the run's other locations and its mosaics")
+    silent: list[str] = []
+    where = rm.locations(path, opts.get("also") or (), silent=silent)
+    if silent:
+        flags.append(f"{len(silent)} share(s) beside {path.parent} did not answer, so were not searched for"
+                     f" this run's other folders: {', '.join(silent[:6])}")
+    mosaics = find_images(want, where)
+    images = {"locations": [str(p) for p in where], "mosaics": mosaics}
+    if mosaics:
+        n_ch = sum(len(m["channels"]) for m in mosaics)
+        questions.append(rf.question(
+            "mosaics", f"Images: {len(mosaics)} round(s) of mosaics (stitched images) in "
+            f"{len({m['location'] for m in mosaics})} location(s) — "
+            + "; ".join(f"{m['folder']} ({m['sets']} sets, {', '.join(m['channels'])}, {m['gb']} GB)" for m in mosaics)
+            + f". By default all are placed under the cells, field by field ({n_ch} channels; the viewer shows up to 8"
+            " at once) — about " + f"{sum(m['store_gb'] for m in mosaics):.0f} GB more in the store. Which to place"
+            " (mosaics=[…]; none: mosaics=[])?", [m["folder"] for m in mosaics], "all"))
+    else:
+        images["note"] = f"no mosaics in {', '.join(str(p) for p in where)}"
+
     res = rf.resources(Path(opts.get("output") or work))
     per_byte = len(sc) / max(read_bytes, 1)
 
@@ -931,7 +970,7 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
         "sample": {"set": sample_set, "fields": by_size, "molecules": int(len(sc)), "blank_share": float(bl.mean())},
         "score": {"floor": float(sc.min()), "cutoffs": rows, "cut": cut, "scored": bool(scored)},
         "cells": cells, "outlines": outlines, "frame": {"um_per_px": sc0["px"], "z_step_um": sc0["z_step"], "pixels": sc0["pixels"]},
-        "images": {"raw_stacks": False, "note": "the spots are placed already; no mosaic or raw stack is read"},
+        "images": images,
         "estimate": est, "estimate_first_two": cost(want[:2]) if len(want) > 2 else None,
         "resources": res, "plots": {}, "seconds": round(time.time() - t0),
     }
