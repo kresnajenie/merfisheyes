@@ -1,11 +1,16 @@
 /**
- * Decodes a SpatialData shapes element's GeoParquet (geometries as WKB) into
+ * Decodes a SpatialData shapes element's GeoParquet (geometries as WKB, or
+ * as GeoArrow in a file with a tile index) into
  * flat arrays, off the main thread: the outer ring of each polygon as x, y
  * pairs, where each polygon starts, and each polygon's id; or one point per
  * geometry, for a table whose cells have no coordinates of their own.
  */
 import * as Comlink from "comlink";
-import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
+import {
+  type FileMetaData,
+  parquetMetadataAsync,
+  parquetReadObjects,
+} from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 
 import {
@@ -14,6 +19,7 @@ import {
   outerRing,
   outerRingFromJson,
 } from "@/lib/spatialdata/wkb";
+import { shapeColumns } from "@/lib/spatialdata/shapesFile";
 
 export interface DecodedPolygons {
   /** x, y of every vertex, polygon after polygon (closing vertex dropped). */
@@ -31,30 +37,10 @@ export interface DecodedCentroids {
   ids: string[];
 }
 
-/**
- * The geometry column and the id column of a shapes GeoParquet: the
- * table's instance key when the file carries that column, else the
- * dataframe's index (when it is a column, not a stored range), else the
- * first plain column that is not the radius.
- */
+/** The rows of a whole shapes file: its geometry and its id column. */
 async function columnsOf(buffer: ArrayBuffer, preferredId?: string) {
   const metadata = await parquetMetadataAsync(buffer);
-  const kv = Object.fromEntries(
-    (metadata.key_value_metadata ?? []).map((e) => [e.key, e.value]),
-  );
-  const geoColumn = kv.geo ? JSON.parse(kv.geo).primary_column : "geometry";
-  const plain = metadata.schema.filter(
-    (s, i) => i > 0 && s.name !== geoColumn && !s.num_children,
-  );
-  const pandasIndex = kv.pandas
-    ? JSON.parse(kv.pandas).index_columns?.[0]
-    : undefined;
-  const idColumn: string | undefined =
-    (preferredId && plain.some((s) => s.name === preferredId)
-      ? preferredId
-      : undefined) ??
-    (typeof pandasIndex === "string" ? pandasIndex : undefined) ??
-    plain.find((s) => s.name !== "radius")?.name;
+  const { geoColumn, idColumn } = shapeColumns(metadata, preferredId);
   const rows = await parquetReadObjects({
     file: buffer,
     metadata,
@@ -63,6 +49,53 @@ async function columnsOf(buffer: ArrayBuffer, preferredId?: string) {
   });
 
   return { rows, geoColumn, idColumn };
+}
+
+/** Rows of a shapes file as flat arrays: each polygon's outer ring and id. */
+function pack(
+  rows: Record<string, any>[],
+  geoColumn: string,
+  idColumn: string | undefined,
+): DecodedPolygons {
+  const rings: Float64Array[] = [];
+  const ids: string[] = [];
+  let total = 0;
+
+  rows.forEach((row: any, i: number) => {
+    const g = row[geoColumn];
+    let ring =
+      g instanceof Uint8Array
+        ? outerRing(g)
+        : typeof g === "object"
+          ? outerRingFromJson(g)
+          : null;
+
+    if (!ring || ring.length < 6) return;
+    // Drop the closing vertex, which repeats the first
+    const n = ring.length / 2;
+
+    if (ring[0] === ring[(n - 1) * 2] && ring[1] === ring[(n - 1) * 2 + 1]) {
+      ring = ring.subarray(0, (n - 1) * 2);
+    }
+    rings.push(ring);
+    ids.push(idColumn ? String(row[idColumn]) : String(i));
+    total += ring.length / 2;
+  });
+  const coords = new Float32Array(total * 2);
+  const starts = new Uint32Array(rings.length + 1);
+  let v = 0;
+
+  rings.forEach((ring, i) => {
+    starts[i] = v;
+    coords.set(ring, v * 2);
+    v += ring.length / 2;
+  });
+  starts[rings.length] = v;
+
+  return Comlink.transfer({ coords, starts, ids }, [
+    coords.buffer,
+    starts.buffer,
+  ]);
 }
 
 const api = {
@@ -93,45 +126,37 @@ const api = {
 
   async decode(buffer: ArrayBuffer): Promise<DecodedPolygons> {
     const { rows, geoColumn, idColumn } = await columnsOf(buffer);
-    const rings: Float64Array[] = [];
-    const ids: string[] = [];
-    let total = 0;
 
-    rows.forEach((row: any, i: number) => {
-      const g = row[geoColumn];
-      let ring =
-        g instanceof Uint8Array
-          ? outerRing(g)
-          : typeof g === "object"
-            ? outerRingFromJson(g)
-            : null;
+    return pack(rows, geoColumn, idColumn);
+  },
 
-      if (!ring || ring.length < 6) return;
-      // Drop the closing vertex, which repeats the first
-      const n = ring.length / 2;
-
-      if (ring[0] === ring[(n - 1) * 2] && ring[1] === ring[(n - 1) * 2 + 1]) {
-        ring = ring.subarray(0, (n - 1) * 2);
-      }
-      rings.push(ring);
-      ids.push(idColumn ? String(row[idColumn]) : String(i));
-      total += ring.length / 2;
+  /**
+   * One row group of a file read by parts (tiledShapes.ts): `bytes` are the
+   * file's bytes from `offset`, covering the group's column chunks, and
+   * `metadata` the file's footer with this row group alone.
+   */
+  async decodeGroup(
+    bytes: ArrayBuffer,
+    offset: number,
+    metadata: FileMetaData,
+    geoColumn: string,
+    idColumn: string | undefined,
+  ): Promise<DecodedPolygons> {
+    const rows = await parquetReadObjects({
+      file: {
+        byteLength: offset + bytes.byteLength,
+        slice: (start: number, end?: number) =>
+          bytes.slice(
+            start - offset,
+            (end ?? offset + bytes.byteLength) - offset,
+          ),
+      },
+      metadata,
+      compressors,
+      columns: idColumn ? [geoColumn, idColumn] : [geoColumn],
     });
-    const coords = new Float32Array(total * 2);
-    const starts = new Uint32Array(rings.length + 1);
-    let v = 0;
 
-    rings.forEach((ring, i) => {
-      starts[i] = v;
-      coords.set(ring, v * 2);
-      v += ring.length / 2;
-    });
-    starts[rings.length] = v;
-
-    return Comlink.transfer({ coords, starts, ids }, [
-      coords.buffer,
-      starts.buffer,
-    ]);
+    return pack(rows, geoColumn, idColumn);
   },
 };
 

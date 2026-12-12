@@ -35,7 +35,9 @@ mapping.json names them, relative to the folder; that layout opens the same way.
 A SpatialData store that is there already is repaired where the viewer
 cannot read it as written: a shapes element stored as a directory of parquet
 parts or in the geoarrow encoding becomes one WKB file (the original kept
-as `shapes.parquet.parts`), image levels in chunks over 1024² are rewritten
+as `shapes.parquet.parts`), the cells' outlines get a tile index (SpatialData
+RFC 4 draft: `spatial/shapes.parquet`, read by the part in view; released
+spatialdata 0.8 does not read that element), image levels in chunks over 1024² are rewritten
 in 1024² chunks, and with --molecules-from-points a points element becomes
 the molecule folder (the store's own parquet points are not read).
 
@@ -282,6 +284,36 @@ def repair_shapes(store: Path, log) -> list[str]:
         log(f"  shapes/{el.name}: {len(gdf):,} geometries in shapes.parquet (the original kept as shapes.parquet.parts)")
         repaired.append(el.name)
     return repaired
+
+
+def tile_shapes(store: Path, log) -> list[str]:
+    """The cells' outlines (conventions.json: shapes.cellOutlineElements)
+    with a tile index (`write_shapes`), so the viewer reads the part in
+    view: an element of polygons in one `shapes.parquet` is written again,
+    its transformations kept. Circles and other elements stay as they are."""
+    tiled = []
+    for el in element_dirs(store, "shapes"):
+        attrs = (read_json(el / "zarr.json") or {}).get("attributes", {})
+        path = el / "shapes.parquet"
+        if el.name not in validate_store.CONVENTIONS["shapes"]["cellOutlineElements"]:
+            continue
+        if "spatial_index" in attrs or not path.is_file():
+            continue
+        import geopandas as gpd
+
+        gdf = gpd.read_parquet(path)
+        if "radius" in gdf.columns or not gdf.geom_type.isin(["Polygon", "MultiPolygon"]).all():
+            log(f"  shapes/{el.name}: not polygons alone; left as one file")
+            continue
+        # What repair_shapes kept of the original stays beside the new file
+        parts, aside = el / "shapes.parquet.parts", el.parent / f".{el.name}.parts"
+        if parts.exists():
+            parts.rename(aside)
+        write_shapes(store, el.name, gdf, log, transformations=attrs.get("coordinateTransformations"))
+        if aside.exists():
+            aside.rename(parts)
+        tiled.append(el.name)
+    return tiled
 
 
 def repair_image_chunks(store: Path, log, chunk: int = CHUNK) -> list[str]:
@@ -604,49 +636,159 @@ def mark_table(store: Path, region: str | None = None) -> None:
     )
 
 
-SHAPES_TILE_UM = 100.0  # shapes are written in tile order, in row groups of about this many
-SHAPES_ROW_GROUP = 8_192
+TILED_SHAPES_VERSION = "0.1.0-draft+parquet"  # the draft of SpatialData RFC 4 this writes
+TILED_SHAPES_ROW_GROUP = 5_000  # RFC 4, "File layout": row groups of about 5,000 shapes
+TILED_SHAPES_MIN_WITHIN = 0.5  # the tile is the smallest in which this share of the shapes fits whole
 
 
-def write_shapes(store: Path, name: str, gdf, log) -> None:
-    """A GeoDataFrame (index: the cells' instance ids) as `shapes/<name>`,
-    one GeoParquet file, as the spatialdata library writes it — into a store
-    that library may not read whole (our points element). Rows go in tile
-    order (100 µm tiles, by their centres) in row groups of 8,192, so a
-    region can be read by range (shapes-profile.md)."""
+def write_shapes(
+    store: Path,
+    name: str,
+    gdf,
+    log,
+    table: str | None = None,
+    row_group_rows: int = TILED_SHAPES_ROW_GROUP,
+    transformations: list | None = None,
+):
+    """A GeoDataFrame of polygons (index: the cells' instance ids) as
+    `shapes/<name>` with a tile index (SpatialData RFC 4 draft, "tiled
+    shapes"), laid out as the `spatialdata` reference implementation lays
+    it out (shapes-profile.md), with released packages only:
+
+      spatial/shapes.parquet   one file, GeoArrow, rows sorted by the tile
+                               of each shape's centroid; a row group starts
+                               at the start of a tile
+      spatial/tile_offsets/0   the row at which each tile starts
+      spatial/tile_bounds/0    the bounding box of each tile's shapes
+
+    `table` names the table that annotates the shapes, to be given only
+    when its rows are the shapes, in the order returned (RFC 4, "Table
+    annotating the shapes"); `transformations` are the element's
+    `coordinateTransformations` (the identity to `global` when not given).
+    Released spatialdata (0.8) does not read this element; the RFC's branch
+    does. Returns the order the rows were written in (new row i is `gdf`
+    row `order[i]`)."""
+    import io
+
     import numpy as np
-    import tempfile
-
-    import spatialdata
-    import zarr
-    from spatialdata.models import ShapesModel
-    from spatialdata.transformations import Identity
-
-    centre = gdf.geometry.centroid
-    tile = np.floor(centre.y.to_numpy() / SHAPES_TILE_UM) * 1e6 + np.floor(centre.x.to_numpy() / SHAPES_TILE_UM)
-    gdf = gdf.iloc[np.argsort(tile, kind="stable")]
-    with tempfile.TemporaryDirectory(dir=store.parent) as tmp:
-        spatialdata.SpatialData(
-            shapes={name: ShapesModel.parse(gdf, transformations={"global": Identity()})}
-        ).write(Path(tmp) / "s.zarr")
-        zarr.open_group(store, mode="a").require_group("shapes")
-        target = store / "shapes" / name
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.move(str(Path(tmp) / "s.zarr" / "shapes" / name), str(target))
-    _row_groups(target / "shapes.parquet", SHAPES_ROW_GROUP)
-    log(f"  shapes/{name}: {len(gdf):,} polygons")
-
-
-def _row_groups(path: Path, rows: int) -> None:
-    """Rewrite a parquet file in row groups of `rows`, its metadata (geo,
-    pandas) kept."""
     import pyarrow.parquet as pq
+    import shapely
+    import zarr
+    from zarr.codecs import BloscCodec
+    from zarr.codecs.numcodecs import Delta
 
-    table = pq.read_table(path)
-    tmp = path.with_suffix(".tmp")
-    pq.write_table(table, tmp, row_group_size=rows, compression="zstd")
-    tmp.replace(path)
+    geoms = gdf.geometry.to_numpy()
+    bounds = shapely.bounds(geoms)
+    bmin, bmax = bounds[:, :2], bounds[:, 2:]
+    centre = shapely.get_coordinates(shapely.centroid(geoms))
+
+    # The grid is the shapes' own: from the median shape's size, the tile
+    # grows by a quarter until half of the shapes lie whole within theirs
+    origin = np.floor(centre.min(axis=0))
+    size = float(np.median(np.max(bmax - bmin, axis=1)))
+    for _ in range(64):
+        shape = np.floor((centre.max(axis=0) - origin) / size).astype(np.int64) + 1
+        at = np.clip(np.floor((centre - origin) / size).astype(np.int64), 0, shape - 1)
+        lo = origin + at * size
+        within = float(np.mean(np.all((bmin >= lo) & (bmax <= lo + size), axis=1)))
+        if within >= TILED_SHAPES_MIN_WITHIN:
+            break
+        size *= 1.25
+    n_tiles = int(np.prod(shape))
+    tile = np.ravel_multi_index(tuple(at.T), tuple(shape))
+    order = np.argsort(tile, kind="stable")
+    tile = tile[order]
+    out = gdf.iloc[order]
+    out.attrs = {}  # a frame parsed by spatialdata carries its transform, which a file cannot
+    if (out.geom_type == "MultiPolygon").any():
+        # RFC 4: a column that mixes Polygon and MultiPolygon is written as MultiPolygon
+        out = out.set_geometry(
+            out.geometry.apply(lambda g: g if g.geom_type == "MultiPolygon" else shapely.MultiPolygon([g]))
+        )
+
+    root = zarr.open_group(store, mode="a")
+    root.require_group("shapes")
+    target = store / "shapes" / name
+    if target.exists():
+        shutil.rmtree(target)
+    group = zarr.open_group(target, mode="w", zarr_format=3)
+    spatial = group.require_group("spatial")
+
+    buffer = io.BytesIO()
+    out.to_parquet(buffer, geometry_encoding="geoarrow")
+    arrow = pq.read_table(buffer)
+    geometry = out.geometry.name
+    arrow = arrow.select([geometry] + [n for n in arrow.schema.names if n != geometry])
+    # Whole tiles to a row group until it holds `row_group_rows`; a tile of
+    # more than twice that is split
+    starts = np.flatnonzero(np.diff(tile, prepend=-1)).tolist() + [len(out)]
+    groups, cur = [], 0
+    for a, b in zip(starts[:-1], starts[1:]):
+        if b - a > 2 * row_group_rows:
+            if a > cur:
+                groups.append((cur, a))
+            groups += [(s, min(b, s + 2 * row_group_rows)) for s in range(a, b, 2 * row_group_rows)]
+            cur = b
+        elif b - cur >= row_group_rows:
+            groups.append((cur, b))
+            cur = b
+    if cur < len(out):
+        groups.append((cur, len(out)))
+    with pq.ParquetWriter(target / "spatial" / "shapes.parquet", arrow.schema, compression="zstd") as w:
+        for a, b in groups:
+            w.write_table(arrow.slice(a, b - a), row_group_size=b - a)
+
+    dtype = np.int32 if len(out) < 2**31 else np.int64
+    offsets = np.concatenate([[0], np.cumsum(np.bincount(tile, minlength=n_tiles))]).astype(dtype)
+    spatial.require_group("tile_offsets").create_array(
+        "0",
+        data=offsets,
+        chunks=(min(len(offsets), 65536),),
+        compressors=[BloscCodec(cname="zstd", clevel=5, shuffle="shuffle")],
+        filters=[Delta(dtype=np.dtype(dtype).str)],
+    )
+    boxes = np.full((n_tiles, 2, 2), np.nan)
+    first = np.flatnonzero(np.diff(tile, prepend=-1))
+    boxes[tile[first], 0] = np.minimum.reduceat(bmin[order], first, axis=0)
+    boxes[tile[first], 1] = np.maximum.reduceat(bmax[order], first, axis=0)
+    spatial.require_group("tile_bounds").create_array("0", data=boxes, chunks=(min(n_tiles, 65536), 2, 2))
+
+    axes = [{"name": a, "type": "space", "unit": "unit"} for a in ("x", "y")]
+    index = {
+        "version": TILED_SHAPES_VERSION,
+        "axes": ["x", "y"],
+        "levels": [
+            {"origin": origin.tolist(), "tile_size": [size, size], "grid_shape": [int(n) for n in shape]}
+        ],
+    }
+    if table:
+        index["table"] = table
+    index["spatialdata_extra"] = {"fraction_within_tile": within}
+    group.attrs.update(
+        {
+            "encoding-type": "ngff:shapes",
+            "axes": ["x", "y"],
+            "coordinateTransformations": transformations
+            or [
+                {
+                    "type": "identity",
+                    "input": {"name": "xy", "axes": axes},
+                    "output": {"name": "global", "axes": axes},
+                }
+            ],
+            "spatialdata_attrs": {"version": "0.4"},
+            "zarr_conventions": [
+                {
+                    "name": "spatial_index",
+                    "spec_url": "https://spatialdata-spec.scverse.org/rfcs/0004-tiled-shapes.html",
+                    "description": "Tiled shapes",
+                }
+            ],
+            "spatial_index": index,
+        }
+    )
+    log(f"  shapes/{name}: {len(out):,} polygons in {len(groups)} row groups, {n_tiles:,} tiles of {size:.1f}")
+    return order
 
 
 def write_store_from_adata(adata, store: Path, log, region: str | None = None) -> None:
@@ -820,6 +962,7 @@ def prepare(
 
         de_stats.write_de_stats(table, log)
         repair_shapes(store, log)
+        tile_shapes(store, log)
         repair_image_chunks(store, log)
         if molecules is None and molecules_from_points:
             parquet_points = [

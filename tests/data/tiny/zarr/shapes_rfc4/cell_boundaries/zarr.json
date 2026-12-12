@@ -1,0 +1,83 @@
+{
+  "attributes": {
+    "encoding-type": "ngff:shapes",
+    "axes": [
+      "x",
+      "y"
+    ],
+    "coordinateTransformations": [
+      {
+        "type": "identity",
+        "input": {
+          "name": "xy",
+          "axes": [
+            {
+              "name": "x",
+              "type": "space",
+              "unit": "unit"
+            },
+            {
+              "name": "y",
+              "type": "space",
+              "unit": "unit"
+            }
+          ]
+        },
+        "output": {
+          "name": "global",
+          "axes": [
+            {
+              "name": "x",
+              "type": "space",
+              "unit": "unit"
+            },
+            {
+              "name": "y",
+              "type": "space",
+              "unit": "unit"
+            }
+          ]
+        }
+      }
+    ],
+    "spatialdata_attrs": {
+      "version": "0.4"
+    },
+    "zarr_conventions": [
+      {
+        "name": "spatial_index",
+        "spec_url": "https://spatialdata-spec.scverse.org/rfcs/0004-tiled-shapes.html",
+        "description": "Tiled shapes"
+      }
+    ],
+    "spatial_index": {
+      "version": "0.1.0-draft+parquet",
+      "axes": [
+        "x",
+        "y"
+      ],
+      "levels": [
+        {
+          "origin": [
+            4.0,
+            6.0
+          ],
+          "tile_size": [
+            18.89000322389003,
+            18.89000322389003
+          ],
+          "grid_shape": [
+            5,
+            5
+          ]
+        }
+      ],
+      "table": "table",
+      "spatialdata_extra": {
+        "fraction_within_tile": 0.6
+      }
+    }
+  },
+  "zarr_format": 3,
+  "node_type": "group"
+}

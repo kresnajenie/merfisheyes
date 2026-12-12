@@ -137,8 +137,29 @@ export function centroidFromJson(g: any): [number, number] | null {
   return [x / n, y / n];
 }
 
-/** A GeoJSON Polygon's outer ring (the largest part of a MultiPolygon). */
+/**
+ * A polygon's outer ring (the largest part of a MultiPolygon), from the
+ * value a parquet reader gives: GeoJSON for a WKB column, or nested lists
+ * of `{x, y}` for a GeoArrow column (polygon: rings; multipolygon: parts).
+ */
 export function outerRingFromJson(g: any): Float64Array | null {
+  if (Array.isArray(g)) {
+    // GeoArrow: a ring is a list of {x, y}
+    const isRing = (r: any) => Array.isArray(r) && r[0] && "x" in r[0];
+    const rings: any[] = isRing(g[0]) ? [g[0]] : g.map((part: any) => part[0]);
+    const ring = rings.reduce(
+      (a, r) => (isRing(r) && r.length > a.length ? r : a),
+      [],
+    );
+    const out = new Float64Array(ring.length * 2);
+
+    for (let i = 0; i < ring.length; i++) {
+      out[i * 2] = ring[i].x;
+      out[i * 2 + 1] = ring[i].y;
+    }
+
+    return ring.length ? out : null;
+  }
   const ring =
     g?.type === "Polygon"
       ? g.coordinates[0]

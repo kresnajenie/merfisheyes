@@ -8,6 +8,27 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Tiled cell shapes (SpatialData RFC 4, draft).** A store whose cell
+  outlines carry a tile index — `spatial/shapes.parquet` sorted by tile, with
+  `tile_offsets` and `tile_bounds`, as the `spatialdata` reference
+  implementation writes it — is read by tile: only the row groups holding the
+  view are fetched, by byte range, as you pan and zoom, instead of the whole
+  file. Its GeoArrow geometry is read as written. Stores without the index
+  are read as before.
+
+### Changed
+
+- **Prepared stores carry tiled cell shapes.** `scripts/prepare.py` and the
+  scripts it runs (Xenium, MERSCOPE, a raw MERFISH run, a folder or an
+  existing store) now write the cells' outlines with the RFC 4 tile index, so
+  the viewer reads only the part in view. Cells without an outline stay in
+  the table. The released `spatialdata` library (0.8) does not read this
+  draft layout: open such a store there with
+  `read_zarr(store, selection=("tables", "points", "images"))`, and the
+  outlines as GeoParquet from `shapes/<name>/spatial/shapes.parquet`.
+
 ## [0.19.0] - 2026-12-07
 
 ### Added

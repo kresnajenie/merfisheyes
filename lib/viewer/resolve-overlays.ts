@@ -64,7 +64,7 @@ export interface OverlayEvents {
 /** The parts dropped beside the cells for a preview, already open. */
 export interface LocalOverlays {
   image: SpatialDataImage | null;
-  shapes: (() => Promise<unknown>) | null;
+  shapes: (() => Promise<unknown>) | object | null;
   molecules: SingleMoleculeDataset | null;
   /**
    * Molecules chosen to check the preview against, by the link a saved

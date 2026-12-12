@@ -20,6 +20,7 @@ import * as Comlink from "comlink";
 import { placesAsWritten, readCoordinateSystems } from "./coordinates";
 import { pointSiblingOf } from "./conventions";
 import { geometryTypes } from "./footprint";
+import { shapesFileKey } from "./shapesFile";
 import { elementNames } from "./store";
 
 import { hinted } from "@/lib/storage/ElementStore";
@@ -74,7 +75,7 @@ export async function readCellCentroids(
       `No spatial coordinates: ${cs.region} is not in the cells' frame${p.ok ? "" : ` (${p.reason})`}`,
     );
   }
-  const bytes = await sd.store.get(`/${source}/shapes.parquet`, {
+  const bytes = await sd.store.get(await shapesFileKey(sd, source), {
     signal: hinted({ tag: "shapes" }),
   });
 

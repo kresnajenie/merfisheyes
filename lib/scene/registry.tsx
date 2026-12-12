@@ -13,7 +13,7 @@ import type { SpatialDataStore } from "@/lib/spatialdata/store";
 import type { StandardizedDataset } from "@/lib/StandardizedDataset";
 import type { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
 import type { SpatialDataImage } from "@/lib/spatialdata/image";
-import type { CellPolygons } from "@/lib/spatialdata/shapes";
+import type { CellPolygons, ShapesSource } from "@/lib/spatialdata/shapes";
 import type { MoleculeLayerOptions } from "@/lib/webgl/MoleculeLayer";
 import type { DatasetLinkConfig } from "@/lib/config/dataset-links";
 
@@ -39,6 +39,7 @@ import {
   readCoordinateSystems,
 } from "@/lib/spatialdata/coordinates";
 import { cellShapesName, loadCellPolygons } from "@/lib/spatialdata/shapes";
+import { openTiledShapes } from "@/lib/spatialdata/tiledShapes";
 import { ShapesLayer } from "@/lib/spatialdata/ShapesLayer";
 import { elementNames } from "@/lib/spatialdata/store";
 import { MoleculeLayer } from "@/lib/webgl/MoleculeLayer";
@@ -51,8 +52,11 @@ import { MoleculeLayer } from "@/lib/webgl/MoleculeLayer";
 export interface OpenedElements {
   /** A multiscale image, drawn under everything else. */
   image?: SpatialDataImage;
-  /** Cell polygons, read the first time they are drawn. */
-  shapes?: () => Promise<CellPolygons>;
+  /**
+   * Cell polygons, read the first time they are drawn: all at once, or by
+   * tile from an element with a tile index.
+   */
+  shapes?: (() => Promise<CellPolygons>) | ShapesSource;
   /** Molecules in the Zarr points format, drawn a view at a time. */
   points?: SingleMoleculeDataset;
   /** Molecules as per-gene files (the legacy folder), drawn whole per gene. */
@@ -137,16 +141,22 @@ const shapes: ElementDefinition<"shapes"> = {
   open: async (store, name, { cells }) => {
     if (!cells) return null;
     await assertInCellsFrame(store, `shapes/${name}`);
+    const instanceIds = async () => {
+      const ids = await cells.adapter?.readInstanceIds?.();
+
+      if (!ids) throw new Error("The table names no cell ids");
+
+      return ids;
+    };
+    // An element with a tile index is read by tile, as the view needs it
+    const tiled = await openTiledShapes(store, name, instanceIds);
+
+    if (tiled) return tiled;
     let polygons: Promise<CellPolygons> | null = null;
 
     return () => {
-      polygons ??= (async () => {
-        const ids = await cells.adapter?.readInstanceIds?.();
-
-        if (!ids) throw new Error("The table names no cell ids");
-
-        return loadCellPolygons(store, name, ids);
-      })();
+      polygons ??= (async () =>
+        loadCellPolygons(store, name, await instanceIds()))();
       polygons.catch(() => {
         polygons = null;
       });

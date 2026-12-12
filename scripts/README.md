@@ -406,7 +406,10 @@ with `--url`), and checks that they sit where the cells are (a `WARN`
 otherwise). A store that is there already is repaired in place where the
 viewer cannot read it as written: shapes stored as a directory of parquet
 parts or in the geoarrow encoding are rewritten as one WKB
-`shapes.parquet` (the original kept as `shapes.parquet.parts`), image
+`shapes.parquet` (the original kept as `shapes.parquet.parts`), the cells'
+outlines get a tile index (SpatialData RFC 4 draft: `spatial/shapes.parquet`
+with `tile_offsets` and `tile_bounds`, read by the part in view; the released
+`spatialdata` 0.8 does not read that element), image
 levels in chunks over 1024² are rewritten in 1024² chunks with the same
 codecs, and `--molecules-from-points` turns the store's parquet points
 element into the tiled one. Dependencies for all of this: `pip install -r
