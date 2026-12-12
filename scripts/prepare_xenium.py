@@ -11,7 +11,8 @@ cell table, and writes
 
   <folder>/<name>.zarr/   the SpatialData store (Zarr v3): tables/table with a
                           CSC copy of X, shapes/cell_boundaries and
-                          nucleus_boundaries (one GeoParquet each), images/
+                          nucleus_boundaries (one GeoParquet each, the cells'
+                          with a tile index: SpatialData RFC 4 draft), images/
                           (1024² chunks, a pyramid; when present),
                           points/molecules (tiled, straight from
                           transcripts.parquet, flat on the cells' plane)

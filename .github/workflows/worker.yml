@@ -1,0 +1,203 @@
+name: Pipeline image
+
+# The preparation pipeline as it ships: the worker image Fargate runs
+# (worker/Dockerfile: scripts/ with the packages pinned in
+# scripts/requirements.txt) and the copy of scripts/ the MCP package carries.
+# A pull request builds the image and runs the pipeline's tests inside it; a
+# merge to develop also pushes it to the staging repository and runs one
+# small job on Fargate (docs/server-side-ingestion/ci.md). Production is not
+# touched from here.
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - "worker/**"
+      - "scripts/**"
+      - "docs/specs/**"
+      - "tests/python/**"
+      - "tests/data/tiny/**"
+      - "packages/merfisheyes-mcp/scripts/bundle-python.mjs"
+      - ".github/workflows/worker.yml"
+  push:
+    branches: [develop]
+    paths:
+      - "worker/**"
+      - "scripts/**"
+      - "docs/specs/**"
+      - "tests/python/**"
+      - "tests/data/tiny/**"
+      - "packages/merfisheyes-mcp/scripts/bundle-python.mjs"
+      - ".github/workflows/worker.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A deploy to staging is not cut short by the next merge
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: us-west-2
+  STAGING_REPOSITORY: merfisheyes-worker-staging
+  # The tag the staging job definition runs (merfisheyes-ingest-staging)
+  STAGING_TAG: one-pipeline
+  STAGING_BUCKET: merfisheyes-staging
+  JOB_QUEUE: merfisheyes-ingest
+  JOB_DEFINITION: merfisheyes-ingest-staging
+  SMOKE_DATASET: ds_ci_smoke
+
+jobs:
+  image:
+    name: Build the image and test the pipeline inside it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The build itself is a test: its last step runs prepare.py --help in
+      # the image, so a file or a package missing from it stops here
+      - name: Build the worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: worker/Dockerfile
+          load: true
+          tags: merfisheyes-worker:ci
+          build-args: PIPELINE_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The image's own scripts/ and packages, the repository's tests (and
+      # the few files beside them that the tests read)
+      - name: Run the pipeline's tests inside the image
+        run: |
+          docker run --rm --entrypoint sh \
+            -v "$PWD/tests:/app/tests:ro" -v "$PWD/lib:/app/lib:ro" \
+            -v "$PWD/scripts/testdata:/app/scripts/testdata:ro" \
+            -v "$PWD/app/docs:/app/app/docs:ro" -v "$PWD/README.md:/app/README.md:ro" \
+            merfisheyes-worker:ci -c '
+              set -e
+              "$PREPARE_PYTHON" -m pip install -q --no-cache-dir --target /tmp/pytest pytest
+              cd /tmp && PYTHONPATH=/tmp/pytest:/app "$PREPARE_PYTHON" -m pytest /app/tests/python \
+                -q -p no:cacheprovider -rs'
+
+      # What `npm publish` puts in the MCP package (python/): the same
+      # scripts must start from there, with the same packages
+      - name: The MCP package's copy of the pipeline starts
+        run: |
+          node packages/merfisheyes-mcp/scripts/bundle-python.mjs
+          docker run --rm --entrypoint sh \
+            -v "$PWD/packages/merfisheyes-mcp/python:/bundle:ro" \
+            merfisheyes-worker:ci -c '
+              set -e
+              "$PREPARE_PYTHON" /bundle/scripts/prepare.py --help > /dev/null
+              "$PREPARE_PYTHON" /bundle/scripts/metadata/build_metadata.py --help > /dev/null
+              "$PREPARE_PYTHON" /bundle/scripts/meyes_analysis.py --help > /dev/null'
+
+  reference:
+    name: Tiled shapes beside the spatialdata reference (RFC 4)
+    runs-on: ubuntu-latest
+    env:
+      # The RFC's branch, not on PyPI while the RFC is a draft
+      # (scripts/testdata/make-tiny-tiled-shapes.py)
+      REFERENCE: "spatialdata @ git+https://github.com/LucaMarconato/spatialdata@fbc498c32c1fa00f92f0a4ba3c9cedfa27f91001"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the reference implementation
+        run: pip install "$REFERENCE" pytest
+
+      - name: Our writer beside its writer, and under its reader
+        run: |
+          python -c "import spatialdata._io.spatial_index._shapes"  # else the test would be skipped
+          python -m pytest tests/python/test_tiled_shapes.py -q -rs
+
+  staging:
+    name: Push to staging and run one job on Fargate
+    needs: image
+    # After a merge to develop (or by hand, from develop), once the role
+    # exists: docs/server-side-ingestion/ci.md
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
+      && vars.AWS_STAGING_DEPLOY_ROLE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # the role is assumed through GitHub's OIDC token; no stored keys
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_STAGING_DEPLOY_ROLE }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - id: version
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The same build as above (from its cache); the commit's own tag stays
+      # in the repository as the image to go back to
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: worker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.STAGING_REPOSITORY }}:${{ env.STAGING_TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.STAGING_REPOSITORY }}:${{ env.STAGING_TAG }}-${{ steps.version.outputs.short }}
+          build-args: PIPELINE_VERSION=${{ github.sha }}
+          cache-from: type=gha
+
+      - name: Run the tiny MERSCOPE export through Fargate
+        run: |
+          set -euo pipefail
+          aws s3 cp tests/data/tiny/merscope/tiny "s3://$STAGING_BUCKET/raw/$SMOKE_DATASET/" --recursive --only-show-errors
+          cat > overrides.json <<EOF
+          {"environment": [
+            {"name": "DATASET_ID", "value": "$SMOKE_DATASET"},
+            {"name": "DATASET_KIND", "value": "single_cell"},
+            {"name": "AWS_S3_BUCKET", "value": "$STAGING_BUCKET"},
+            {"name": "PROCESSING_PARAMS", "value": "{\"pipeline\":\"prepare\"}"}
+          ]}
+          EOF
+          job=$(aws batch submit-job --job-name "ci-smoke-${GITHUB_SHA::7}" --job-queue "$JOB_QUEUE" \
+            --job-definition "$JOB_DEFINITION" --container-overrides file://overrides.json \
+            --query jobId --output text)
+          echo "job $job"
+          for _ in $(seq 90); do  # 30 minutes
+            status=$(aws batch describe-jobs --jobs "$job" --query 'jobs[0].status' --output text)
+            echo "  $status"
+            case "$status" in SUCCEEDED) break ;; FAILED) break ;; esac
+            sleep 20
+          done
+          if [ "$status" != SUCCEEDED ]; then
+            aws batch describe-jobs --jobs "$job" --query 'jobs[0].{reason:statusReason,container:container.reason,log:container.logStreamName}'
+            exit 1
+          fi
+
+      - name: The store it wrote is this commit's
+        run: |
+          set -euo pipefail
+          aws s3 cp "s3://$STAGING_BUCKET/datasets/$SMOKE_DATASET/stats.json" stats.json --only-show-errors
+          aws s3 cp "s3://$STAGING_BUCKET/datasets/$SMOKE_DATASET/mapping.json" mapping.json --only-show-errors
+          cat stats.json
+          python3 - <<'EOF'
+          import json, os
+          stats = json.load(open("stats.json"))
+          assert stats.get("pipeline") == os.environ["GITHUB_SHA"], stats.get("pipeline")
+          assert stats.get("cells") and stats.get("genes"), stats
+          assert json.load(open("mapping.json")).get("cells"), "mapping.json names no store"
+          EOF

@@ -99,17 +99,20 @@ def test_an_export_becomes_a_store_with_polygons_and_molecules(tmp_path):
     assert table["region"] == "cell_boundaries" and table["instance_key"] == "cell_id"
     assert nodes["tables/table/X"]["attributes"]["encoding-type"] == "csc_matrix"
     assert nodes["tables/table/X"]["attributes"]["shape"] == [CELLS, GENES]  # the blanks are gone
-    assert (store / "shapes" / "cell_boundaries" / "shapes.parquet").is_file()
+    # The polygons carry a tile index (SpatialData RFC 4 draft)
+    assert "spatial_index" in nodes["shapes/cell_boundaries"]["attributes"]
+    assert (store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet").is_file()
     # The molecules went straight from detected_transcripts.csv into a tiled points element
     assert nodes["points/molecules"]["attributes"]["points:version"]
     assert nodes["points/molecules"]["attributes"]["points:n_points"] == 3000
     assert not (folder / "sources").exists() and (export / "detected_transcripts.csv").exists()
     assert json.loads((folder / "mapping.json").read_text()) == {"cells": "region_R1.zarr"}
 
-    # Read back by the library that wrote it: the polygons are the cells', one each, on plane 1
-    sdata = spatialdata.read_zarr(store, selection=("tables", "shapes"))
-    adata = sdata.tables["table"]
-    polys = sdata.shapes["cell_boundaries"]
+    # Read back from outside: the table by the library that wrote it, the
+    # tiled polygons (which released spatialdata does not read) as GeoParquet:
+    # they are the cells', one each, on plane 1
+    adata = spatialdata.read_zarr(store, selection=("tables",)).tables["table"]
+    polys = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet")
     assert adata.n_obs == len(polys) == CELLS
     assert set(adata.obs["cell_id"]) == set(polys.index)
     assert all(abs(p.bounds[2] - p.bounds[0] - 14) < 1e-6 for p in polys.geometry)  # r = 6 + 1

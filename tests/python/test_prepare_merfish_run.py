@@ -107,13 +107,15 @@ def test_outlines_from_the_masks(tmp_path):
     t = table(store)
     attrs = zarr.open_group(store / "tables" / "table", mode="r").attrs
     assert (attrs["region"], attrs["region_key"], attrs["instance_key"]) == ("cell_boundaries", "region", "cell_id")
-    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "shapes.parquet")
+    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet")
     assert len(shapes) == truth["cells"] == t.n_obs
     assert set(shapes.index) == set(t.obs["cell_id"])
     import pyarrow.parquet as pq
 
-    meta = pq.ParquetFile(store / "shapes" / "cell_boundaries" / "shapes.parquet").metadata
-    assert b"geo" in meta.metadata and meta.num_row_groups == -(-len(shapes) // 8192)
+    meta = pq.ParquetFile(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet").metadata
+    assert b"geo" in meta.metadata
+    index = zarr.open_group(store / "shapes" / "cell_boundaries", mode="r").attrs["spatial_index"]
+    assert index["version"] == "0.1.0-draft+parquet" and len(index["levels"]) == 1
     # each outline sits on its cell, in the store's (flipped, shifted) frame
     centre = np.array([g.centroid.coords[0] for g in shapes.loc[t.obs_names].geometry])
     assert np.median(np.hypot(*(centre - t.obsm["spatial"]).T)) < 1.0

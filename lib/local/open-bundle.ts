@@ -2,7 +2,7 @@ import type { LocalBundle } from "./classify-bundle";
 import type { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
 import type { StandardizedDataset } from "@/lib/StandardizedDataset";
 import type { SpatialDataImage } from "@/lib/spatialdata/image";
-import type { CellPolygons } from "@/lib/spatialdata/shapes";
+import type { CellPolygons, ShapesSource } from "@/lib/spatialdata/shapes";
 import type { StoreMetadata } from "@/lib/spatialdata/metadata";
 
 import { joinedStoreFileMap, partFileMap, partFiles } from "./classify-bundle";
@@ -19,7 +19,7 @@ export interface OpenedBundle {
   molecules?: SingleMoleculeDataset;
   image?: SpatialDataImage;
   /** The cells' polygons, read when first drawn. */
-  shapes?: () => Promise<CellPolygons>;
+  shapes?: (() => Promise<CellPolygons>) | ShapesSource;
   /** The store's dataset metadata, from its root attributes. */
   metadata?: StoreMetadata | null;
 }

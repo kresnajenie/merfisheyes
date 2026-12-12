@@ -10,7 +10,7 @@ export type CheckOverlay = DatasetLinkConfig & {
 };
 import type { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
 import type { SpatialDataImage } from "@/lib/spatialdata/image";
-import type { CellPolygons } from "@/lib/spatialdata/shapes";
+import type { CellPolygons, ShapesSource } from "@/lib/spatialdata/shapes";
 import type { StoreMetadata } from "@/lib/spatialdata/metadata";
 
 import { create } from "zustand";
@@ -30,7 +30,7 @@ interface LocalBundleState {
   anchorId: string | null;
   molecules: SingleMoleculeDataset | null;
   image: SpatialDataImage | null;
-  shapes: (() => Promise<CellPolygons>) | null;
+  shapes: (() => Promise<CellPolygons>) | ShapesSource | null;
   /** What the dropped store says about itself (its root attributes). */
   metadata: StoreMetadata | null;
   /**

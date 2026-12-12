@@ -4,6 +4,8 @@
 !worker/requirements.txt
 !worker/entrypoint.py
 !scripts/*.py
+# The metadata writer prepare.py calls (worker/Dockerfile copies it)
+!scripts/metadata/*.py
 !scripts/requirements.txt
 !docs/specs/schemas/*.json
 # scripts/validate_store.py reads this one at import, so prepare.py cannot

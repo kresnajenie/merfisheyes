@@ -51,7 +51,7 @@ export default function PreparePage() {
 │   │                              placed among the cells by its scale and translation
 │   ├── points/molecules/          the molecules, straight from the transcripts table: a tiled
 │   │                              points element (docs/points-zarr-spec.md) streamed by view
-│   └── shapes/cell_boundaries/    the polygons, when you have them: one GeoParquet file
+│   └── shapes/cell_boundaries/    the polygons, when you have them: one GeoParquet file with a tile index
 ├── sources/                      the image folder and the transcripts table the store was made from
 └── mapping.json                   { "cells": "sample.zarr" }`}
         </pre>
@@ -314,7 +314,7 @@ OK   mapping.json: names the store only`}
                     {`sample/
 ├── Xenium.zarr/
 │   ├── tables/table/              counts (+ layers/X_csc), cell metadata, obsm/spatial in microns
-│   ├── shapes/cell_boundaries/    one GeoParquet each
+│   ├── shapes/cell_boundaries/    one GeoParquet each (the cells' with a tile index)
 │   ├── shapes/nucleus_boundaries/
 │   ├── images/morphology_focus/   1024² chunks, 6 levels
 │   └── points/molecules/          transcripts.parquet, tiled, flat on the cells' plane
@@ -398,7 +398,7 @@ OK   mapping.json: names the store only`}
                     {`sample/
 ├── region_R1.zarr/
 │   ├── tables/table/              counts without blanks, CSC; the metadata and categories as columns
-│   ├── shapes/cell_boundaries/    each cell's polygon on one z-plane (--z), one GeoParquet
+│   ├── shapes/cell_boundaries/    each cell's polygon on one z-plane (--z), one GeoParquet with a tile index
 │   └── points/molecules/          detected_transcripts, tiled, flat on the cells' plane
 └── mapping.json                   { "cells": "region_R1.zarr" }`}
                   </pre>
@@ -524,6 +524,9 @@ python scripts/prepare_visium.py outs/ sample/ --bins 8 16           # Visium HD
             repairs it in place: a shapes element stored as a directory of
             parquet parts, or in the geoarrow encoding, becomes one WKB file
             (the original stays beside it as <code>shapes.parquet.parts</code>);
+            the cells&apos; outlines get a tile index (SpatialData RFC 4, a
+            draft), so the viewer reads only the part in view — the released{" "}
+            <code>spatialdata</code> library does not read that element yet;
             image levels in chunks over 1024² are rewritten in 1024² chunks; and{" "}
             <code>--molecules-from-points</code> turns the store&apos;s own
             parquet points element into the tiled one the viewer streams. The
