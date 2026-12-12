@@ -12,7 +12,7 @@ import {
 import { createDatasetStoreInstance } from "@/lib/stores/createDatasetStore";
 import { createLayersStoreInstance } from "@/lib/stores/createLayersStore";
 import { createSingleMoleculeStoreInstance } from "@/lib/stores/createSingleMoleculeStore";
-import { channelVisibilityChanges } from "@/lib/hooks/useSyncImageChannels";
+import { channelChanges } from "@/lib/hooks/useSyncImageChannels";
 
 /**
  * Split-screen sync is offered for what the two panels have open, never for
@@ -28,7 +28,11 @@ const none = { cells: false, molecules: false, labelled: false, image: false };
 /** Each kind of panel, by what its stores hold once it has loaded. */
 const PANELS: Record<string, PanelContent> = {
   "cell folder (/viewer)": { ...none, cells: true },
-  "cell folder with linked molecules": { ...none, cells: true, molecules: true },
+  "cell folder with linked molecules": {
+    ...none,
+    cells: true,
+    molecules: true,
+  },
   "store with cells": { ...none, cells: true },
   "store with cells and points": { ...none, cells: true, molecules: true },
   "store with cells and an image": { ...none, cells: true, image: true },
@@ -75,19 +79,31 @@ describe("split-screen sync follows what each panel has open", () => {
     ["store with points only", "store with points only", "molecules"],
     // Hidden before: molecules in a store beside a molecule folder
     ["store with points only", "molecule folder (/sm-viewer)", "molecules"],
-    ["cell folder with linked molecules", "store with cells and points", "molecules"],
+    [
+      "cell folder with linked molecules",
+      "store with cells and points",
+      "molecules",
+    ],
     // Shown before but synced nothing: an image's channels
     [
       "image (/image-viewer, or a store with only one)",
       "image (/image-viewer, or a store with only one)",
       "image",
     ],
-    ["store with cells and an image", "image (/image-viewer, or a store with only one)", "image"],
+    [
+      "store with cells and an image",
+      "image (/image-viewer, or a store with only one)",
+      "image",
+    ],
     // Hidden before: cells beside molecules share their genes
     ["store with cells", "molecule folder (/sm-viewer)", "genes"],
     ["molecule folder (/sm-viewer)", "cell folder (/viewer)", "genes"],
     ["cell folder (/viewer)", "store with points only", "genes"],
-    ["cell folder with linked molecules", "molecule folder (/sm-viewer)", "genes"],
+    [
+      "cell folder with linked molecules",
+      "molecule folder (/sm-viewer)",
+      "genes",
+    ],
   ] as const)("%s beside %s syncs %s", (left, right, kind) => {
     const caps = syncCapabilities(PANELS[left], PANELS[right]);
 
@@ -171,25 +187,31 @@ describe("a panel's content is read from its stores as the sync hooks read them"
   });
 });
 
-describe("image sync carries which channels are on, matched by label", () => {
-  const ch = (label: string, visible: boolean) => ({ label, visible });
+describe("image sync carries how channels are drawn, matched by label", () => {
+  const ch = (label: string, visible: boolean) => ({
+    label,
+    visible,
+    color: "#ffffff",
+    min: 0,
+    max: 255,
+  });
 
   it("turns the other image's channels on and off as this one's", () => {
     expect(
-      channelVisibilityChanges(
+      channelChanges(
         [ch("DAPI", true), ch("CD3", true), ch("CD8", false)],
         [ch("DAPI", true), ch("CD3", false), ch("CD8", true)],
       ),
     ).toEqual([
-      { index: 1, visible: true },
-      { index: 2, visible: false },
+      { index: 1, patch: { visible: true } },
+      { index: 2, patch: { visible: false } },
     ]);
   });
 
   it("matches by label, so two images share what they have in common", () => {
     // A 3-channel panel beside a 6-channel one, in another order
     expect(
-      channelVisibilityChanges(
+      channelChanges(
         [ch("CD3", true), ch("DAPI", false), ch("CD8", false)],
         [
           ch("DAPI", true),
@@ -201,20 +223,40 @@ describe("image sync carries which channels are on, matched by label", () => {
         ],
       ),
     ).toEqual([
-      { index: 0, visible: false },
-      { index: 3, visible: true },
+      { index: 0, patch: { visible: false } },
+      { index: 3, patch: { visible: true } },
+    ]);
+  });
+
+  it("carries a channel's colour, display window and slider span", () => {
+    expect(
+      channelChanges(
+        [
+          {
+            ...ch("DAPI", true),
+            color: "#3d7dff",
+            min: 120,
+            max: 900,
+            range: [0, 2000] as [number, number],
+          },
+        ],
+        [ch("DAPI", true)],
+      ),
+    ).toEqual([
+      {
+        index: 0,
+        patch: { color: "#3d7dff", min: 120, max: 900, range: [0, 2000] },
+      },
     ]);
   });
 
   it("leaves a channel only one image has as it is", () => {
-    expect(
-      channelVisibilityChanges([ch("CD3", true)], [ch("Ki67", false)]),
-    ).toEqual([]);
+    expect(channelChanges([ch("CD3", true)], [ch("Ki67", false)])).toEqual([]);
   });
 
   it("has nothing to do when both already agree, so a mirrored change stops", () => {
     const same = [ch("DAPI", true), ch("CD3", false)];
 
-    expect(channelVisibilityChanges(same, same)).toEqual([]);
+    expect(channelChanges(same, same)).toEqual([]);
   });
 });
