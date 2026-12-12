@@ -213,4 +213,20 @@ describe("the store, as columns are opened", () => {
     expect(decoded?.os).toEqual({ celltype: ["microglia"] });
     expect(decoded?.sc).toBe("all");
   });
+
+  it("matches All by default once switched on, and says Any in the link", () => {
+    const store = createVisualizationStoreInstance();
+    const s = () => store.getState();
+
+    s().setSelectionCombine("any");
+    s().setSelectAcrossColumns(true);
+    expect(s().selectionCombine).toBe("all");
+
+    s().setSelectedColumn("celltype");
+    s().toggleCelltype("microglia");
+    s().setSelectedColumn("region");
+    s().setSelectionCombine("any");
+
+    expect(decodeCellVizState(encodeCellVizState(s() as any)!)?.sc).toBe("any");
+  });
 });

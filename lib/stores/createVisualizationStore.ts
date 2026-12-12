@@ -275,7 +275,8 @@ const initialState = {
   selectedColumn: null,
   selectedCelltypes: new Set<string>(),
   otherSelections: {} as Record<string, string[]>,
-  selectionCombine: "any" as SelectionCombine,
+  // Cells in all the kept columns' selections, until the legend says Any
+  selectionCombine: "all" as SelectionCombine,
   colorColumn: null as string | null,
   selectAcrossColumns: readSelectAcrossColumns(),
   numericalScaleMin: VISUALIZATION_CONFIG.SCALE_BAR_DEFAULT_MIN,
@@ -592,10 +593,11 @@ export function createVisualizationStoreInstance() {
 
     setSelectAcrossColumns: (on) => {
       writeSelectAcrossColumns(on);
-      // Off, what was kept for the other columns goes with it
+      // On, a new selection matches All; off, what was kept for the other
+      // columns goes with it
       set(
         on
-          ? { selectAcrossColumns: true }
+          ? { selectAcrossColumns: true, selectionCombine: "all" }
           : { selectAcrossColumns: false, otherSelections: {} },
       );
     },

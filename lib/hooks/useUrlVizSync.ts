@@ -173,7 +173,9 @@ export async function applyCellVizState(
     }
     store.setOtherSelections(kept);
   }
-  if (decoded.sc === "all") store.setSelectionCombine("all");
+  // Links made when Any was the default carry no sc
+  if (decoded.os)
+    store.setSelectionCombine(decoded.sc === "all" ? "all" : "any");
 
   if (decoded.m && Array.isArray(decoded.m)) {
     const validModes = decoded.m.filter(

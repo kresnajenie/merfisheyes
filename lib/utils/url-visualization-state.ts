@@ -16,7 +16,7 @@ export interface CellVizUrlState {
   ct?: string[]; // selectedCelltypes
   os?: Record<string, string[]>; // otherSelections: column -> values
   cc?: string; // colorColumn: the continuous column the cells are coloured by
-  sc?: "all"; // selectionCombine, when not "any"
+  sc?: "any" | "all"; // selectionCombine, with os (a link without it means "any")
   m?: VisualizationMode[]; // mode array
   gs?: [number, number]; // [geneScaleMin, geneScaleMax]
   ns?: [number, number]; // [numericalScaleMin, numericalScaleMax]
@@ -197,7 +197,7 @@ export function encodeCellVizState(
 
   if (Object.keys(os).length > 0) {
     obj.os = os;
-    if (state.selectionCombine === "all") obj.sc = "all";
+    obj.sc = state.selectionCombine;
   }
 
   // Only include mode if not default ["celltype"]

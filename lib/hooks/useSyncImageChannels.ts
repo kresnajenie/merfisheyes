@@ -11,31 +11,49 @@ import { useSplitScreenStore } from "../stores/splitScreenStore";
 import { encodeImageState } from "../spatialdata/imageUrlState";
 import { scheduleUrlUpdate } from "../utils/url-state-writer";
 
+type SyncedChannel = Pick<
+  ImageChannel,
+  "label" | "visible" | "color" | "min" | "max" | "range"
+>;
+
 /**
- * What to change in `to` so its channels are on and off as `from`'s are,
- * matched by label: two different images share what they have in common
- * (DAPI is DAPI in both), and a channel only one has is left as it is.
+ * What to change in `to` so its channels are drawn as `from`'s are (on or
+ * off, colour, display window and the sliders' span), matched by label: two
+ * different images share what they have in common (DAPI is DAPI in both),
+ * and a channel only one has is left as it is.
  */
-export function channelVisibilityChanges(
-  from: Pick<ImageChannel, "label" | "visible">[],
-  to: Pick<ImageChannel, "label" | "visible">[],
-): { index: number; visible: boolean }[] {
-  const on = new Map(from.map((c) => [c.label, c.visible]));
+export function channelChanges(
+  from: SyncedChannel[],
+  to: SyncedChannel[],
+): { index: number; patch: Partial<ImageChannel> }[] {
+  const byLabel = new Map(from.map((c) => [c.label, c]));
 
   return to.flatMap((c, index) => {
-    const visible = on.get(c.label);
+    const source = byLabel.get(c.label);
 
-    return visible === undefined || visible === c.visible
-      ? []
-      : [{ index, visible }];
+    if (!source) return [];
+    const patch: Partial<ImageChannel> = {};
+
+    if (source.visible !== c.visible) patch.visible = source.visible;
+    if (source.color !== c.color) patch.color = source.color;
+    if (source.min !== c.min) patch.min = source.min;
+    if (source.max !== c.max) patch.max = source.max;
+    if (
+      source.range &&
+      (source.range[0] !== c.range?.[0] || source.range[1] !== c.range?.[1])
+    ) {
+      patch.range = [source.range[0], source.range[1]];
+    }
+
+    return Object.keys(patch).length ? [{ index, patch }] : [];
   });
 }
 
 /**
- * Bidirectional sync of which image channels are on, between the left
- * panel's image layer and the right one's. Active when syncEnabled and both
- * panels have an image (`available`, from useSyncCapabilities). Colours,
- * windows and the camera stay each panel's own.
+ * Bidirectional sync of how image channels are drawn (on or off, colour,
+ * display window), between the left panel's image layer and the right one's.
+ * Active when syncEnabled and both panels have an image (`available`, from
+ * useSyncCapabilities). The camera stays each panel's own.
  *
  * As the other sync hooks: turning sync on brings the right panel to the
  * left's; a link with sync=1 first lets each panel apply its own img= / rimg=
@@ -68,13 +86,13 @@ export function useSyncImageChannels(
       slot: "image" | "rightImage",
     ) => {
       if (settling || applying) return;
-      const changes = channelVisibilityChanges(from.channels, to.channels);
+      const changes = channelChanges(from.channels, to.channels);
 
       if (!changes.length) return;
       applying = true;
       try {
-        for (const { index, visible } of changes) {
-          to.setChannel(index, { visible });
+        for (const { index, patch } of changes) {
+          to.setChannel(index, patch);
         }
       } finally {
         applying = false;
@@ -83,7 +101,7 @@ export function useSyncImageChannels(
     };
 
     // A layer pushes every change it makes (contrast found, a tile in); the
-    // comparison makes the ones that aren't about visibility cost nothing,
+    // comparison makes the ones that change nothing drawn cost nothing,
     // and a mirrored change coming back finds nothing left to do
     const offLeft = left.subscribe(() => mirror(left, right, "rightImage"));
     const offRight = right.subscribe(() => mirror(right, left, "image"));

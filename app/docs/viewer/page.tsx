@@ -236,11 +236,11 @@ export default function ViewerPage() {
             </li>
             <li>
               <b>A selection across columns</b> — switch on{" "}
-              <b>Keep selection</b> in the Celltype panel, and
-              what you tick in one column stays when you open another, so you
-              can select microglia and a region together. <b>Any</b> shows the
-              cells in either, <b>All</b> only the cells in both. The cells are
-              filled in the open column&apos;s colours with a border in the
+              <b>Keep selection</b> in the Celltype panel, and what you tick in
+              one column stays when you open another, so you can select
+              microglia and a region together. <b>All</b> (the default) shows
+              only the cells in both, <b>Any</b> the cells in either. The cells
+              are filled in the open column&apos;s colours with a border in the
               other&apos;s.
             </li>
             <li>
@@ -327,8 +327,13 @@ export default function ViewerPage() {
         <Prose>
           <p>
             <b>Split screen</b> opens a second dataset next to the first —
-            single cell or single molecule, in any combination — with the camera
-            and the selection kept in step between the two.
+            single cell or single molecule, in any combination. Switch on{" "}
+            <b>sync</b> (the button on the divider) and what you choose and how
+            it is drawn follow from one panel to the other: the gene, column and
+            cell types, dot size, opacity and colour scale of the cells; the
+            molecule genes and their colours, sizes and shapes; the cell
+            outlines; and the image&apos;s channels, colours and bounds. Each
+            panel keeps its own camera.
           </p>
         </Prose>
       </DocSection>
@@ -338,9 +343,9 @@ export default function ViewerPage() {
           <p>
             The page&apos;s address follows what you do: the selected gene,
             column and cell types, the molecule genes, the image&apos;s
-            channels, colours and bounds, and — once you pan, zoom or rotate
-            — where the camera is. <b>Copy link to this view</b> (top right)
-            and anyone opening it sees the same thing, from the same spot.
+            channels, colours and bounds, and — once you pan, zoom or rotate —
+            where the camera is. <b>Copy link to this view</b> (top right) and
+            anyone opening it sees the same thing, from the same spot.
           </p>
         </Prose>
       </DocSection>

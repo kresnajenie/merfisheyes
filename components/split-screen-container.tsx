@@ -20,6 +20,7 @@ import { useSyncSingleMoleculeVisualization } from "@/lib/hooks/useSyncSingleMol
 import { useSyncLabelledMoleculeVisualization } from "@/lib/hooks/useSyncLabelledMoleculeVisualization";
 import { useSyncImageChannels } from "@/lib/hooks/useSyncImageChannels";
 import { useSyncCellMoleculeGenes } from "@/lib/hooks/useSyncCellMoleculeGenes";
+import { useSyncShapesLayer } from "@/lib/hooks/useSyncShapesLayer";
 import { useSplitUrlParams } from "@/lib/hooks/useSplitUrlParams";
 
 /** A viewer page that can split: the split's state is kept in the URL. */
@@ -80,6 +81,7 @@ export function SplitScreenContainer({ children }: SplitScreenContainerProps) {
   );
   useSyncImageChannels(rightPanelStores.layersStore, syncable.image);
   useSyncCellMoleculeGenes(rightPanelStores, syncable.genes);
+  useSyncShapesLayer(rightPanelStores.layersStore);
 
   // Always render the same DOM tree so {children} (ThreeScene) never unmounts.
   // When not in split mode, the left panel takes 100% width and the right panel

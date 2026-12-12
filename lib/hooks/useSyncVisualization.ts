@@ -12,20 +12,70 @@ import { useVisualizationStore } from "../stores/visualizationStore";
 import { useDatasetStore } from "../stores/datasetStore";
 import { useSplitScreenStore } from "../stores/splitScreenStore";
 
-type SyncFields = Pick<
-  VisualizationState,
-  | "selectedColumn"
-  | "selectedCelltypes"
-  | "selectedGene"
-  | "colorPalette"
-  | "coexpressEnabled"
-  | "selectedGene2"
-  | "coexpressSwapped"
-  | "hiddenCelltypes"
->;
+/**
+ * How the cells are drawn: copied as they are, whatever the two datasets
+ * hold. The camera, 2D/3D, rotation and flips stay each panel's own (two
+ * stores need not share a frame).
+ */
+const DISPLAY_FIELDS = [
+  "sizeScale",
+  "alphaScale",
+  "colormap",
+  "scLayerVisible",
+  "hideZeroExpression",
+  "whiteBackground",
+  "selectedSizeMultiplier",
+  "greyedOutSizeMultiplier",
+  "greyedOutAlpha",
+  "unselectedFadeZoom",
+  "unselectedShapesAlpha",
+  "shapesShowWidthMm",
+  "expressionAlphaMin",
+  "expressionAlphaMax",
+  "pointSizeMultiplierMin",
+  "pointSizeMultiplierMax",
+  "targetPx",
+  "geneScaleMode",
+] as const;
+
+/**
+ * The colour scale's bounds. Each panel finds its own when its gene or
+ * column changes (three-scene's autoscale); with sync on, the panel the
+ * change came from keeps its bounds and the other takes them.
+ */
+const SCALE_FIELDS = [
+  "geneScaleMin",
+  "geneScaleMax",
+  "numericalScaleMin",
+  "numericalScaleMax",
+] as const;
+
+type DisplayField =
+  | (typeof DISPLAY_FIELDS)[number]
+  | (typeof SCALE_FIELDS)[number];
+
+type SyncFields = Pick<VisualizationState, DisplayField> &
+  Pick<
+    VisualizationState,
+    | "selectedColumn"
+    | "selectedCelltypes"
+    | "selectedGene"
+    | "colorPalette"
+    | "coexpressEnabled"
+    | "selectedGene2"
+    | "coexpressSwapped"
+    | "hiddenCelltypes"
+  >;
 
 function pickSyncFields(state: VisualizationState): SyncFields {
+  const display = {} as Pick<VisualizationState, DisplayField>;
+
+  for (const f of [...DISPLAY_FIELDS, ...SCALE_FIELDS]) {
+    (display as Record<string, unknown>)[f] = state[f];
+  }
+
   return {
+    ...display,
     selectedColumn: state.selectedColumn,
     selectedCelltypes: state.selectedCelltypes,
     selectedGene: state.selectedGene,
@@ -84,9 +134,7 @@ async function loadColumnOnDemand(
   if (datasetHasColumnLoaded(dataset, column)) return true;
   if (!dataset.adapter) return false;
 
-  const toastId = toast.loading(
-    `Sync: Loading cluster column "${column}"...`,
-  );
+  const toastId = toast.loading(`Sync: Loading cluster column "${column}"...`);
 
   try {
     let newClusters: Array<{
@@ -258,13 +306,21 @@ export function useSyncVisualization(
               }
               // If loadColumnOnDemand failed, toast was already shown there
             } else {
-              const numerical = isNumericalColumn(targetDataset, column, overrides);
+              const numerical = isNumericalColumn(
+                targetDataset,
+                column,
+                overrides,
+              );
 
               targetStore.getState().setSelectedColumn(column, numerical);
 
               // Re-apply celltypes after column change (setSelectedColumn clears them)
               if (!numerical) {
-                const targetValues = getColumnValues(targetDataset, column, overrides);
+                const targetValues = getColumnValues(
+                  targetDataset,
+                  column,
+                  overrides,
+                );
 
                 for (const ct of sourceFields.selectedCelltypes) {
                   if (targetValues.has(ct)) {
@@ -288,7 +344,11 @@ export function useSyncVisualization(
           const column = sourceFields.selectedColumn;
 
           if (column && datasetHasColumnLoaded(targetDataset, column)) {
-            const targetValues = getColumnValues(targetDataset, column, overrides);
+            const targetValues = getColumnValues(
+              targetDataset,
+              column,
+              overrides,
+            );
             const prevCelltypes = prevFields?.selectedCelltypes ?? new Set();
             const currentTargetCelltypes = targetState.selectedCelltypes;
 
@@ -364,9 +424,7 @@ export function useSyncVisualization(
 
           if (gene2) {
             if (!datasetHasGene(targetDataset, gene2)) {
-              throttledToast(
-                `Gene "${gene2}" not found in the other dataset`,
-              );
+              throttledToast(`Gene "${gene2}" not found in the other dataset`);
             } else {
               targetStore.getState().setSelectedGene2(gene2);
             }
@@ -376,18 +434,14 @@ export function useSyncVisualization(
         }
 
         // 3c. coexpressEnabled toggle
-        if (
-          sourceFields.coexpressEnabled !== prevFields?.coexpressEnabled
-        ) {
+        if (sourceFields.coexpressEnabled !== prevFields?.coexpressEnabled) {
           targetStore
             .getState()
             .setCoexpressEnabled(sourceFields.coexpressEnabled);
         }
 
         // 3d. coexpressSwapped (color channel swap)
-        if (
-          sourceFields.coexpressSwapped !== prevFields?.coexpressSwapped
-        ) {
+        if (sourceFields.coexpressSwapped !== prevFields?.coexpressSwapped) {
           targetStore
             .getState()
             .setCoexpressSwapped(sourceFields.coexpressSwapped);
@@ -400,7 +454,11 @@ export function useSyncVisualization(
           const column = sourceFields.selectedColumn;
 
           if (column && datasetHasColumnLoaded(targetDataset, column)) {
-            const targetValues = getColumnValues(targetDataset, column, overrides);
+            const targetValues = getColumnValues(
+              targetDataset,
+              column,
+              overrides,
+            );
             // Only sync colors for celltypes that exist in both datasets
             const currentTargetPalette = targetState.colorPalette;
             const newPalette = { ...currentTargetPalette };
@@ -428,6 +486,22 @@ export function useSyncVisualization(
             }
           }
         }
+
+        // 5. How the cells are drawn, and the colour scale's bounds. A panel
+        // that autoscales after a synced gene change hands its bounds back
+        // the same way, so the two end on one scale.
+        const patch: Partial<SyncFields> = {};
+        const current = targetStore.getState();
+
+        for (const f of [...DISPLAY_FIELDS, ...SCALE_FIELDS]) {
+          if (
+            sourceFields[f] !== prevFields?.[f] &&
+            current[f] !== sourceFields[f]
+          ) {
+            (patch as Record<string, unknown>)[f] = sourceFields[f];
+          }
+        }
+        if (Object.keys(patch).length) targetStore.setState(patch);
       } finally {
         syncingRef.current = false;
       }

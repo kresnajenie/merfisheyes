@@ -1,7 +1,10 @@
 "use client";
 
 import type { SingleMoleculeVisualizationStore } from "../stores/createSingleMoleculeVisualizationStore";
-import type { SingleMoleculeVisualizationState } from "../stores/createSingleMoleculeVisualizationStore";
+import type {
+  GeneVisualization,
+  SingleMoleculeVisualizationState,
+} from "../stores/createSingleMoleculeVisualizationStore";
 import type { SingleMoleculeStore } from "../stores/createSingleMoleculeStore";
 import type { SingleMoleculeDataset } from "../SingleMoleculeDataset";
 
@@ -12,16 +15,21 @@ import { useSingleMoleculeVisualizationStore } from "../stores/singleMoleculeVis
 import { useSingleMoleculeStore } from "../stores/singleMoleculeStore";
 import { useSplitScreenStore } from "../stores/splitScreenStore";
 
-type SMSyncFields = {
-  selectedGenes: Map<
-    string,
-    { gene: string; color: string; localScale: number }
-  >;
+/** The molecule layer's own settings, copied as they are. */
+const LAYER_FIELDS = [
+  "globalScale",
+  "moleculeOpacity",
+  "showAssigned",
+  "showUnassigned",
+  "smLayerVisible",
+] as const;
+
+type LayerField = (typeof LAYER_FIELDS)[number];
+
+type SMSyncFields = Pick<SingleMoleculeVisualizationState, LayerField> & {
+  selectedGenes: Map<string, GeneVisualization>;
   selectedGenesLegend: Set<string>;
-  geneDataCache: Map<
-    string,
-    { gene: string; color: string; localScale: number }
-  >;
+  geneDataCache: Map<string, GeneVisualization>;
 };
 
 function pickSMSyncFields(
@@ -31,8 +39,51 @@ function pickSMSyncFields(
     selectedGenes: state.selectedGenes,
     selectedGenesLegend: state.selectedGenesLegend,
     geneDataCache: state.geneDataCache,
+    globalScale: state.globalScale,
+    moleculeOpacity: state.moleculeOpacity,
+    showAssigned: state.showAssigned,
+    showUnassigned: state.showUnassigned,
+    smLayerVisible: state.smLayerVisible,
   };
 }
+
+/** A gene's style, whether it is shown or hidden in the legend. */
+function geneViz(
+  fields: Pick<SMSyncFields, "selectedGenes" | "geneDataCache">,
+  gene: string,
+): GeneVisualization | undefined {
+  return fields.selectedGenes.get(gene) ?? fields.geneDataCache.get(gene);
+}
+
+type SMState = SingleMoleculeVisualizationState;
+
+/** A gene's style, field by field, and the setter that changes each. */
+const GENE_STYLE: {
+  [K in keyof GeneVisualization]?: (
+    s: SMState,
+    gene: string,
+    value: GeneVisualization[K],
+  ) => void;
+} = {
+  color: (s, g, v) => s.setGeneColor(g, v),
+  localScale: (s, g, v) => s.setGeneLocalScale(g, v),
+  showAssigned: (s, g, v) => s.setGeneShowAssigned(g, v),
+  showUnassigned: (s, g, v) => s.setGeneShowUnassigned(g, v),
+  assignedShape: (s, g, v) => s.setGeneAssignedShape(g, v),
+  unassignedShape: (s, g, v) => s.setGeneUnassignedShape(g, v),
+  unassignedColor: (s, g, v) => s.setGeneUnassignedColor(g, v),
+  unassignedLocalScale: (s, g, v) => s.setGeneUnassignedLocalScale(g, v),
+};
+
+const LAYER_SETTERS: {
+  [K in LayerField]: (s: SMState, value: SMState[K]) => void;
+} = {
+  globalScale: (s, v) => s.setGlobalScale(v),
+  moleculeOpacity: (s, v) => s.setMoleculeOpacity(v),
+  showAssigned: (s, v) => s.setShowAssigned(v),
+  showUnassigned: (s, v) => s.setShowUnassigned(v),
+  smLayerVisible: (s, v) => s.setSmLayerVisible(v),
+};
 
 function getSMDataset(
   store: SingleMoleculeStore | typeof useSingleMoleculeStore,
@@ -57,7 +108,8 @@ function throttledToast(message: string) {
 
 /**
  * Bidirectional sync between left (global) and right (panel) SM visualization stores.
- * Syncs gene selection and colors. Active when syncEnabled and both panels
+ * Syncs gene selection, each gene's style, and the layer's dot size, opacity,
+ * assigned/unassigned switches and visibility. Active when syncEnabled and both panels
  * have molecules open (`available`, from useSyncCapabilities): a molecule
  * dataset, a SpatialData store's points, or a cell dataset's linked molecules,
  * which all live in the panel's molecule store.
@@ -152,20 +204,42 @@ export function useSyncSingleMoleculeVisualization(
           }
         }
 
-        // Detect color changes for existing genes
-        const prevCache = prevFields?.geneDataCache ?? new Map();
-
-        for (const gene of sourceFields.selectedGenesLegend) {
-          const prevViz = prevCache.get(gene);
-          const currViz = sourceFields.geneDataCache.get(gene);
+        // The layer's own settings (before the genes': switching assigned or
+        // unassigned for the layer sets every gene's too)
+        for (const field of LAYER_FIELDS) {
+          const value = sourceFields[field];
 
           if (
-            prevViz &&
-            currViz &&
-            prevViz.color !== currViz.color &&
-            targetState.selectedGenesLegend.has(gene)
+            value !== prevFields?.[field] &&
+            targetStore.getState()[field] !== value
           ) {
-            targetStore.getState().setGeneColor(gene, currViz.color);
+            (LAYER_SETTERS[field] as (s: SMState, v: unknown) => void)(
+              targetStore.getState(),
+              value,
+            );
+          }
+        }
+
+        // Each gene's style (colour, sizes, shapes, assigned/unassigned), for
+        // genes both panels have; a new one takes every field
+        for (const gene of sourceFields.selectedGenesLegend) {
+          const curr = geneViz(sourceFields, gene);
+          const prev = prevFields ? geneViz(prevFields, gene) : undefined;
+
+          if (!curr || !targetStore.getState().selectedGenesLegend.has(gene)) {
+            continue;
+          }
+          for (const [key, set] of Object.entries(GENE_STYLE)) {
+            const k = key as keyof GeneVisualization;
+            const value = curr[k];
+
+            if (prev?.[k] === value) continue;
+            if (geneViz(targetStore.getState(), gene)?.[k] === value) continue;
+            (set as (s: SMState, g: string, v: unknown) => void)(
+              targetStore.getState(),
+              gene,
+              value,
+            );
           }
         }
       } finally {
