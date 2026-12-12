@@ -18,7 +18,8 @@ reads back):
 
   <folder>/<name>.zarr/   tables/table (counts without blanks, CSC; obsm/spatial =
                           the cell centres, microns; the metadata and categories as
-                          obs columns), shapes/cell_boundaries (one GeoParquet: each
+                          obs columns), shapes/cell_boundaries (one GeoParquet with a tile
+                          index, SpatialData RFC 4 draft: each
                           cell's polygon on one z-plane, --z, as microns)
                           and points/molecules (tiled, straight from the
                           transcripts table, flat on the cells' plane)

@@ -30,6 +30,19 @@ tile for the cells' own outlines (`lib/spatialdata/tiledShapes.ts`):
 | The row at which each tile starts (`n_tiles + 1`) | `shapes/<name>/spatial/tile_offsets/0` |
 | The bounding box of each tile's shapes, `(n_tiles, 2, 2)`, NaN when empty | `shapes/<name>/spatial/tile_bounds/0` |
 
+Writing: `prepare_folder.write_shapes` writes this layout with released
+packages only, the same element the reference implementation writes
+(`tests/python/test_tiled_shapes.py`: the committed fixture that library
+wrote, and, where its branch is installed, its writer beside ours and its
+reader over ours). Every preparation script ends in it for the cells'
+outlines (`cellOutlineElements` of polygons; `prepare_folder.tile_shapes`
+for a store another library wrote, transformations kept). The table keeps
+its cells without an outline and its own row order, so `spatial_index`
+names no `table` (RFC 4: named when the table's rows are the shapes, in
+their order). Released `spatialdata` (0.8) does not open a store holding
+this element unless told to leave the shapes out
+(`read_zarr(store, selection=("tables", "points", "images"))`).
+
 Reading: the two arrays, the file's footer and the table's instance ids
 once, on the first zoom-in; then, for each view, the row groups holding the
 tiles whose bounds meet it, by byte range, each decoded in the worker and
