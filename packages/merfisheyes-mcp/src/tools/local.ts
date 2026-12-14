@@ -19,7 +19,7 @@ import {
   writeMetadata,
 } from "../local/metadata.ts";
 import { downloadReference, referenceGb } from "../local/reference.ts";
-import { local, openLink } from "../local/serve.ts";
+import { ConversionNeeded, local, openLink, type Share } from "../local/serve.ts";
 
 /** The person's answers about their data (local/metadata.ts FIELDS). */
 const metadataFields = Object.fromEntries(
@@ -41,6 +41,7 @@ const metadataFields = Object.fromEntries(
 type OpenArgs = {
   path: string;
   open?: boolean;
+  convert?: boolean;
   output?: string;
   sets?: string[];
   labels_from?: string;
@@ -61,8 +62,9 @@ type OpenArgs = {
   metadata?: Record<string, string>;
 };
 
-/** meyes_open_local's work: convert if needed (following, finishing or
- * resuming a conversion already under way), share, describe. Also how a
+/** meyes_open_local's work: show the data as it is (a browser preview of
+ * raw data), or convert it when asked (following, finishing or resuming a
+ * conversion already under way); share, describe. Also how a
  * later session picks a conversion job up again (resumeWith). */
 async function openAndDescribe(
   a: OpenArgs,
@@ -70,7 +72,11 @@ async function openAndDescribe(
   onRunner: (dir: string) => void,
 ): Promise<Record<string, unknown>> {
   const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined || a.final_spots !== undefined;
+  // converting is asked for, or implied by what only a conversion takes:
+  // a raw run's answers, an output folder, MapMyCells
+  const convert = a.convert ?? (raw || a.output !== undefined || a.mapmycells !== undefined);
   const options = {
+    convert,
     out: a.output,
     sets: a.sets,
     labelsFrom: a.labels_from,
@@ -99,10 +105,11 @@ async function openAndDescribe(
     if (a.open) openBrowser(link);
 
     return {
-      text: [openedText(a.path, share.path, link, converted, Boolean(a.open)), ...about].join("\n"),
+      text: [openedText(a.path, share, link, converted, Boolean(a.open)), ...about].join("\n"),
     };
   } catch (e) {
     if (e instanceof SetupNeeded) return { setup: e.message };
+    if (e instanceof ConversionNeeded) return { needs: e.message };
     throw e;
   }
 }
@@ -116,7 +123,7 @@ export function registerLocalTools(server: McpServer) {
     "meyes_open_local",
     {
       title: "Open a folder from this computer in the viewer",
-      description: "Open data on this computer in the MERFISHEYES viewer, without uploading it. Data the viewer cannot read yet (.h5ad, Xenium, MERSCOPE, Visium, molecule tables, raw MERFISH runs) is converted once into a store; the input is never changed.",
+      description: "Open data on this computer in the MERFISHEYES viewer, without uploading or converting it. A store or MERFISHEYES folder opens as it is; an .h5ad, a Xenium export, a MERSCOPE region or a molecule table is previewed as it is, read by the browser as a file dropped on the site. Converting into a store (convert=true) happens only when the person asks: it adds what a preview lacks (molecules streamed by view, images, outlines, the analysis tools, a dataset to save), and Visium and raw MERFISH runs need it to be shown at all. The input is never changed.",
       inputSchema: z.strictObject({
         path: z
           .string()
@@ -129,6 +136,12 @@ export function registerLocalTools(server: McpServer) {
           .boolean()
           .default(false)
           .describe("Open a browser tab now (only when asked)"),
+        convert: z
+          .boolean()
+          .optional()
+          .describe(
+            "Convert into a store with MERFISHEYES's pipeline: only when the person asked (a raw run's answers, output or mapmycells imply it)",
+          ),
         output: z
           .string()
           .max(4096)
@@ -478,7 +491,22 @@ export function workStarted(lines: string[]): string[] {
 
 /** What meyes_open_local (or meyes_job, for a conversion that ran long)
  * answers once the folder is served. */
+const PREVIEW_NAMES = {
+  h5ad: "an .h5ad",
+  xenium: "a Xenium export: its cells",
+  merscope: "a MERSCOPE region: its cells",
+  molecules: "a molecule table",
+} as const;
+
 export function openedResult(result: Record<string, unknown>) {
+  if (typeof result.needs === "string")
+    return text(
+      [
+        `Not opened. ${result.needs}`,
+        "",
+        "Tell the person, and ask whether to convert it: MERFISHEYES's pipeline runs on this computer, the input is never changed, and it can take a while for a large dataset (a raw MERFISH run: meyes_raw_check first, for the questions to ask). Only if they agree, call meyes_open_local again with convert=true.",
+      ].join("\n"),
+    );
   if (typeof result.setup === "string")
     return text(
       [
@@ -493,7 +521,7 @@ export function openedResult(result: Record<string, unknown>) {
 
 function openedText(
   path: string,
-  served: string,
+  share: Share,
   link: string,
   converted: {
     reused: boolean;
@@ -546,7 +574,12 @@ function openedText(
             : []),
         ]
       : []),
-    `Serving ${served} from this computer (nothing is uploaded; only while this MCP server runs).`,
+    ...(share.preview
+      ? [
+          `Previewing ${path} as it is (${PREVIEW_NAMES[share.preview]}): the viewer reads it in the browser, as a file dropped on the site; nothing was converted. A large file takes a while to read, and the browser's memory bounds how large, as for a file dropped on the site. If the tab shows an error or the view never opens (meyes_view_state says it is not open), it was too large to preview: offer to convert it. Otherwise drive the view as usual. If the person wants what only a converted store gives (molecules streamed by view, images, cell outlines, the analysis tools: markers, niches, reclustering, MapMyCells; a dataset ready to save), offer to convert it, and only on their yes call meyes_open_local again with convert=true.`,
+        ]
+      : []),
+    `Serving ${share.path} from this computer (nothing is uploaded; only while this MCP server runs).`,
     "",
     link,
     "",

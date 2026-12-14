@@ -86,11 +86,16 @@ python scripts/testdata/generate.py --format all --cells 300 --genes 40 --out te
 ### Format notes (important)
 
 - **Raw `.h5ad` fixtures are written with a _dense_ `X` matrix.** The app's local
-  `H5adAdapter` (`lib/adapters/H5adAdapter.ts`) reads gene expression only from a
-  dense `X` — it has no CSR/CSC path — so a *sparse* local h5ad renders spatially
-  but fails gene selection with `No adapter available for gene expression data
-  access`. (This only affects locally-loaded raw h5ad; uploaded/chunked datasets
-  use `ChunkedDataAdapter`, which is fine.) Keep h5ad fixtures dense.
+  `H5adAdapter` (`lib/adapters/H5adAdapter.ts`) now reads a sparse (CSR/CSC) `X`
+  too, expanding it to dense in memory (`denseFromSparseGroup`; checked
+  2026-12-14 on a 139k-cell CSR h5ad, gene colouring included). The fixtures stay
+  dense, which keeps them small enough to read whole.
+- **The browser preview reads a file whole, by drag-and-drop or served by the
+  MCP package** (`lib/local/raw-preview.ts`). Its memory bounds it the same way
+  for both: on 2026-12-14 a Xenium Prime export (63k cells × 13.8k features,
+  about 3.5 GB dense) failed with "Unserializable return value", and a MERSCOPE
+  region of 742k cells crashed the tab, identically both ways. An 857 MB dense
+  h5ad (147k cells) opened in 26 s.
 - **Large single-cell uses the `chunked` format, not raw h5ad.** A dense 500k-cell
   h5ad is a ~1 GB in-memory matrix that overwhelms the browser — exactly the case
   the app's chunked/pre-processed pipeline exists for. `chunked-large` is generated

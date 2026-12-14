@@ -87,10 +87,32 @@ export default function ClaudePage() {
         </Callout>
       </DocSection>
 
+      <DocSection heading="Seeing your data first" id="view-first">
+        <Prose>
+          <p>
+            Ask Claude to show you a file or folder and it opens in the viewer
+            as it is, the way a file dropped on the site does. A SpatialData{" "}
+            <code>.zarr</code> store, a MERFISHEYES folder or an OME-Zarr image
+            is read piece by piece. An <code>.h5ad</code>, a Xenium export, a
+            MERSCOPE region or a molecule table (parquet or CSV) is read whole
+            by your browser: a sanity check of your data in seconds, with no
+            setup and nothing converted.
+          </p>
+          <p>
+            Converting into a SpatialData store is a separate step that Claude
+            asks you about first. It is what gives molecules streamed by view,
+            images and cell outlines, the analysis tools (marker genes,
+            neighbourhoods, reclustering, MapMyCells) and a dataset ready to
+            save. Visium outputs and raw MERFISH runs need it to be shown at
+            all. Your files are never changed.
+          </p>
+        </Prose>
+      </DocSection>
+
       <DocSection heading="Where the work happens" id="where">
         <Prose>
           <p>
-            Opening, analysing and converting your data happen on the computer
+            Viewing, analysing and converting your data happen on the computer
             the extension runs on, reading the files from its disks. Nothing is
             uploaded: the viewer gets your data from your own computer, and only
             while Claude is open.
@@ -127,7 +149,7 @@ export default function ClaudePage() {
             [
               "Open your own data",
               "“Show me ~/data/sample.zarr in MERFISHEYES.”",
-              "Opens it in the viewer, served from your computer. An .h5ad, a Xenium export or a MERSCOPE region is converted first.",
+              "Opens it in the viewer, served from your computer, as it is: a quick look before you commit to anything. Nothing is converted unless you ask.",
             ],
             [
               "Drive the view",

@@ -139,12 +139,20 @@ address is never sent to the site.
 
 It opens a SpatialData store (`.zarr`) or a folder holding one, a folder
 MERFISHEYES processed (`manifest.json`), or an OME-Zarr image as they are.
-An `.h5ad` (with `obsm["spatial"]`), a Xenium export, a MERSCOPE region,
-a Visium output or a molecule table (`.parquet` / `.csv` with gene, x, y)
-is first converted once by MERFISHEYES's own pipeline into a SpatialData
-store in a cache folder (`~/.cache/merfisheyes/converted`, or
-`MERFISHEYES_CACHE`), and reused until the input changes; the input is
-never changed. Converting runs MERFISHEYES's own Python pipeline, which
+An `.h5ad` (with `obsm["spatial"]`), a Xenium export, a MERSCOPE region or
+a molecule table (`.parquet` / `.csv` with gene, x, y) is previewed as it
+is: the browser reads it the way a file dropped on the site is read, and
+only the files that preview needs are served (never an export's
+transcripts or images). Nothing is converted, and nothing needs installing.
+
+Converting into a SpatialData store happens only when asked (`--convert`,
+or `convert=true` from an agent). It gives molecules streamed by view,
+images, cell outlines, the analysis tools and a dataset ready to save, and a
+Visium output or a raw MERFISH run needs it to be shown at all. The store
+goes in a cache folder (`~/.cache/merfisheyes/converted`, or
+`MERFISHEYES_CACHE`) and is reused until the input changes, and opening the
+same input later shows that store; the input is never changed. Converting
+runs MERFISHEYES's own Python pipeline, which
 needs a one-time setup: Python 3.12 and the pipeline's pinned packages
 (about 1.3 GB), downloaded into MERFISHEYES's own folder, plus
 [uv](https://docs.astral.sh/uv/) (about 15 MB, from its official release,
@@ -184,7 +192,7 @@ Tokens are kept in `~/.config/merfisheyes-mcp/credentials.json`
 | `meyes_get_dataset` | no¹ | One dataset: viewer links, cells, genes, molecules, sections, cell-type levels, DE columns, QC |
 | `meyes_list_genes` | no¹ | A dataset's genes, filtered by a name fragment |
 | `meyes_open_view` | no¹ | A link to a dataset in the viewer already showing what you asked: genes coloured, a cell-type column, 2D or 3D, dot size, opacity, or two datasets side by side in split screen. Opens a tab only when you ask |
-| `meyes_open_local` | no | A folder on your computer in the viewer, served from your machine (never uploaded); raw data, including a raw MERFISH run, is converted once into a store first |
+| `meyes_open_local` | no | A file or folder on your computer in the viewer, served from your machine (never uploaded). Stores open as they are; an .h5ad, Xenium, MERSCOPE or molecule table is previewed as it is. Converting into a store (convert=true) only when asked; Visium and raw MERFISH runs need it |
 | `meyes_raw_check` | no | Check a raw MERFISH run before converting it, reading only: a summary, plots, flags, the questions to ask, and the time, disk and memory converting needs |
 | `meyes_set_metadata` | no | Read or record what you know about a store made on your computer (title, organism, tissue, age, sex, …); writes only its metadata |
 | `meyes_setup_converter` | no | The one-time converter setup, only after you agree |

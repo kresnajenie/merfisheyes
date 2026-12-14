@@ -389,6 +389,49 @@ unless `--apply`) uploads the bundle and then `latest.json`; with
 `--version=<older>` it only repoints `latest.json`. It runs beside
 `npm publish`, so the two stay one version.
 
+View first, convert on request (0.5.10, 2026-12-14, user). Until now
+`meyes_open_local` converted an `.h5ad`, a Xenium export, a MERSCOPE
+region or a molecule table before showing it. That cost the person the
+one-time Python setup and a conversion just to look at their data. A big
+part of the tool is a sanity check before committing to a conversion, so
+the viewer now reads these formats as they are, the way a file dropped on
+the site is read.
+- **The package** (`src/local/preview.ts`, `serve.ts` `sharePreview`)
+  serves the file or folder together with a listing of its files
+  (`.merfisheyes-preview.json`, dot folders and `.work` skipped). Only the
+  listed files can be read, and the link carries `preview=1`.
+- **The page** (`app/open`, `lib/local/open-preview.ts`) fetches only what
+  the drag-and-drop adapters read (`lib/local/raw-preview.ts`). It never
+  touches an export's transcripts or images. It builds the dataset with
+  the same adapters and `showPreview` step as drag-and-drop, then opens
+  `/viewer/from-local` or `/sm-viewer/from-local`. Both pages are now in
+  the standalone viewer too.
+- **Converting** is `convert=true` (`merfisheyes view --convert`), and only
+  when the person asks. A raw run's answers, `output` or `mapmycells` imply
+  it. An earlier conversion of the same unchanged input is shown instead of
+  a preview.
+- **What needs a store.** Visium, a raw MERFISH run and anything else the
+  preview cannot read answer that they need converting, with the question
+  to ask. The analysis tools and `meyes_set_metadata` refuse a preview,
+  saying to ask before converting. The view tools work on a preview.
+- **Limits.** The preview reads a file whole, as drag-and-drop does, so the
+  browser's memory bounds it the same way.
+
+Checked 2026-12-14 in headless Chromium, through the package and the
+standalone viewer, with the agent's view commands. The four tiny raw
+fixtures open with the counts a dropped file gives (now
+`e2e/tests/viewer/served-preview.spec.ts`, @quick). On real data:
+- an 857 MB dense h5ad (147,402 cells) opened in 26 s;
+- a 675 MB sparse CSR h5ad (139,357 cells, no `obsm`) opened in 33 s, and
+  colouring by Slc17a7 drew the cortical layers;
+- a Xenium Prime export (25 GB folder, of which only about 300 MB is read;
+  63k cells × 13.8k features) failed with "Unserializable return value";
+- a MERSCOPE region of 742k cells crashed the tab.
+
+The last two fail identically when dropped on the site, so the extension
+matches drag-and-drop in both directions. For data that size, the page and
+the tool's answer say to convert.
+
 *Rebuilds:* every index build reorders the catalog, so bitsets are valid
 only against the catalog of the same build. A build is now `release` +
 `built_at` (a release name can be rebuilt the same day). A gene file that

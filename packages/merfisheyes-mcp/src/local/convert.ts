@@ -776,6 +776,27 @@ export async function convert(
   const abs = resolve(input);
 
   if (!existsSync(abs)) throw new Error(`${abs} does not exist.`);
+  const { options, folder, managedDir, stamp, print, same, before, ours, incomplete } = target(abs, opts);
+
+  if (existsSync(stamp) && same(stamp) && !incomplete)
+    return { folder, reused: true, seconds: 0 };
+  return convertInto(abs, opts, { options, folder, managedDir, stamp, print, same, before, ours });
+}
+
+/** A finished conversion of this unchanged input with no options (what
+ * meyes_open_local makes when asked to convert), or null: found without
+ * starting anything. */
+export function earlierConversion(input: string): string | null {
+  const abs = resolve(input);
+
+  if (!existsSync(abs)) return null;
+  const { folder, stamp, same, incomplete } = target(abs, {});
+
+  return existsSync(stamp) && same(stamp) && !incomplete ? folder : null;
+}
+
+/** Where a conversion of `abs` with these options goes, and what is there. */
+function target(abs: string, opts: ConvertOptions) {
   const options = {
     sets: opts.sets?.length ? opts.sets.map(String) : undefined,
     labelsFrom: opts.labelsFrom ? resolve(opts.labelsFrom) : undefined,
@@ -835,8 +856,16 @@ export async function convert(
   // reused unless it left sets out: the same call again tries only those
   const incomplete = Object.keys((before?.left_out as Record<string, string>) ?? {}).length > 0;
 
-  if (existsSync(stamp) && same(stamp) && !incomplete)
-    return { folder, reused: true, seconds: 0 };
+  return { options, folder, managedDir, stamp, print, same, before, ours, incomplete };
+}
+
+async function convertInto(
+  abs: string,
+  opts: ConvertOptions,
+  t: Omit<ReturnType<typeof target>, "incomplete">,
+): Promise<Converted> {
+  const { options, folder, managedDir, stamp, print, same, before, ours } = t;
+
   if (opts.out && existsSync(folder) && readdirSync(folder).some((n) => n !== MANAGED && !n.endsWith(WORK_SUFFIX)) && !ours)
     throw new Error(
       `${folder} is not empty and holds no earlier conversion of ${abs}: give a new or empty folder.`,
