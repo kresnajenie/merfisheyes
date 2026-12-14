@@ -125,6 +125,14 @@ describe("mapCatalogRow", () => {
         mapCatalogRow({ ...base, technology } as never, { release: "r", generatedAt: null }).data.platform,
       ).toBe("PhenoCycler-Fusion");
     }
+    // The vocabulary's labels, and nothing stored for a value that records nothing.
+    const sync = (over: object) =>
+      mapCatalogRow({ ...base, technology: "Merscope", ...over } as never, { release: "r", generatedAt: null }).data;
+
+    expect(sync({ technology: "10x_xenium" }).platform).toBe("Xenium");
+    expect(sync({ organism: "macaque" }).species).toBe("Rhesus macaque");
+    expect(sync({ tissue: "spinal Cord" }).tissue).toBe("Spinal cord");
+    expect(sync({ tissue: "Unknown" }).tissue).toBeNull();
   });
 
   it("makes a card's thumbnail from the uid without its version", () => {

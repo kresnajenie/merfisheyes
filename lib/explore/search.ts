@@ -30,6 +30,7 @@ import {
   catalogFeaturedWhere,
   catalogListWhere,
 } from "@/lib/explore/visibility";
+import { facetLabels, spellingsMatching } from "@/lib/catalog/vocabulary";
 
 /**
  * The Explore search — one implementation for /api/explore and the agent API
@@ -202,6 +203,28 @@ export function indexSearchOn(): boolean {
   return process.env.EXPLORE_SEARCH === "index";
 }
 
+/** Rows whose `field` is any spelling of `chosen` (lib/catalog/vocabulary.ts). */
+async function anySpelling(
+  field: "species" | "tissue" | "platform",
+  chosen: string,
+): Promise<Prisma.CatalogDatasetWhereInput> {
+  const raws = (
+    await prisma.catalogDataset.findMany({
+      where: { [field]: { not: null } },
+      select: { [field]: true },
+      distinct: [field],
+    })
+  )
+    .map((r) => (r as unknown as Record<string, string | null>)[field])
+    .filter((v): v is string => !!v);
+
+  return {
+    OR: spellingsMatching(field, chosen, raws).map((v) => ({
+      [field]: { equals: v, mode: "insensitive" as const },
+    })),
+  };
+}
+
 /** Today's Postgres rules for species / tissue / platform and genes. */
 async function pushPostgresFilters(
   conditions: Prisma.CatalogDatasetWhereInput[],
@@ -209,12 +232,10 @@ async function pushPostgresFilters(
   geneTokens: string[],
   geneList: string[],
 ) {
-  if (q.species)
-    conditions.push({ species: { equals: q.species, mode: "insensitive" } });
-  if (q.tissue)
-    conditions.push({ tissue: { equals: q.tissue, mode: "insensitive" } });
-  if (q.platform)
-    conditions.push({ platform: { equals: q.platform, mode: "insensitive" } });
+  // a value chosen matches every spelling of it ("Mouse" finds "Mice")
+  if (q.species) conditions.push(await anySpelling("species", q.species));
+  if (q.tissue) conditions.push(await anySpelling("tissue", q.tissue));
+  if (q.platform) conditions.push(await anySpelling("platform", q.platform));
 
   // Gene search: live as-you-type, case-insensitive substring per token.
   // "ntrk, bdnf" (or "ntrk bdnf") = datasets whose gene list matches BOTH
@@ -314,11 +335,20 @@ export async function catalogFacets(isAdmin: boolean) {
     }),
   ]);
 
+  // one label per value: "Mice" and "Mouse", "Xenium" and "10x_xenium"
+  // are one (lib/catalog/vocabulary.ts)
   return {
-    species: speciesRaw.map((r) => r.species).filter((v): v is string => !!v),
-    tissues: tissueRaw.map((r) => r.tissue).filter((v): v is string => !!v),
-    platforms: platformRaw
-      .map((r) => r.platform)
-      .filter((v): v is string => !!v),
+    species: facetLabels(
+      "species",
+      speciesRaw.map((r) => r.species).filter((v): v is string => !!v),
+    ),
+    tissues: facetLabels(
+      "tissue",
+      tissueRaw.map((r) => r.tissue).filter((v): v is string => !!v),
+    ),
+    platforms: facetLabels(
+      "platform",
+      platformRaw.map((r) => r.platform).filter((v): v is string => !!v),
+    ),
   };
 }

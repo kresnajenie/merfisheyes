@@ -50,7 +50,10 @@ export interface Filters {
   collapse_rereleases?: boolean;
 }
 
-export type Sort = "newest" | "cells" | "title";
+/** "detected": the share of cells detecting the first gene asked, highest
+ * first; "level": its mean counts per cell (total counts / cells). Rows
+ * without the gene's counts come last. */
+export type Sort = "newest" | "cells" | "title" | "detected" | "level";
 
 export interface Hit {
   id: string;
@@ -83,6 +86,8 @@ export interface Hit {
     gene: string;
     fraction_detected: number | null;
     total_counts: number | null;
+    /** total_counts / cells, when both are recorded. */
+    mean_counts_per_cell: number | null;
   }[];
 }
 
@@ -124,6 +129,8 @@ const ORGANISM_ALIASES: Record<string, string> = {
   humans: "human",
   macaques: "macaque",
   rats: "rat",
+  "drosophila melanogaster": "drosophila",
+  "fruit fly": "drosophila",
   "rhesus monkey": "macaque",
   monkey: "macaque",
 };
@@ -293,9 +300,11 @@ function organismMatcher(index: LibraryIndex, query: string) {
   let q = lc(query);
 
   q = ORGANISM_ALIASES[q] ?? q;
-  const ok = index.rows.some(
-    (r) => lc(r.organism) === q || lc(r.organism_id) === q,
-  );
+  // the index's own spellings go through the aliases too: its "Drosophila
+  // melanogaster" row and its "drosophila" rows are one organism
+  const is = (r: Row) =>
+    (ORGANISM_ALIASES[lc(r.organism)] ?? lc(r.organism)) === q || lc(r.organism_id) === q;
+  const ok = index.rows.some(is);
 
   if (!ok) {
     const known = countBy(index.rows, (r) => [r.organism]);
@@ -312,7 +321,7 @@ function organismMatcher(index: LibraryIndex, query: string) {
     );
   }
 
-  return (r: Row) => lc(r.organism) === q || lc(r.organism_id) === q;
+  return is;
 }
 
 /** Version-aware comparison of release labels ("Space Ranger 4.0.1" >
@@ -629,8 +638,21 @@ export async function search(
   }
 
   const sorted = [...rows];
+  const first = f.genes?.[0]?.gene;
+  const statOf = (r: Row) =>
+    first ? geneStats.get(String(r.meyes_id))?.find((s) => s.symbol === first) : undefined;
 
-  if (sort === "cells")
+  if ((sort === "detected" || sort === "level") && !first)
+    notes.push(`sort="${sort}" ranks by a gene's expression: give genes=[…]; sorted by newest instead.`);
+  if ((sort === "detected" || sort === "level") && first) {
+    const key = (r: Row) => {
+      const st = statOf(r);
+
+      return (st ? (sort === "detected" ? st.fraction_obs_detected : meanCounts(st, r)) : null) ?? -1;
+    };
+
+    sorted.sort((a, b) => key(b) - key(a));
+  } else if (sort === "cells")
     sorted.sort((a, b) => (num(b.n_obs) ?? -1) - (num(a.n_obs) ?? -1));
   else if (sort === "title")
     sorted.sort((a, b) => lc(a.title).localeCompare(lc(b.title)));
@@ -641,6 +663,12 @@ export async function search(
       ),
     );
 
+  for (const g of f.genes ?? []) {
+    const spread = levels(sorted, geneStats, g.gene);
+
+    if (spread) notes.push(spread);
+  }
+
   return {
     release: index.release,
     total: sorted.length,
@@ -650,6 +678,34 @@ export async function search(
     geneStats,
     collapsed,
   };
+}
+
+/** Mean counts per cell of a gene in a dataset: its total counts over the
+ * dataset's cells, when both are recorded. */
+function meanCounts(s: GeneStat, r: Row): number | null {
+  const cells = num(r.n_obs);
+
+  return s.total_counts != null && cells ? s.total_counts / cells : null;
+}
+
+/** How a gene's detection spreads over the matching datasets that record
+ * it: the median and quartiles, and the highest. Said only from 3 datasets
+ * on; the share detected depends on the assay (an imaging panel is not a
+ * sequencing library), so the note says to compare within one. */
+function levels(rows: Row[], stats: Map<string, GeneStat[]>, gene: string): string | null {
+  const have = rows
+    .map((r) => ({ r, s: stats.get(String(r.meyes_id))?.find((x) => x.symbol === gene) }))
+    .filter((x): x is { r: Row; s: GeneStat } => x.s?.fraction_obs_detected != null)
+    .sort((a, b) => (a.s.fraction_obs_detected as number) - (b.s.fraction_obs_detected as number));
+
+  if (have.length < 3) return null;
+  const q = (p: number) => have[Math.min(have.length - 1, Math.floor(p * (have.length - 1) + 0.5))].s.fraction_obs_detected as number;
+  const pct = (x: number) => `${(100 * x).toFixed(x < 0.01 ? 2 : 1)} %`;
+  const top = have[have.length - 1];
+  const techs = new Set(have.map((x) => lc(x.r.technology)).filter(Boolean));
+  const units = new Set(have.map((x) => (lc(x.r.obs_unit) || "cell").replace(/s$/, "")));
+
+  return `"${gene}" across the ${have.length.toLocaleString("en-US")} matching datasets with its counts: detected in a median ${pct(q(0.5))} of cells (quartiles ${pct(q(0.25))}–${pct(q(0.75))}); highest ${pct(top.s.fraction_obs_detected as number)} in ${str(top.r.title) ?? top.r.meyes_id}.${techs.size > 1 ? ` ${techs.size} technologies: detection depends on the assay, so compare within one (technology=…).` : ""}${units.size > 1 ? ` Some datasets count ${[...units].filter((u) => u !== "cell").map((u) => `${u}s`).join(", ")}, not cells: each can hold several cells, so their share runs high.` : ""}`;
 }
 
 /** A row as a tool returns it. */
@@ -699,6 +755,7 @@ export function hit(
       gene: s.symbol,
       fraction_detected: s.fraction_obs_detected,
       total_counts: s.total_counts,
+      mean_counts_per_cell: meanCounts(s, r),
     }));
 
   return h;

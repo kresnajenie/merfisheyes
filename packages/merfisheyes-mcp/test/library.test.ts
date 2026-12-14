@@ -128,6 +128,26 @@ it("filters on expression where counts exist, and says what it could not check",
   ).toBe(25);
 });
 
+it("ranks by a gene's detection or its counts per cell, and says how it spreads", async () => {
+  const genes = [{ gene: "Rab3b", min_fraction: 0.05 }];
+  const index = await libraryIndex(FIXTURE);
+  const detected = await search(index, { collapse_rereleases: false, genes }, "detected");
+  const fr = detected.rows.map((r) => hit(r, detected).gene_stats?.[0].fraction_detected ?? -1);
+
+  expect(fr).toEqual([...fr].sort((a, b) => b - a));
+  // nearest-rank quartiles of the 36, counted with pandas
+  expect(detected.notes.join(" ")).toMatch(
+    /"Rab3b" across the 36 matching datasets with its counts: detected in a median 40\.1 % of cells \(quartiles 33\.2 %–49\.2 %\); highest 64\.6 % in Mouse Brain Serial Section 2 \(Sagittal-Anterior\)/,
+  );
+  const level = await search(index, { collapse_rereleases: false, genes }, "level");
+  const per = level.rows.map((r) => hit(r, level).gene_stats?.[0].mean_counts_per_cell ?? -1);
+
+  expect(per).toEqual([...per].sort((a, b) => b - a));
+  expect(per[0]).toBeGreaterThan(0);
+  // without a gene there is nothing to rank by: said, and newest first
+  expect((await search(index, {}, "detected")).notes.join(" ")).toMatch(/give genes=/);
+});
+
 it("folds re-releases into the newest release", async () => {
   const index = await libraryIndex(FIXTURE);
   const all = await search(index, { collapse_rereleases: false });

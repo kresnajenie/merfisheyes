@@ -6,6 +6,7 @@ import { catalogListWhere } from "@/lib/explore/visibility";
 import { title } from "@/components/primitives";
 import { ExplorePageClient } from "@/components/explore/explore-page-client";
 import { ExploreBackground } from "@/components/explore/explore-background";
+import { facetLabels } from "@/lib/catalog/vocabulary";
 
 // Revalidate every 60 seconds — cached page served instantly, rebuilt in
 // background. This only works because the page fetches public data only and
@@ -60,10 +61,20 @@ async function loadPublicData() {
     items,
     total,
     featured,
+    // one label per value (lib/catalog/vocabulary.ts), as catalogFacets
     filters: {
-      species: speciesRaw.map((r) => r.species).filter(Boolean) as string[],
-      tissues: tissueRaw.map((r) => r.tissue).filter(Boolean) as string[],
-      platforms: platformRaw.map((r) => r.platform).filter(Boolean) as string[],
+      species: facetLabels(
+        "species",
+        speciesRaw.map((r) => r.species).filter(Boolean) as string[],
+      ),
+      tissues: facetLabels(
+        "tissue",
+        tissueRaw.map((r) => r.tissue).filter(Boolean) as string[],
+      ),
+      platforms: facetLabels(
+        "platform",
+        platformRaw.map((r) => r.platform).filter(Boolean) as string[],
+      ),
     },
   };
 }

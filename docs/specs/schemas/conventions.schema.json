@@ -128,6 +128,41 @@
         "platforms": {
           "description": "A catalog's technology → the spelling Explore filters on.",
           "$ref": "#/$defs/spellings"
+        },
+        "unrecorded": {
+          "description": "Spellings (compared without case or spacing) that record nothing: a facet counts them as unrecorded and the catalog stores null.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "titleTypos": {
+          "description": "Misspelt words in our own catalog titles (lower case) → the word meant; scripts/catalog-spellings.ts fixes them whole-word, keeping the case.",
+          "$ref": "#/$defs/spellings"
+        },
+        "vocabulary": {
+          "description": "Each field's canonical keys, with the label Explore shows and the other spellings that mean the same (lib/catalog/vocabulary.ts == scripts/metadata/vocabulary.py). Case, spaces, hyphens and underscores never split a value; a one-letter typo of a key, label or variant (two from ten letters) maps to it.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "label",
+                "variants"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "variants": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

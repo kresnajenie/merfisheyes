@@ -337,6 +337,39 @@ Slc17a7 1,297 — the metadata session's brute-force values; 0.4–1 s per new
 gene, ~320 MB RSS. (`out.push(...group)` overflowed the stack on a real
 group; the fixture's groups are too small to show it.)
 
+Expression levels (0.5.10, 2026-12-14). With genes, `sort="detected"` ranks
+by the share of cells detecting the first gene, and `sort="level"` by its
+mean counts per cell (total counts / `n_obs`). Rows without its counts come
+last. Each row's `gene_stats` gains `mean_counts_per_cell`. A note gives the
+spread over the matching rows: the median, nearest-rank quartiles and the
+highest. It says when several technologies are mixed, and when some rows
+count spots, bins or pixels rather than cells. Live index
+(meyes-index-2026-11-23): Gad2 in mouse brain at ≥ 5 % gives 1,436
+datasets, median 49.4 % (22.2–69.5 %). The top rows are Visium spots at
+99.8 %, which is why the note names spots.
+
+Catalog vocabulary (0.5.10, 2026-12-14; E3–E6, E9). One name per value on
+Explore: `catalog.vocabulary` in `conventions.json` maps each species,
+platform, tissue and genotype key to its label and the spellings that mean
+the same ("Mice" → Mouse, "10x_xenium" → Xenium, "Spinal Cord" → Spinal
+cord). `lib/catalog/vocabulary.ts` ≡ `scripts/metadata/vocabulary.py`, held
+to `tests/fixtures/vocabulary-cases.json`. Case, spaces, `-` and `_` never
+split a value. A one-letter typo names its entry (two from ten letters on,
+none under six, where Ileum and Ilium are both tissues). A spelling that only
+extends another (C57BL/6J) or differs in a digit or symbol (MERFISH+) stays
+its own. Explore's facets show one label per value, a filter matches every
+spelling of it, and the index sidebar merges case. The SpatialData-DB sync
+now writes the labels and stores nothing for "Unknown". The stored rows are
+tidied by `scripts/catalog-spellings.ts`, a dry run unless `--apply`. Over the
+12,740 published rows (public API, 2026-12-14) its plan is 12,827 changes on
+12,599 rows. Nearly all of them are SpatialData-DB technology keys stored raw
+(4,082 `10x_visium`, 3,451 `ionpath_mibiscope`, …). It also clears 113
+`Unknown` tissues, writes 112 Macaque and 6 Rhesus Macaque as Rhesus macaque,
+merges Drosophila, Mice and Spinal Cord, and fixes the "Saggital" title. It
+lists "Whole embryo, heart" for a person. The index build
+(`build_index.py`) does not apply the vocabulary yet: its organism values are
+what the package's aliases match.
+
 *Rebuilds:* every index build reorders the catalog, so bitsets are valid
 only against the catalog of the same build. A build is now `release` +
 `built_at` (a release name can be rebuilt the same day). A gene file that
@@ -1396,13 +1429,13 @@ catalog) is a later step; this log is what such a sweep would add to.
 |---|---|---|---|---|---|
 | E1 | 2026-11-10 | Catalog cards | No cell and/or gene count on some cards: two SpatialData-DB stores have neither; the BIL MERSCOPE atlas entries (ace-low-bar, ace-low-zip, ace-den-fog) have no cell count, though ace-low-bar has a cells viewer | the stores' `stats.json`, or how the card reads it | open |
 | E2 | 2026-11-10 | Search ranking | For "mouse brain" the BIL MERFISH atlases come 4th and 5th, behind CUT&Tag and ATAC entries with no counts | `lib/explore/search.ts` ordering | open |
-| E3 | 2026-11-10 | Platform facet | `xenium` and `Xenium` both listed, splitting the filter | catalog rows; canonical spellings in `docs/specs/conventions.md` | open |
-| E4 | 2026-11-10 | Species facet | `Drosophila` / `Drosophila melanogaster`; `Macaque` / `Rhesus Macaque` | as E3 | open |
-| E5 | 2026-11-10 | Tissue facet | `otak` (Malay/Indonesian for "brain"); `Whole embryo, heart` (two values in one) | as E3 | open |
-| E6 | 2026-11-11 | Species facet | `Mouse` and `Mice` both listed; `Mice` + `Brain` finds nothing | as E3 | open |
+| E3 | 2026-11-10 | Platform facet | `xenium` and `Xenium` both listed, splitting the filter | catalog rows; canonical spellings in `docs/specs/conventions.md` | **fixed on read** (step 8, 0.5.10): `catalog.vocabulary` in `conventions.json`, read by `lib/catalog/vocabulary.ts` for Explore's facets and filters; the stored rows are tidied by `scripts/catalog-spellings.ts`, not yet run on production |
+| E4 | 2026-11-10 | Species facet | `Drosophila` / `Drosophila melanogaster`; `Macaque` / `Rhesus Macaque` | as E3 | as E3 (Macaque is NCBITaxon:9544, *M. mulatta*: Rhesus macaque) |
+| E5 | 2026-11-10 | Tissue facet | `otak` (Malay/Indonesian for "brain"); `Whole embryo, heart` (two values in one) | as E3 | `otak` as E3; `Whole embryo, heart` listed by the script for a person to split; `Unknown` now counts as unrecorded |
+| E6 | 2026-11-11 | Species facet | `Mouse` and `Mice` both listed; `Mice` + `Brain` finds nothing | as E3 | as E3: a filter matches every spelling of its value |
 | E7 | 2026-11-11 | Catalog entry "Re-activation of neurogenic niches" | A "Xenium Human Breast Cancer (molecules)" entry is attached that does not belong to it | that catalog row's entries | open |
 | E8 | 2026-11-11 | ace-den-fog | 702 genes in the store; the description says 500 were profiled | check which is right; the description or the store | to check |
-| E9 | 2026-11-11 | Catalog entry "Mouse Brain Saggital 10 Slices" | Typo in the title: "Saggital" for "Sagittal" | that catalog row's title | open |
+| E9 | 2026-11-11 | Catalog entry "Mouse Brain Saggital 10 Slices" | Typo in the title: "Saggital" for "Sagittal" | that catalog row's title | `catalog.titleTypos`; `scripts/catalog-spellings.ts` fixes it, not yet run on production |
 | E10 | 2026-11-12 | Developing mouse atlas (P28) | No combined dataset: its sections are ~57 single-slice entries (ace-low-\*, ace-lot-\*), e.g. ace-low-bag holds one slice, 140,542 cells; the combined developing datasets that exist (ace-let-law/lax/lay, ace-met-war) are P0/P4 | combine the P28 slices (`combine_slices_v3.py`) and register it | open |
 | E11 | 2026-11-12 | ace-let-law, ace-let-lax, ace-let-lay, ace-met-war | Combined datasets with no cell count recorded and no molecule views | their `stats.json`; molecules per slice | open |
 | E12 | 2026-11-12 | ace-met-war | Titled "741564", unlike its siblings' naming | its catalog title | open |
