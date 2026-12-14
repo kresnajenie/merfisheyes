@@ -403,3 +403,23 @@ def test_images_added_to_a_store_converted_without_them(tmp_path):
     shutil.rmtree(rec["work"])
     with pytest.raises(SystemExit, match="work folder .* is gone"):
         rmi.add_images(out, also=[other.parent], log=said.append)
+
+
+def test_two_segmentations_that_fit_are_the_persons_choice(tmp_path):
+    """Hers has nuclei and whole cells: when two fit the molecules, the check asks which draws the
+    outlines (the better fit suggested), and the answer is what the conversion uses."""
+    import shutil
+
+    make_final(tmp_path / "run", sets=("1",), masks=True)
+    for f in list((tmp_path / "run").rglob("*_fine3dsegmV2.npz")):
+        shutil.copy(f, f.with_name(f.name.replace("_fine3dsegmV2", "_nuclei")))
+    r = check(tmp_path / "run")
+    q = {x["key"]: x for x in r["questions"]}
+    assert "masks" in q and len(q["masks"]["options"]) == 2, r["questions"]
+    other = next(k for k in q["masks"]["options"] if k.endswith("_nuclei.npz"))
+    r = check(tmp_path / "run", masks=other)
+    assert r["outlines"]["from"] == other and "masks" not in {x["key"] for x in r["questions"]}
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", fields={"masks": other},
+                           log=lines.append) == 0
+    assert any(l.startswith("set 1: outlines from") and l.split(" (")[0].endswith("_nuclei.npz") for l in lines), lines

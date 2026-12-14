@@ -18,6 +18,7 @@ import {
   readMetadata,
   writeMetadata,
 } from "../local/metadata.ts";
+import { downloadReference, referenceGb } from "../local/reference.ts";
 import { local, openLink } from "../local/serve.ts";
 
 /** The person's answers about their data (local/metadata.ts FIELDS). */
@@ -195,7 +196,7 @@ export function registerLocalTools(server: McpServer) {
           .string()
           .max(1000)
           .optional()
-          .describe("Field run: the masks folder, or \"none\""),
+          .describe("Raw run's outlines: a field run's masks folder, a final-spots run's segmentation (the check names them), or \"none\""),
         library: z.string().max(200).optional().describe("Field run: the library, when several"),
         raw_images: z
           .array(z.number().int().min(-20).max(20))
@@ -257,6 +258,7 @@ export function registerLocalTools(server: McpServer) {
           [
             `Converting ${args.path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far).${job.progress ? ` Progress: ${job.progress}.` : ""} Last: ${job.lines.at(-1) ?? "starting"}.`,
             `It runs apart from this conversation and this app: closing them does not stop it, and any later session picks it up with meyes_job(id="${job.id}"). Tell the person it is converting and roughly how long it takes; then check with meyes_job for progress (a client that can wait in the background should do so and report each set as it finishes) — the link comes at the end.`,
+            ...workStarted(job.lines),
           ].join("\n"),
         );
       if (job.status === "failed")
@@ -348,6 +350,50 @@ export function registerLocalTools(server: McpServer) {
   );
 
   server.registerTool(
+    "meyes_get_reference",
+    {
+      title: "Download MapMyCells' reference (Allen Brain Cell Atlas)",
+      description: `Download the Allen Institute's MapMyCells reference into a folder the person names (files land in <folder>/<species>/): mouse ${referenceGb("mouse")} GB, human ${referenceGb("human")} GB. Only when they have no reference of their own and said yes to the size; a download that stopped resumes.`,
+      inputSchema: z.strictObject({
+        species: z.array(z.enum(["mouse", "human"])).min(1).describe("Which taxonomies"),
+        folder: z.string().min(1).max(4096).describe("Where it goes (absolute path the person chose)"),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ species, folder }) => {
+      const where = resolve(folder);
+      const job = trackJob(
+        "reference",
+        JSON.stringify([where, [...species].sort()]),
+        async (onLine) => {
+          const got = await downloadReference(where, species, onLine);
+
+          return {
+            ...got,
+            next: `The reference is in ${got.folder}. MapMyCells takes it as mapmycells={reference: "${got.folder}", species} (meyes_open_local, meyes_mapmycells).`,
+          };
+        },
+        { path: where, species },
+      );
+
+      await waitFor(job);
+      if (job.status === "running")
+        return text(
+          `Downloading ${species.join(" and ")} into ${where} (job ${job.id}). Last: ${job.lines.at(-1) ?? "starting"}. It runs on while this conversation goes on; check with meyes_job(id="${job.id}").`,
+        );
+      if (job.status === "failed")
+        return { isError: true, content: [{ type: "text" as const, text: job.error ?? "The download failed." }] };
+
+      return text(String((job.result as { next?: string } | undefined)?.next ?? `Downloaded into ${where}.`));
+    },
+  );
+
+  server.registerTool(
     "meyes_setup_converter",
     {
       title: "Set up MERFISHEYES's converter (one-time download)",
@@ -415,6 +461,19 @@ async function metadataLines(
   } catch (e) {
     return ["", `The metadata was not read or written: ${(e as Error).message}`];
   }
+}
+
+/** A raw run's conversion has started: where its work folder is being built
+ * (prepare.py says "… the baseline shape in <work>"), and the short
+ * explanation the person gets. Nothing until that line is out. */
+export function workStarted(lines: string[]): string[] {
+  const work = lines.map((l) => /the baseline shape in (\S.*)$/.exec(l)?.[1]).find(Boolean);
+
+  return work
+    ? [
+        `Its work folder is ${work}. Tell the person, in a sentence or two: it holds the run rebuilt per set, so converting again (more sets, other answers, adding images) does not read the whole run again; it ends up larger than the store (every molecule, blanks too, uncompressed so it can be read in place); it is not part of the dataset (opening or uploading the output folder skips it); and once they are done reprocessing the run, you can delete it for them.`,
+      ]
+    : [];
 }
 
 /** What meyes_open_local (or meyes_job, for a conversion that ran long)

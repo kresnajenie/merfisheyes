@@ -552,9 +552,14 @@ def write_mats(work: Path, sids: list[str], log=print) -> None:
 # molecule within 2.5 µm of a cell's voxels). Masks are read, never changed; molecules are never
 # assigned again.
 
-SECONDS_PER_MOSAIC_SET = 180  # one set of one round placed, one worker: Sonia's 15,000² px mosaics, 185 s (set 1, 2026-12-11)
+# Placing one round's mosaic under one field, wall time with --workers auto, writing the image
+# included: 0.68 s (HttHuman's full run, 5 rounds × 1,090 fields, 62 min, 2026-12-12) to 1.9 s (its
+# set 1 beside another conversion on the same server, 25 min, 2026-12-11). A range, said as one: the
+# computer's load decides, and the first estimate (one set alone, 3 min a round) promised 20 min.
+SECONDS_PER_MOSAIC_FIELD = (0.7, 2.0)
 NEAR_UM = 2.5            # the lab's assignment distance (raw_merfish.ASSIGN_UM)
 MASKS_OK = 0.5           # a segmentation is the molecules' when at least this share lie near their label
+MASKS_CLOSE = 0.10       # another within this share of the best fits too: the person chooses
 
 
 def id_base(field_number: int, ids: np.ndarray, numbers=None) -> int | None:
@@ -638,10 +643,11 @@ def _near_share(mask: Path, xf_px: np.ndarray, labels: np.ndarray, px_um: float)
     return float(np.mean(near[i, j] == labels))
 
 
-def find_masks(folder: Path, sid: str, log=print) -> dict | None:
+def find_masks(folder: Path, sid: str, log=print, want: str | None = None) -> dict | None:
     """The segmentation the set's molecules were counted in: {"kind", "masks": {field: path},
     "base", "near", "others": {kind: near}} — or None (said why). Read from the run's folders
-    beside the version's; one sample field (the set's largest) is read whole."""
+    beside the version's; one sample field (the set's largest) is read whole. `want`: the one the
+    person chose (masks=<kind>) when more than one fits; used if it fits at all."""
     import raw_merfish as rm
 
     folder = Path(folder)
@@ -680,7 +686,7 @@ def find_masks(folder: Path, sid: str, log=print) -> dict | None:
             " segm): cells without outlines")
         return None
     scores = {k: _near_share(m[sample], xy[own], cell[own] % base, px) for k, m in kinds.items()}
-    best = max(scores, key=scores.get)
+    best = want if want in scores and scores[want] >= MASKS_OK else max(scores, key=scores.get)
     if scores[best] < MASKS_OK:
         log(f"set {sid}: no outlines — no segmentation matches the molecules' cells ("
             + ", ".join(f"{k}: {v:.0%}" for k, v in scores.items()) + f" within {NEAR_UM} µm, field {sample})")
@@ -692,17 +698,19 @@ def find_masks(folder: Path, sid: str, log=print) -> dict | None:
             "others": {k: v for k, v in scores.items() if k != best}, "fields": {f: _field_number(f)[0] for f in fields}}
 
 
-def cell_masks(folder: Path, work: Path, sids: list[str], log=print) -> dict[str, tuple[str, int, str]]:
+def cell_masks(folder: Path, work: Path, sids: list[str], log=print,
+               want: str | None = None) -> dict[str, tuple[str, int, str]]:
     """Every built cell's mask: {cell name: (mask file, label, its field's name in the baseline)}.
-    Kept in the work folder's report (a set's masks are found once)."""
+    Kept in the work folder's report (a set's masks are found once; again when `want` — the
+    segmentation the person chose — differs from the one found)."""
     work = Path(work)
     report_file = work / "final_report.json"
     report = json.loads(report_file.read_text())
     out: dict[str, tuple[str, int, str]] = {}
     for sid in sids:
         info = report["sets"].get(sid, {})
-        if "masks" not in info:
-            info["masks"] = find_masks(folder, sid, log)
+        if "masks" not in info or (want and (info["masks"] or {}).get("kind") not in (want, None)):
+            info["masks"] = find_masks(folder, sid, log, want)
             report_file.write_text(json.dumps(report, indent=1, default=float) + "\n")
         found = info["masks"]
         if not found:
@@ -757,9 +765,11 @@ def _cuts(scores: np.ndarray) -> list[float]:
     return out
 
 
-def find_images(sets: list[str], roots: list[Path]) -> list[dict]:
+def find_images(sets: list[str], roots: list[Path], fields: dict[str, int] | None = None) -> list[dict]:
     """The mosaics of these sets in the run's locations (raw_merfish_images.find_mosaics), as
-    the check lists them: what each adds to the store, and about how long placing takes."""
+    the check lists them: what each adds to the store, and how long placing takes — `minutes` the
+    most it should take, `minutes_low` the least, from the fields of the sets it covers (`fields`:
+    set → fields; 156 a set when not known)."""
     from types import SimpleNamespace
 
     import raw_merfish as rm
@@ -769,8 +779,13 @@ def find_images(sets: list[str], roots: list[Path]) -> list[dict]:
     return [{"folder": m.name, "location": str(next((r for r in roots if m.folder.is_relative_to(r)), m.folder)),
              "path": str(m.folder), "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1),
              "store_gb": round(m.gb * rm.MOSAIC_STORE_RATIO, 1),
-             "minutes": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
+             **_mosaic_minutes(sum((fields or {}).get(k, 156) for k in m.files))}
             for m in rmi.find_mosaics(run, roots)]
+
+
+def _mosaic_minutes(fields: int) -> dict:
+    lo, hi = SECONDS_PER_MOSAIC_FIELD
+    return {"minutes_low": max(1, round(fields * lo / 60)), "minutes": max(1, round(fields * hi / 60))}
 
 
 def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> dict:
@@ -910,10 +925,22 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
     if cells["segmented"] and opts.get("masks") != "none":
         progress(f"set {sample_set}: looking for the cells' masks beside {look.name}")
         said = []
-        found_masks = find_masks(look, sample_set, said.append)
+        found_masks = find_masks(look, sample_set, said.append, opts.get("masks"))
         if found_masks:
             outlines = {"from": found_masks["kind"], "near": found_masks["near"], "others": found_masks["others"],
                         "fields_with_mask": len(found_masks["masks"]), "fields": len(files_of[sample_set][0])}
+            # two segmentations both fit the molecules (hers: nuclei and whole cells): the person says
+            close = sorted((k for k, v in found_masks["others"].items()
+                            if v >= MASKS_OK and v >= found_masks["near"] - MASKS_CLOSE), key=found_masks["others"].get,
+                           reverse=True)
+            if close and not opts.get("masks"):
+                kinds = [found_masks["kind"], *close]
+                questions.append(rf.question(
+                    "masks", "Cell outlines: more than one segmentation in the run fits the molecules — "
+                    + "; ".join(f"{k} ({(found_masks['near'] if k == kinds[0] else found_masks['others'][k]):.0%} of the"
+                                f" sampled molecules in or within {NEAR_UM} µm of their cell)" for k in kinds)
+                    + f". The first fits best, so is likely the one they were counted in. Which draws the outlines"
+                    " (masks=<name>; \"none\" for no outlines)?", kinds, kinds[0]))
         else:
             flags.append(f"cells without outlines: {said[-1].split(' — ', 1)[-1] if said else 'no masks found'}")
 
@@ -925,7 +952,7 @@ def check(path: Path, work: Path, opts: dict | None = None, progress=print) -> d
     if silent:
         flags.append(f"{len(silent)} share(s) beside {path.parent} did not answer, so were not searched for"
                      f" this run's other folders: {', '.join(silent[:6])}")
-    mosaics = find_images(want, where)
+    mosaics = find_images(want, where, {r["set"]: r["fields"] for r in per_set})
     images = {"locations": [str(p) for p in where], "mosaics": mosaics}
     if mosaics:
         n_ch = sum(len(m["channels"]) for m in mosaics)

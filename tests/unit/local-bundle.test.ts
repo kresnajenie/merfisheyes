@@ -85,6 +85,24 @@ describe("classifyBundle", () => {
     expect(bundle.image).toBeUndefined();
   });
 
+  it("leaves a conversion's work folder and .merfisheyes/ out of the dataset", async () => {
+    // a raw run's output: the store, its work folder in sight, the job hidden
+    const bundle = await classifyBundle([
+      ...store("out/run.zarr"),
+      picked("out/mapping.json", JSON.stringify({ cells: "run.zarr" })),
+      ...store("out/run.work/final_mats/set1.zarr"),
+      picked("out/run.work/final_spots/spots_final_set1.npz"),
+      ...store("out/.merfisheyes/partial/run.zarr"),
+    ]);
+
+    expect(bundle.cells).toEqual({ kind: "spatialdata", root: "run.zarr" });
+    expect(bundle.joins).toEqual([]);
+    expect(bundle.skipped).toEqual([]);
+    expect(
+      [...bundle.files.keys()].filter((k) => /work|merfisheyes/.test(k)),
+    ).toEqual([]);
+  });
+
   it("takes the dropped folder itself as a single part", async () => {
     expect((await classifyBundle(image("dapi.zarr"))).image).toBe("");
     expect((await classifyBundle(store("skin.zarr"))).cells).toEqual({

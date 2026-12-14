@@ -50,7 +50,8 @@ in the same commit.
 > stops to ask, and keeps to one folder. The full run of Sam's PVT3_7 (0.5.0)
 > stopped three times. Unreadable fields are now skipped and unplaceable
 > sets left out, then tried again by the same call. The run's orientation is
-> taken when it leads clearly. Everything the conversion keeps is in
+> taken when it leads clearly. The work folder is `<output>/<name>.work`, in
+> sight (since 0.5.10). The rest of what the conversion keeps is in
 > `<output>/.merfisheyes/`. MapMyCells drops its query copies.
 
 ## 1. Facts
@@ -651,7 +652,8 @@ which about an hour was stops. Each stop sat until someone answered:
   hole one field wide each); the user asked what 2 % would even mean.
 - Everything kept goes in `<output>/.merfisheyes/`: `partial/` (the store
   while written), `job/` (status, log, `earlier.txt`), `work/` and
-  `analysis/`. A store opened from anywhere else keeps its analysis in the
+  `analysis/`. (Since 0.5.10 the work folder is `<output>/<name>.work`;
+  see 5e.) A store opened from anywhere else keeps its analysis in the
   cache. An older conversion's `<output>.work` is still found through its
   record.
 - MapMyCells takes a converted folder and a reference folder holding the
@@ -832,8 +834,52 @@ alone into it: 11 min 20 s, 4.8 GB peak, all 5 rounds placed as in 5c
 (polyA now as LamA/B, the round that measured the most fields), validated;
 a 12 GB store.
 
-Left: **6** the user adds images to the full store (0.5.9), or converts it
-again in 3-D with images.
+**5e (the work folder in sight, 2026-12-13).** The user found the hidden
+work folder confusing: 92 GB inside `.merfisheyes/` beside a 37 GB store.
+It was hidden only so that an upload of the output folder would skip it.
+The site now skips a `<name>.work` folder by name, which is the same rule as
+for dot-folders (`lib/utils/not-dataset.ts` ≡ `meyes_common.not_dataset`).
+So the work folder now sits beside the store, in sight. `.merfisheyes/`
+keeps only bookkeeping: the job, the source stamp, the store while it is
+written, and the analysis. The agent says what the work folder is before
+converting, with its size against the store's. It says so again when the
+conversion starts, and it offers to delete the folder at the end, as
+before. A conversion from 0.5.2–0.5.9 keeps `.merfisheyes/work`, because
+its record names it.
+
+**5f (times said as ranges; every round placed, 2026-12-13).** The
+images step on the full run was offered as "about 20 min with 4 workers"
+and took 62. The estimate was one set's 3 min a round, divided by 4. It
+ignored the larger sets (230–281 fields against 156), the server's load
+and the writing. Placing now counts fields: 0.7–2.0 s per field per round,
+wall time, writing included. The low end is the full run (5 rounds × 1,090
+fields, 62 min); the high end is set 1 beside another conversion (25 min).
+`SECONDS_PER_MOSAIC_FIELD`, `minutes_low` and `minutes` set the range. The
+agent text says every estimate as a rough range rounded outward
+(`span()`: "roughly 1–3.5 h"). A conversion's hours are shown as 1–2× the
+estimate, and the guide says to plan by the high end.
+The same log showed 3 of 25 placements left out: polyA sets 2–3 and H24
+set 3 ("the mosaic does not match the set's cells"). A round that matched
+no cells never reached the borrowing step; only one that matched but
+measured no fields did. Now both borrow the placement of the round on the
+same canvas that measured the most fields (`borrows()`).
+
+**5g (questions only the person can answer, 2026-12-13).** The open
+questions about Sonia's run become questions the agent asks of any run,
+and only when they matter:
+- **Which segmentation.** Asked when more than one fits the molecules
+  within 10 points (`MASKS_CLOSE`), with the best fit suggested.
+  `masks=<name>` makes the check, `find_masks` and `cell_masks` use the
+  one chosen. A cached choice is found again when the answer differs.
+- **What several sets are.** Serial sections of one sample, or separate
+  samples. Asked when a run has more than one set; the answer goes in the
+  description. Stacking serial sections is not built.
+The question of a split cell counted in one field stays with Sonia's run:
+no check detects it yet.
+
+Left: **6** the user added images to the full store (2026-12-13, 62 min;
+22 of 25 placed — adding them again with this build places all 25), or
+converts it again in 3-D with images.
 Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
 the `FineSegmCorrect` her traffic tables pair with) and whether a split
 cell counted in one field is deliberate. Her table's labels (Leiden, CAG

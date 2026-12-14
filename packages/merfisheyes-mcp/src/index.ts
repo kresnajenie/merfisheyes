@@ -25,6 +25,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { apiGet } from "./api.ts";
 import { openBrowser, signOut, startSignIn } from "./auth.ts";
 import { NAME, SITE, VERSION } from "./config.ts";
+import { guardCopies } from "./copies.ts";
 import { credentialsPath } from "./credentials.ts";
 import { SetupNeeded, setupPipeline, viewable } from "./local/convert.ts";
 import { local, openLink } from "./local/serve.ts";
@@ -56,6 +57,8 @@ function createServer(): McpServer {
     { instructions: instructions(SITE, true) },
   );
 
+  // the newest copy in this app answers; an out-of-date one says so once
+  guardCopies(server);
   registerCatalogTools(server, host);
   registerLibraryTools(server);
   registerSignInTools(server);

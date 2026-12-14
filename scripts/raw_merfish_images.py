@@ -413,6 +413,19 @@ def place_set(task: dict) -> dict:
             "channels": [task["first"] + task["all_channels"].index(c) for c in order]}
 
 
+def borrows(placed: dict, others: bool) -> bool:
+    """Whether a set's placement waits for another folder's mapping (on the same canvas): when
+    its own folder measured none of its fields, and also when its folder did not match the cells
+    at all (a stain with no cells to place it by: HttHuman's polyA sets 2–3 and H24 set 3 were left
+    out so, while polyA's sets 1, 4 and 5, which matched faintly, were placed as LamA/B). `others`:
+    another folder has a mosaic of this set."""
+    if not others:
+        return False
+    if "block" in placed:
+        return not placed["mapping"]["own"]
+    return "skipped" in placed["report"]
+
+
 # ── the image element ───────────────────────────────────────────────────
 
 def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path, *,
@@ -509,8 +522,7 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
         for t, o in zip(tasks, pool.map(place_set, tasks)):
             if o.get("mapping", {}).get("own"):
                 donors.setdefault(t["set"].id, []).append((o["canvas"], o["mapping"], o["report"].get("reliable", 0)))
-            if "block" in o and not o["mapping"]["own"] and any(
-                    m.name != t["folder"] and t["set"].id in m.files for m in mosaics):
+            if borrows(o, any(m.name != t["folder"] and t["set"].id in m.files for m in mosaics)):
                 waiting.append((t, o))
                 continue
             n += 1

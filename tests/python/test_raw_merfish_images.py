@@ -192,6 +192,23 @@ def test_a_folder_without_cells_in_it_is_placed_as_one_with(tmp_path):
     assert np.array_equal(borrowed["block"], placed["block"])
 
 
+def test_a_folder_that_matches_no_cells_waits_for_another_on_its_canvas(tmp_path):
+    """A round whose mosaic did not match the cells at all is placed as another round on the same
+    canvas, like one that matched but measured no fields; left out only when nothing can lend."""
+    s, xy, owner, offsets, tiff = synthetic_set(tmp_path)
+    ext = (s.pos_px.max(0) + s.fov_size[1:]) * s.xy_um
+    step = round(s.xy_um * rmi.RESC_GUESS, 4)
+    task = {"set": s, "folder": "H0_final", "first": 0, "files": {"col0": tiff}, "all_channels": ["col0"],
+            "xy": xy, "w": np.ones(len(xy)), "field": owner, "shift": {"dx": 0.0, "dy": float(ext[1])},
+            "grid": {"x0": 0.0, "y0": 0.0, "step": step, "nx": int(ext[0] / step) + 1, "ny": int(ext[1] / step) + 1}}
+    placed = rmi.place_set(task)
+    skipped = {"report": {"skipped": "the mosaic does not match the set's cells (peak 0.13)"}, "canvas": placed["canvas"]}
+    assert rmi.borrows(skipped, others=True) and not rmi.borrows(skipped, others=False)
+    assert not rmi.borrows(placed, others=True)           # its own mapping: written as it comes
+    lent = {**placed, "mapping": {**placed["mapping"], "own": False}}
+    assert rmi.borrows(lent, others=True)
+
+
 def test_another_decoders_mosaic_transposed_at_its_own_scale(tmp_path):
     """Sonia's mosaics: rows are the set's y, every 3rd pixel (0.325 µm/px, not the notebook's
     0.54). The fit tries the transpose, and the scale the mosaic's size says."""

@@ -21,6 +21,7 @@ import {
 import { mapmycellsPython, removeWork, SetupNeeded } from "../local/convert.ts";
 import { local } from "../local/serve.ts";
 import { FIELD_NAMES, FIELDS, readMetadata } from "../local/metadata.ts";
+import { referenceOffer } from "../local/reference.ts";
 import { openedResult } from "./local.ts";
 
 /**
@@ -71,7 +72,7 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
   const est = (r.conversion_estimate ?? {}) as { store_gb?: number; minutes?: number };
   const h5ads = (r.h5ad_files ?? []) as string[];
   const mosaics = (r.mosaics ?? []) as {
-    folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number;
+    folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number;
   }[];
   const path = String(r.run ?? "the run");
 
@@ -80,10 +81,10 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
     "Before converting, ask the person in ONE message (each with your recommendation; do not convert until they answer):",
     `1. Sets: all ${sets.length} (${sets.join(", ")}), or a few first for a quick look (sets=[…], minutes)?`,
     `2. Labels: ${h5ads.length ? `an .h5ad of this run whose labels and embeddings join the cells by name — in the folder: ${h5ads.join(", ")} (labels_from; the person says which, or none)` : "an .h5ad of this run with labels (MapMyCells, leiden) to join by cell name, if they have one (labels_from)"}?`,
-    `3. Output: a new or empty folder (output) — the whole run needs about ${est.store_gb ?? "?"} GB and ${est.minutes ?? "?"} min${mosaics.length ? " before images" : ""}; or MERFISHEYES's own cache folder.`,
+    `3. Output: a new or empty folder (output) — the whole run needs about ${est.store_gb ?? "?"} GB and ${est.minutes ? span(est.minutes, est.minutes * 2) : "an unknown time"}${mosaics.length ? " before images" : ""}; or MERFISHEYES's own cache folder.`,
     ...(mosaics.length
       ? [
-          `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, +${m.minutes} min)`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
+          `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, ${span(m.minutes_low ?? m.minutes, m.minutes)})`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
         ]
       : []),
     `${mosaics.length ? 5 : 4}. ${"Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?"}`,
@@ -93,12 +94,56 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
 }
 
 type Est = { molecules: number; hours: number; work_gb: number; store_gb: number; memory_gb: number; workers: number };
+
+/** A duration as the person should hear it: a rough range, rounded the way
+ * people say times, never a promise. Estimates came in low (images: 20 min
+ * said, 60 taken), so the high end is what to plan for. */
+export function span(loMin: number, hiMin: number): string {
+  const lo = Math.max(0, Math.min(loMin, hiMin));
+  const hi = Math.max(loMin, hiMin);
+  // the low end rounded down, the high end up: 5 min steps, then 10, then half hours
+  const say = (m: number, up: boolean): [number, string] => {
+    const r = up ? Math.ceil : Math.floor;
+
+    return m < 60
+      ? [Math.max(5, m < 15 ? r(m / 5) * 5 : r(m / 10) * 10), "min"]
+      : [Math.max(1, r(m / 30) / 2), "h"];
+  };
+
+  if (hi <= 10) return "under 10 min";
+  const [a, au] = say(lo, false);
+  const [b, bu] = say(hi, true);
+
+  if (a === b && au === bu) return `roughly ${b} ${bu} or more`;
+
+  return `roughly ${a}${au === bu ? "" : ` ${au}`}–${b} ${bu}`;
+}
+
+/** A conversion's estimate as a range: its rates are measured, but a busy
+ * computer doubles them. */
+const hoursSpan = (h: number) => span(h * 60, h * 120);
 type Q = { key: string; text: string; options: Record<string, number> | string[]; suggest: string | null };
 
 const cost = (e?: Est | null) =>
   e
-    ? `about ${e.hours < 1 ? `${Math.max(1, Math.round(e.hours * 60))} min` : `${e.hours} h`} with ${e.workers} workers, ${(e.molecules / 1e6).toFixed(0)} M molecules, ${e.work_gb} GB of work files + ${e.store_gb} GB store, ~${e.memory_gb} GB memory`
+    ? `${hoursSpan(e.hours)} with ${e.workers} workers, ${(e.molecules / 1e6).toFixed(0)} M molecules, ${e.work_gb} GB of work files + ${e.store_gb} GB store, ~${e.memory_gb} GB memory`
     : "";
+
+/** The output question of a raw run, and what its work folder is: said to
+ * the person before converting, so a folder larger than the store is no
+ * surprise. */
+export function outputQuestion(e: Est | null | undefined, freeGb?: number): string {
+  return [
+    `Output: a new folder (output)${freeGb !== undefined ? ` — ${freeGb} GB is free there now` : ""}. It will hold the store (<name>.zarr), mapping.json and stats.json, and beside them a work folder, <name>.work${e ? ` (about ${e.work_gb} GB, against about ${e.store_gb} GB for the store)` : ""}.`,
+    "Tell the person what the work folder is: the run rebuilt per set, kept so that converting it again — more sets, other answers, adding images — does not read the whole run again, the slowest step. It is larger than the store because it keeps every molecule (blanks too) with its score, uncompressed so it can be read in place. It is not part of the dataset (opening or uploading the output folder skips it), and once they are done reprocessing this run they can delete it — you will offer when the conversion ends.",
+  ].join(" ");
+}
+
+/** A run of several sets: what they are to each other, which only the person
+ * knows. Asked only then; the answer goes in the description line. */
+export function sectionsQuestion(sets: number): string {
+  return `Sets: are the ${sets} sets serial sections of one sample (adjacent slices), or separate samples or regions? Ask only if the run does not say; put the answer in the description line. They are laid side by side either way (stacking serial sections into one volume is not built).`;
+}
 
 /** The call that converts a run saved field by field with the given answers. */
 function fieldCall(run: string, a: Record<string, unknown>): string {
@@ -135,6 +180,7 @@ function askFieldRun(r: Record<string, unknown>): string[] {
   q(
     `Sets: all ${per.length} (${per.map((p) => p.set).join(", ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${per.some((p) => p.incomplete) ? ` Not fully decoded: ${per.filter((p) => p.incomplete).map((p) => `set ${p.set} (${p.decoded} of ${p.positions} fields)`).join(", ")} — convert as they are, or leave them out?` : ""}`,
   );
+  if (per.length > 1) q(sectionsQuestion(per.length));
   for (const x of qs) q(x.text);
   q(
     `Score cutoff (the decoder's scoreA; the plot shows genes against blank codewords, which only noise decodes to; blanks are ${pct(score.blank_share ?? 0)} of all candidates): ${(score.cutoffs ?? []).map((c) => `≥ ${c.cutoff}: keeps ${pct(c.candidates_kept)} of candidates, ${pct(c.blank_share_of_kept)} of them blanks`).join("; ")}. ${
@@ -151,16 +197,14 @@ function askFieldRun(r: Record<string, unknown>): string[] {
       : `Cell cutoff: one population of cells (median ${cells.median ?? "?"} molecules), no fragment group to cut — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`,
   );
   q(
-    "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
+    `Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too if they want it: ask where their reference files are (mapmycells={reference, species}). ${referenceOffer()}`,
   );
   q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
   if (img.raw_stacks)
     q(
       `Images: DAPI from the raw stacks (raw_images=[-1], the default), other colours of the ${img.colours ?? "?"} (e.g. [0, -1]), or none ([]).`,
     );
-  q(
-    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}Everything else the conversion keeps (its work files, so later sets build only themselves; the job's log) goes in the output's hidden .merfisheyes/ folder — the person may delete the work files once all sets are done.`,
-  );
+  q(outputQuestion(r.estimate as Est | undefined, res.disk_free_gb));
   q(
     `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
   );
@@ -197,7 +241,7 @@ function askFinalRun(r: Record<string, unknown>): string[] {
   const outlines = r.outlines as { from: string; near: number; fields_with_mask: number; fields: number } | null;
   const images = (r.images ?? {}) as {
     locations?: string[];
-    mosaics?: { folder: string; location: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number }[];
+    mosaics?: { folder: string; location: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number }[];
   };
   const mosaics = images.mosaics ?? [];
   const places = images.locations ?? [String(r.run)];
@@ -220,9 +264,13 @@ function askFinalRun(r: Record<string, unknown>): string[] {
     `Sets: all ${per.length} (${per.map((p) => `${p.set}: ${p.fields} fields, ~${(p.molecules_estimated / 1e6).toFixed(0)} M molecules`).join("; ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${version && !r.version_chosen ? ` (Sizes are ${r.version}'s; check again with final_spots once chosen.)` : ""}`,
   );
   if (score) q(score.text);
+  const segm = qs.find((x) => x.key === "masks");
+
+  if (segm) q(segm.text);
+  if (per.length > 1) q(sectionsQuestion(per.length));
   if (mosaics.length)
     q(
-      `Images: ${mosaics.length} round(s) of mosaics in the run's ${places.length > 1 ? `${places.length} locations` : "folder"} — ${mosaics.map((m) => `${m.folder} (${m.channels.join(", ")}; ${m.sets} sets; +${m.store_gb} GB, about +${m.minutes} min)`).join("; ")}. By default all are placed under the cells, field by field, as one image with a channel per round and colour (the viewer shows up to 8 at once). Which (mosaics=[…]; [] for none)? Placed only if the person did not already say to leave images out.`,
+      `Images: ${mosaics.length} round(s) of mosaics in the run's ${places.length > 1 ? `${places.length} locations` : "folder"} — ${mosaics.map((m) => `${m.folder} (${m.channels.join(", ")}; ${m.sets} sets; +${m.store_gb} GB, ${span(m.minutes_low ?? m.minutes, m.minutes)})`).join("; ")}. By default all are placed under the cells, field by field, as one image with a channel per round and colour (the viewer shows up to 8 at once). Which (mosaics=[…]; [] for none)? Placed only if the person did not already say to leave images out.`,
     );
   q(
     cells.segmented
@@ -230,15 +278,13 @@ function askFinalRun(r: Record<string, unknown>): string[] {
       : "Cells: the molecules are not assigned to cells — molecules only, no cell table.",
   );
   q(
-    "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
+    `Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too if they want it: ask where their reference files are (mapmycells={reference, species}). ${referenceOffer()}`,
   );
   q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
   q(
     "Labels: an .h5ad of this run whose labels join the cells by name, if they have one (labels_from). Cells are named set<K>--<cell_id>; a table indexed otherwise (e.g. <field>_<cell_id>) does not join yet — say so.",
   );
-  q(
-    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}The work files (the run rebuilt per set, so a later conversion with more sets builds only those) go in the output's hidden .merfisheyes/ folder.`,
-  );
+  q(outputQuestion(r.estimate as Est | undefined, res.disk_free_gb));
   q(
     `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
   );
@@ -301,7 +347,7 @@ function askRemaining(r: Record<string, unknown>, call: string): string[] {
   const found = ((r.images as { mosaics?: Mosaic[] } | undefined)?.mosaics ?? (r.mosaics as Mosaic[] | undefined) ?? []);
   const imagesLine =
     c.images && !c.images.length && found.length && r.layout !== "fields"
-      ? `${basename(c.store)} has no images, and the run has mosaics: ${found.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB)`).join("; ")}. They can be added to it alone — nothing else is rewritten, about ${Math.max(1, Math.round(found.reduce((t, m) => t + m.minutes, 0) / 4))} min with 4 workers: meyes_open_local with ${JSON.stringify({ path: r.run, output: dirname(c.store), add_images: true })} (plus mosaics=[…] for only some). Its work folder must still be there (${String(a.work ?? "the output's .merfisheyes/work")}).`
+      ? `${basename(c.store)} has no images, and the run has mosaics: ${found.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB)`).join("; ")}. They can be added to it alone — nothing else is rewritten: ${span(found.reduce((t, m) => t + (m.minutes_low ?? m.minutes), 0), found.reduce((t, m) => t + m.minutes, 0))} (say it as a range; do not promise the low end): meyes_open_local with ${JSON.stringify({ path: r.run, output: dirname(c.store), add_images: true })} (plus mosaics=[…] for only some). It reads the conversion's work folder, which must still be there (${String(a.work ?? "<name>.work beside the store")}).`
       : null;
 
   if (!fresh.length)
@@ -325,7 +371,7 @@ function askRemaining(r: Record<string, unknown>, call: string): string[] {
   ];
 }
 
-type Mosaic = { folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number };
+type Mosaic = { folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number };
 
 function report(job: Job, extra: string[] = []) {
   const secs = ((Date.now() - job.started) / 1000).toFixed(0);

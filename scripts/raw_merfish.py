@@ -631,7 +631,9 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
     mosaics = [{"folder": m.name, "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1),
                 # what placing it adds to a conversion (MouseA54: 12.3 GB of mosaics → 4.7 GB)
                 "store_gb": round(m.gb * MOSAIC_STORE_RATIO, 1),
-                "minutes": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
+                # a range: measured on an idle server, at most three times that on a busy one
+                "minutes_low": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60)),
+                "minutes": max(1, round(3 * len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
                for m in raw_merfish_images.find_mosaics(run)]
     # an .h5ad beside the run may hold its labels (MapMyCells, leiden): the person says which
     h5ads = sorted(p.name for p in run.root.glob("*.h5ad"))
@@ -639,8 +641,8 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
         notes.append(f"Mosaics (stitched images) in {len(mosaics)} folder(s): "
                      + "; ".join(f"{m['folder']} ({m['sets']} sets, {', '.join(m['channels'])}, {m['gb']} GB)"
                                  for m in mosaics)
-                     + ". The conversion places them under the cells, field by field (about "
-                     f"{SECONDS_PER_MOSAIC_SET:.0f} s per set per folder): ask which folders (mosaics=[…]).")
+                     + ". The conversion places them under the cells, field by field (each folder's"
+                     " minutes below, a range): ask which folders (mosaics=[…]).")
     orphans = sorted(set(run.mats) - known)
     if orphans:
         flags.append(f"{len(orphans)} cell mats belong to no set's fields"

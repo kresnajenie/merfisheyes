@@ -151,7 +151,7 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     adata.uns["merfisheyes_sections"] = json.dumps(list(shifts.values()))
     adata.uns["merfisheyes_source"] = json.dumps({
         # the run as the person knows it (a run saved field by field: its folder, not the
-        # baseline shape built from it, which is kept in the output's .merfisheyes/work)
+        # baseline shape built from it, which is kept in the output's NAME.work)
         "kind": "merfish_run", "run": str(source or run.root),
         **({"baseline": str(run.root)} if source else {}),
         "cells_in_mats": int(sum(len(f.cells) for f in fields)),

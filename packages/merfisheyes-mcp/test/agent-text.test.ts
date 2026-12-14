@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GUIDE } from "../src/guide.ts";
 import { instructions } from "../src/instructions.ts";
 import { PIPELINE_MISSING, setupDescription } from "../src/local/convert.ts";
-import { askBeforeConverting } from "../src/tools/analysis.ts";
+import { askBeforeConverting, outputQuestion, span } from "../src/tools/analysis.ts";
 
 /**
  * A new session on an account with nothing else — no MERFISHEYES checkout, no
@@ -72,8 +72,8 @@ describe("what an agent reads keeps it inside the tools", () => {
     expect(ask).toMatch(/ONE message/);
     expect(ask).toMatch(/all 2 \(1, 2\)/);
     expect(ask).toMatch(/A56_afterMapMyCell\.h5ad/);
-    expect(ask).toMatch(/about 12\.3 GB and 23 min before images/);
-    expect(ask).toMatch(/GFP_subset__ \(3 channels, \+1\.8 GB, \+2 min\)/);
+    expect(ask).toMatch(/about 12\.3 GB and roughly 20–50 min before images/);
+    expect(ask).toMatch(/GFP_subset__ \(3 channels, \+1\.8 GB, under 10 min\)/);
     expect(ask).toMatch(/"unknown" \(they do not know\) or "N\/A"/);
     expect(ask).toMatch(/meyes_open_local with path="\/data\/MouseA56"/);
   });
@@ -107,7 +107,7 @@ describe("what an agent reads keeps it inside the tools", () => {
     expect(ask).toMatch(/≥ -1\.50/);
     expect(ask).toMatch(/only 28%/);
     expect(ask).toMatch(/Cell outlines: from the run's own segmentation, FineSegmentation.*93%/);
-    expect(ask).toMatch(/about 5\.6 h with 14 workers/);
+    expect(ask).toMatch(/roughly 5\.5–11\.5 h with 14 workers/);
     expect(ask).toMatch(/final_spots \(the version\)/);
     // chosen already: no version question, the call names it
     const chosen = askBeforeConverting({ ...check, version_chosen: true, questions: check.questions.slice(1) }).join("\n");
@@ -171,14 +171,14 @@ describe("what an agent reads keeps it inside the tools", () => {
     };
     const done = askBeforeConverting({
       ...base,
-      converted: { store: "/out/run/run.zarr", sets: ["1", "2"], answers: { final_spots: "/media/Papaya2/run/final_spots4", keep_z: true, work: "/out/run/.merfisheyes/work" }, images: [] },
+      converted: { store: "/out/run/run.zarr", sets: ["1", "2"], answers: { final_spots: "/media/Papaya2/run/final_spots4", keep_z: true, work: "/out/run/run.work" }, images: [] },
       new_sets: [],
     }).join("\n");
 
     expect(done).toMatch(/already holds every set/);
     expect(done).toMatch(/run\.zarr has no images, and the run has mosaics: A1_Htt \(2 channels, \+4\.3 GB\)/);
     expect(done).toMatch(/"add_images":true/);
-    expect(done).toMatch(/\/out\/run\/\.merfisheyes\/work/);
+    expect(done).toMatch(/\/out\/run\/run\.work/);
     // with images already: not offered
     const has = askBeforeConverting({
       ...base,
@@ -188,5 +188,70 @@ describe("what an agent reads keeps it inside the tools", () => {
 
     expect(has).not.toMatch(/add_images/);
     expect(has).toMatch(/"keep_z":true/);
+  });
+});
+
+describe("the work folder", () => {
+  it("is named, sized and explained before a raw run converts", () => {
+    const q = outputQuestion(
+      { molecules: 3e9, hours: 9, work_gb: 92, store_gb: 37, memory_gb: 20, workers: 8 },
+      500,
+    );
+
+    expect(q).toMatch(/<name>\.zarr/);
+    expect(q).toMatch(/<name>\.work \(about 92 GB, against about 37 GB for the store\)/);
+    expect(q).toMatch(/not part of the dataset/);
+    expect(q).toMatch(/offer when the conversion ends/);
+    expect(q).not.toMatch(/hidden/);
+  });
+});
+
+describe("time estimates", () => {
+  it("are rough ranges, the high end rounded up — never a promise", () => {
+    // HttHuman's images: 5,450 field-rounds at 0.7–2 s; it took 62 min, 20 were promised
+    expect(span(64, 182)).toBe("roughly 1–3.5 h");
+    expect(span(40, 120)).toBe("roughly 40 min–2 h");
+    expect(span(12, 34)).toBe("roughly 10–40 min");
+    expect(span(3, 8)).toBe("under 10 min");
+    expect(span(61, 62)).toBe("roughly 1–1.5 h");
+    expect(span(60, 60)).toBe("roughly 1 h or more");
+  });
+
+  it("offer images afterwards with a range, not one number divided by workers", () => {
+    const text = askBeforeConverting({
+      layout: "final_spots",
+      run: "/media/Papaya2/run",
+      converted: { store: "/out/run/run.zarr", sets: ["1"], answers: {}, images: [] },
+      images: { mosaics: [{ folder: "A2", sets: 5, channels: ["a"], gb: 9, store_gb: 3, minutes: 36, minutes_low: 13 }] },
+    }).join("\n");
+
+    expect(text).toMatch(/roughly 10–40 min/);
+    expect(text).not.toMatch(/with 4 workers/);
+  });
+});
+
+describe("run-specific questions", () => {
+  it("asks which segmentation when two fit, and what several sets are to each other", () => {
+    const text = askBeforeConverting({
+      layout: "final_spots",
+      run: "/media/Papaya2/run",
+      per_set: [
+        { set: "1", fields: 156, groups: 6, molecules_estimated: 4e8 },
+        { set: "2", fields: 230, groups: 6, molecules_estimated: 6e8 },
+      ],
+      questions: [{ key: "masks", text: "Cell outlines: more than one segmentation in the run fits the molecules — fine3dsegmV2 (91%); nuclei (84%).", options: ["fine3dsegmV2", "nuclei"], suggest: "fine3dsegmV2" }],
+      cells: { segmented: true },
+    }).join("\n");
+
+    expect(text).toMatch(/more than one segmentation in the run fits/);
+    expect(text).toMatch(/serial sections of one sample/);
+    const one = askBeforeConverting({
+      layout: "final_spots",
+      run: "/r",
+      per_set: [{ set: "1", fields: 156, groups: 6, molecules_estimated: 4e8 }],
+      cells: { segmented: true },
+    }).join("\n");
+
+    expect(one).not.toMatch(/serial sections/);
   });
 });

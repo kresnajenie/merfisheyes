@@ -272,7 +272,7 @@ def prepare(
             log(f"error: MapMyCells: {why}")
             return 2
     notes: dict = {}      # what a run left for later (MapMyCells that failed at the end): in the record
-    if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in RAW_KINDS):
+    if out.exists() and any(not meyes_common.not_dataset(p.name) for p in out.iterdir()) and not (resume and kind in RAW_KINDS):
         if not resume:
             log(f"error: {out} is not empty; give a new folder")
             return 2
@@ -354,7 +354,7 @@ def prepare(
         else:
             # A table or a folder of parts, staged in OUT and prepared there
             parts = [source] if kind in ("h5ad", "table") else [
-                p for p in sorted(source.iterdir()) if not p.name.startswith(".")
+                p for p in sorted(source.iterdir()) if not meyes_common.not_dataset(p.name)
             ]
             for part in parts:
                 stage(part, out)
@@ -410,7 +410,16 @@ def prepare(
     return 4 if report.failed else 0
 
 
-MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps (work, job) — not the dataset
+MANAGED = ".merfisheyes"     # inside an output folder: the job and the store while it is written (the extension) — not the dataset
+
+
+def work_folder(fields: dict, out: Path, name: str) -> Path:
+    """A raw run's work folder: `fields["work"]` ({name} → the store's name), else OUT/NAME.work —
+    beside the store, in sight, so the person sees what it is and can delete it when done."""
+    asked = fields.get("work")
+    return Path(str(asked).replace("{name}", name) if asked else out / f"{name}{meyes_common.WORK_SUFFIX}").expanduser().resolve()
+
+
 RAW_KINDS = ("merfish_run", "merfish_fields", "merfish_final")   # converted through a work folder; resumable
 
 
@@ -434,7 +443,7 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
                   cluster: bool, label_csv, resume: bool, min_molecules: int, mapmycells, species: str,
                   log, images: bool = True, mosaics: list[str] | None = None, notes: dict | None = None):
     """A decoder's final spots (raw_merfish_final): one version of them chosen (`fields["final_spots"]`,
-    else the only one), its baseline shape built in a work folder (OUT/.merfisheyes/work unless
+    else the only one), its baseline shape built in a work folder (OUT/NAME.work unless
     `fields["work"]` says; kept, so converting again reuses the sets built), then converted like
     any run: the cells' outlines from the run's segmentation, and its mosaics (`mosaics` by name;
     None: all) looked for in every location of the run (rm.locations: the same folder on the
@@ -451,7 +460,7 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
     if ask:
         log(f"error: unanswered: {ask}")
         return None, None
-    work = Path(fields.get("work") or out / MANAGED / "work").expanduser().resolve()
+    work = work_folder(fields, out, name)
     log(f"{folder}: the final spots → the baseline shape in {work}")
     try:
         built = rmf.build(folder, work, sets=sets, workers=meyes_common.resolve_workers(workers),
@@ -467,7 +476,7 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
         log(f"left out: set {k} — {why}")
     extra = work / rmf.EXTRA_CSV
     # the cells' outlines: the run's own segmentation, the one the molecules were counted in (read only)
-    masks = rmf.cell_masks(folder, work, chosen, log) if fields.get("masks") != "none" else {}
+    masks = rmf.cell_masks(folder, work, chosen, log, fields.get("masks")) if fields.get("masks") != "none" else {}
     # its mosaics: in the run's folder (the version's parent when the version was pointed at) and
     # its other locations — never in the work folder
     top = folder.parent if Path(source).resolve() == folder else Path(source).resolve()
@@ -488,7 +497,7 @@ def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, kee
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
                    workers: int, cluster: bool, label_csv, resume: bool, images: bool, min_molecules: int,
                    mapmycells, species: str, log, notes: dict | None = None):
-    """A run saved field by field: its baseline shape built in a work folder (OUT/.merfisheyes/work
+    """A run saved field by field: its baseline shape built in a work folder (OUT/NAME.work
     unless `fields["work"]` says; kept, so a later conversion with more sets builds only those),
     then converted like any run. Never stops to ask once started: a field that cannot be read is
     skipped and a set that cannot be placed is left out (`fields["strict"]`: stop instead); the
@@ -498,7 +507,7 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     import prepare_merfish_run
     import raw_merfish_fields as rf
 
-    work = Path(fields.get("work") or out / MANAGED / "work").expanduser().resolve()
+    work = work_folder(fields, out, name)
     run = rf.detect_cached(root, work, fields.get("library"), fields.get("decoded") or None, fields.get("masks"),
                            None if Path(source).resolve() == root else Path(source), log=log)
     ids = [s.id for s in run.sets]
@@ -618,12 +627,13 @@ def main(argv=None) -> int:
     ap.add_argument("--also", type=Path, action="append", default=[],
                     help="a raw MERFISH run spread over several folders: another of its folders (repeat); the same"
                          " folder on the shares beside INPUT's is found without it")
-    ap.add_argument("--masks", help="a run saved field by field: the masks folder (relative to analysis/), or none")
+    ap.add_argument("--masks", help="a raw run's cell outlines: a field run's masks folder (relative to analysis/), a final-spots"
+                    " run's segmentation by name, or none")
     ap.add_argument("--library", help="a run saved field by field: the library, when it has several")
     ap.add_argument("--raw-images", default="-1",
                     help="a run saved field by field: colours of the raw stacks to image (-1: the last, DAPI; none)")
     ap.add_argument("--work", type=Path,
-                    help="a run saved field by field: where its baseline shape is built and kept (default: OUT/.merfisheyes/work)")
+                    help="a raw run: where its work folder (the run rebuilt per set) is built and kept; {name} is the store's name (default: OUT/{name}.work)")
     ap.add_argument("--strict", action="store_true",
                     help="a run saved field by field: stop at the first field or set that cannot be read or placed"
                          " (by default it is skipped, the rest converted, and the end says what was left out)")

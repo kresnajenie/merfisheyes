@@ -618,7 +618,7 @@ export interface Converted {
   /** True when an earlier conversion of the same input was reused. */
   reused: boolean;
   seconds: number;
-  /** A raw run's work folder, kept in the output's .merfisheyes/, and its size. */
+  /** A raw run's work folder, kept beside the store (<name>.work), and its size. */
   kept?: { work: string; gb: number } | null;
   /** A raw run: sets the conversion left out (set → why), to try again. */
   leftOut?: Record<string, string>;
@@ -630,10 +630,17 @@ export interface Converted {
   notDone?: Record<string, string>;
 }
 
-/** Inside an output folder: what MERFISHEYES keeps for it (the job, its
- * work files, the store while it is written), never part of the dataset —
- * the viewer, an upload and a dropped folder all skip dot-folders. */
+/** Inside an output folder: what MERFISHEYES keeps for it out of sight (the
+ * job's log and status, what it was converted from, the store while it is
+ * written — so a half-written store never looks finished), never part of the
+ * dataset: the viewer, an upload and a dropped folder skip dot-folders. */
 export const MANAGED = ".merfisheyes";
+
+/** A raw run's work folder, <name>.work beside the store, in sight: the run
+ * rebuilt per set, kept so converting again (more sets, other answers,
+ * images) does not read the run again. Never part of the dataset either —
+ * the site skips it like a dot-folder (lib/utils/not-dataset.ts). */
+export const WORK_SUFFIX = ".work";
 
 const EXIT: Record<number, string> = {
   2: "MERFISHEYES does not recognise this as spatial data: it opens a SpatialData store, an .h5ad (with obsm['spatial']), a Xenium export, a MERSCOPE region, a Visium output, a raw MERFISH run (final_spots/ + final_mats/, the scope's own fields, or a decoder's final spots) or a molecule table (gene, x, y columns)",
@@ -722,7 +729,7 @@ function folderBytes(dir: string): number {
   return n;
 }
 
-/** The work folder a raw run's conversion kept (in the output's .merfisheyes/, or beside it before 0.5.2: the baseline
+/** The work folder a raw run's conversion kept (<name>.work beside the store; in .merfisheyes/work from 0.5.2 to 0.5.9, beside the output before: the baseline
  * shape a later conversion with more sets reuses), and its size — or null. */
 export function keptWork(store: string): { work: string; gb: number } | null {
   const rec = readConversion(store);
@@ -830,7 +837,7 @@ export async function convert(
 
   if (existsSync(stamp) && same(stamp) && !incomplete)
     return { folder, reused: true, seconds: 0 };
-  if (opts.out && existsSync(folder) && readdirSync(folder).some((n) => n !== MANAGED) && !ours)
+  if (opts.out && existsSync(folder) && readdirSync(folder).some((n) => n !== MANAGED && !n.endsWith(WORK_SUFFIX)) && !ours)
     throw new Error(
       `${folder} is not empty and holds no earlier conversion of ${abs}: give a new or empty folder.`,
     );
@@ -845,17 +852,19 @@ export async function convert(
   const { python, managed } = await pipelinePython(requirements);
 
   if (options.mapmycells) process.env.MERFISHEYES_MMC_PYTHON = mapmycellsPython(); // SetupNeeded when not set up
-  // Everything but the result goes in <output>/.merfisheyes/: the store is
-  // written in partial/ (kept when the server stops mid-way: a raw run
-  // resumes there; anything else starts again) and moved up when it is
-  // done; the job's status and log in job/; a run saved field by field
-  // keeps its baseline shape in work/ (or where its store says, e.g. an
-  // older <output>.work), so a later conversion builds only the sets it lacks.
+  // The store is written in <output>/.merfisheyes/partial/ (kept when the
+  // server stops mid-way: a raw run resumes there; anything else starts
+  // again) and moved up when it is done; the job's status and log in
+  // .merfisheyes/job/. A raw run keeps its work folder in sight, beside the
+  // store as <name>.work (prepare.py fills in the name; or where an earlier
+  // conversion's store says), so a later conversion builds only what it lacks.
   const work = join(managedDir, "partial");
   const marker = join(managedDir, "partial.json"); // beside it: prepare.py wants the folder empty
   const runner = join(managedDir, "job");
   const baseline =
-    before && typeof before.work === "string" && existsSync(before.work) ? before.work : join(managedDir, "work");
+    before && typeof before.work === "string" && existsSync(before.work)
+      ? before.work
+      : join(folder, `{name}${WORK_SUFFIX}`);
   const was = existsSync(marker) && same(marker) ? runnerState(runner) : null;
   let result: { code: number; output: string[]; state?: string };
   const started = Date.now();

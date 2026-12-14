@@ -65,6 +65,10 @@ import {
   UploadAdvancedOptions,
   uploadViewerConfig,
 } from "@/components/upload-advanced-options";
+import {
+  inNotDatasetFolder,
+  isNotDatasetName,
+} from "@/lib/utils/not-dataset";
 
 type RawFile = { key: string; file: File; contentType: string };
 
@@ -902,7 +906,12 @@ export function FileUpload({
     setLoading(false);
   };
 
-  const handleFiles = async (files: File[]) => {
+  const handleFiles = async (picked: File[]) => {
+    // a picked folder's .merfisheyes/ and <name>.work are never the dataset
+    const files = picked.filter(
+      (f) => !inNotDatasetFolder(f.webkitRelativePath || f.name),
+    );
+
     if (files.length === 0) return;
 
     if (serverUpload) {
@@ -1707,6 +1716,10 @@ async function walkEntry(
 
     return;
   }
+
+  // a dot-folder (.merfisheyes/) or a raw run's <name>.work is never part of
+  // the dataset: not even walked (it can hold ~100 GB in thousands of files)
+  if (entry.isDirectory && isNotDatasetName(entry.name)) return;
 
   if (entry.isDirectory) {
     const reader = entry.createReader();

@@ -188,6 +188,7 @@ Tokens are kept in `~/.config/merfisheyes-mcp/credentials.json`
 | `meyes_raw_check` | no | Check a raw MERFISH run before converting it, reading only: a summary, plots, flags, the questions to ask, and the time, disk and memory converting needs |
 | `meyes_set_metadata` | no | Read or record what you know about a store made on your computer (title, organism, tissue, age, sex, …); writes only its metadata |
 | `meyes_setup_converter` | no | The one-time converter setup, only after you agree |
+| `meyes_get_reference` | no | Download the Allen Institute's MapMyCells reference (mouse 1.4 GB, human 8.7 GB), only when you have none and agree |
 | `meyes_guide` | no | How to work with MERFISHEYES: the order of the tools, what to ask before acting, known traps. Agents read it first |
 | `meyes_view_state` | no | What the open local view shows: colouring, what is drawn, embeddings, columns; any column's values with cell counts, searchable |
 | `meyes_view_set` | no | Change the open local view: colour by a gene or column, show only / hide values (a bad FOV), dot size, 2D/3D, show an embedding (UMAP) |

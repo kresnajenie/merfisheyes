@@ -59,6 +59,10 @@
       "description": "The one-time converter setup (Python and pipeline packages), only after you agree"
     },
     {
+      "name": "meyes_get_reference",
+      "description": "Download the Allen Institute's MapMyCells reference (mouse 1.4 GB, human 8.7 GB), only when you have none and agree"
+    },
+    {
       "name": "meyes_guide",
       "description": "How to work with MERFISHEYES: the order of the tools, what to ask before acting, known traps. Claude reads it first"
     },

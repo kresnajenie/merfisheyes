@@ -171,6 +171,33 @@ how they would like it done — then its own code and tools are welcome
 (results into the view with `meyes_view_add_column`). A tool missing from
 the list may mean an older extension: the agent tells the person before
 working around it. The goal stays a pipeline whose tools cover the work.
+
+**The newest copy answers** (0.5.10, `src/copies.ts`). One app can load
+two copies. For example, a Desktop Code tab loads the `.mcpb` and an npx
+entry; both offer the same tools under two server names. Each copy records
+`{pid, version, app}` in `<cache>/servers/<pid>.json`. `app` is the nearest
+ancestor process named `claude`, `claude-desktop` or `Claude`. A copy that
+finds a newer one alive under the same app answers every tool by naming
+it, and does nothing else. The agent calls the newer copy's tool and tells
+the person the older one can be removed. Copies under different apps never
+defer. Without `ps` (Windows) no copy defers. Each copy also asks npm for
+the newest release once a day (`<cache>/latest.json`; offline, nothing;
+`MERFISHEYES_UPDATE_CHECK=0`, never). An out-of-date copy adds one line to
+the first answer of the session saying how to update. npx entries name
+`@latest`.
+
+**A reference for MapMyCells** (0.5.10). The agent first asks where the
+person's reference files are; most labs keep their own. If they have none,
+it offers the Allen Institute's own, from the Allen Brain Cell Atlas
+bucket: mouse 1.4 GB (ABC atlas, CCN20230722) or human 8.7 GB (Siletti,
+CCN202210140). It says the size and asks where the files should go.
+`meyes_get_reference` downloads them on a yes, as a job, into
+`<folder>/<species>/` as `map_my_cell.TAXONOMY_CONFIG` names them. A file
+already there at its published size is kept and a `.part` is resumed. The
+disk's free space is checked first. The Allen mouse `gene.csv`
+(`metadata/WMB-10X/20231215`, 32,285 genes) is a superset of the
+21,205-gene file in the lab's `/data/allen-brain-cell-atlas`. MapMyCells
+reads only `gene_identifier` and `gene_symbol`.
 The server instructions, `meyes_guide` and the error texts say this;
 `test/agent-text.test.ts` keeps every agent-facing text free of pointers to
 checkouts, environment variables and `pip`. A raw run's check
@@ -191,8 +218,8 @@ session or the server stops nothing, and a later session — Claude Desktop or
 Claude Code — finds the job: `meyes_job` without an id lists the jobs on this
 computer; `meyes_job(id)` follows one, finishes a conversion that ended while
 no one watched (the move into place, the link), or resumes one a restart
-stopped (a raw run keeps its work: a field-by-field run's baseline shape in
-`<output>/.merfisheyes/work`, built per set); `meyes_job(id, stop=true)` stops one. The
+stopped (a raw run keeps its work: the run rebuilt per set, in
+`<output>/<name>.work`); `meyes_job(id, stop=true)` stops one. The
 same `meyes_open_local` call does the same. The agent says how long a
 conversion takes (the raw check estimates hours, disk and memory against what
 the computer has free), then monitors; a client that can wait in the
@@ -236,18 +263,27 @@ of neighbour pairs against a 75 % bar. Now:
 - `strict` stops at the first problem instead.
 
 An output folder holds the dataset (the store, `mapping.json`,
-`stats.json`) and one hidden `.merfisheyes/` folder. Nothing else is written
-beside the output:
+`stats.json`). A raw run's output also holds its work folder,
+`<name>.work`, in sight beside the store. That folder is the run rebuilt
+per set, so converting again does not read the run again. It is not part
+of the dataset ([store-layout.md](store-layout.md) §"Beside the store").
+Before converting, the agent tells the person what it is and how large it
+will be. When the conversion ends, it offers to delete it
+(`meyes_job(tidy=…)`). Bookkeeping goes in one hidden `.merfisheyes/`
+folder. Nothing else is written beside the output:
 
 - `partial/`: the store while it is written, moved up when it validates;
 - `job/`: status and log, with the logs of earlier runs in `earlier.txt`;
-- `work/`: a field-by-field run's baseline shape;
 - `analysis/`: the workspace — labels, figures, MapMyCells' answers;
 - `source.json`.
 
+Before 0.5.10 the work folder was `.merfisheyes/work`. An output converted
+then keeps it there: the store's record names it, and every step reads it
+from the record.
+
 A store opened from anywhere else keeps its workspace in the cache, so
 nothing is written beside someone else's data. The site's dropped-folder
-reader skips dot-folders. MapMyCells deletes its query copies once it has
+reader skips dot-folders and `*.work`. MapMyCells deletes its query copies once it has
 answered (Sam: 8 GB), and takes a reference folder holding the files
 directly (linked into the workspace). Figures go into the person's folders
 only where they asked.
