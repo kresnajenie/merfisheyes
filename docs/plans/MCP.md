@@ -367,8 +367,27 @@ tidied by `scripts/catalog-spellings.ts`, a dry run unless `--apply`. Over the
 `Unknown` tissues, writes 112 Macaque and 6 Rhesus Macaque as Rhesus macaque,
 merges Drosophila, Mice and Spinal Cord, and fixes the "Saggital" title. It
 lists "Whole embryo, heart" for a person. The index build
-(`build_index.py`) does not apply the vocabulary yet: its organism values are
-what the package's aliases match.
+(`build_index.py`, `one_spelling`) writes one spelling per value in its
+free-text columns: genotype, condition, treatment and timepoint (WT → Wild
+type, C57Bl/6 → C57BL/6, healthy → Healthy). Disease, an ontology name,
+keeps its most frequent spelling (breast cancer). It leaves identifiers
+(donor_id, doi) and SpatialData-DB's controlled columns as written:
+organism, tissue and technology have no splits there, and the package's
+aliases match their values.
+
+Where the extension is downloaded (2026-12-14, user: AWS, not GitHub).
+GitHub's `releases/latest` is the site's release (v0.19.0 has no `.mcpb`),
+so the docs link 404'd. The extension now has its own folder,
+`s3://merfisheyes-bil/bil-psc-data2/claude-extension/`, which is public
+read. It holds one `merfisheyes-<v>.mcpb` per version (kept for
+rollback) and `latest.json` naming the current one.
+`merfisheyes.com/download/claude-extension` (`app/download/claude-extension/route.ts`,
+`lib/extension/download.ts`) redirects to the newest version, or to
+`?version=x.y.z`. The docs page and the update notice (`copies.ts`) link
+there. `npm run mcpb:publish` (`scripts/publish-mcpb.mjs`, a dry run
+unless `--apply`) uploads the bundle and then `latest.json`; with
+`--version=<older>` it only repoints `latest.json`. It runs beside
+`npm publish`, so the two stay one version.
 
 *Rebuilds:* every index build reorders the catalog, so bitsets are valid
 only against the catalog of the same build. A build is now `release` +

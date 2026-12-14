@@ -20,7 +20,8 @@
     "test": "vitest run",
     "smoke": "tsx scripts/smoke.ts",
     "prepublishOnly": "npm run build && npm test && node scripts/bundle-python.mjs",
-    "mcpb": "npm run build && node scripts/build-mcpb.mjs"
+    "mcpb": "npm run build && node scripts/build-mcpb.mjs",
+    "mcpb:publish": "node scripts/publish-mcpb.mjs"
   },
   "engines": {
     "node": ">=20.3"

@@ -21,3 +21,18 @@ def test_canonical(field, raw, key):
 @pytest.mark.parametrize("field,raws,labels", CASES["groups"])
 def test_groups(field, raws, labels):
     assert [g[0] for g in v.group_values(field, raws)] == labels
+
+
+def test_one_spelling_free_text_takes_the_facet_label():
+    raws = ["WT", "WT", "wt", "C57Bl/6", "C57BL/6", "C57BL/6J wild-type", "C57BL/6J wild type",
+            "C57BL/6J wild-type"]
+    assert v.one_spelling("genotype", raws) == {
+        "WT": "Wild type", "wt": "Wild type", "C57Bl/6": "C57BL/6",
+        "C57BL/6J wild type": "C57BL/6J wild-type",
+    }
+    assert v.one_spelling("condition", ["Healthy", "healthy", "Healthy"]) == {"healthy": "Healthy"}
+
+
+def test_one_spelling_ontology_keeps_the_most_frequent_spelling():
+    raws = ["breast cancer"] * 5 + ["Breast cancer"]
+    assert v.one_spelling("disease", raws, ontology=True) == {"Breast cancer": "breast cancer"}

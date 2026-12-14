@@ -16,9 +16,9 @@ export const metadata: Metadata = {
     "Ask Claude to search the library, open your own data in the viewer without uploading it, analyse it, and convert a raw MERFISH run, through the MERFISHEYES extension.",
 };
 
-/** Where the Desktop extension is downloaded: always its newest release. */
-const MCPB_URL =
-  "https://github.com/kresnajenie/merfisheyes/releases/latest/download/merfisheyes.mcpb";
+/** Where the Desktop extension is downloaded: always its newest version
+ * (app/download/claude-extension redirects to it). */
+const MCPB_URL = "/download/claude-extension";
 
 const pre =
   "overflow-x-auto rounded-xl border border-default-200 bg-default-50/40 p-3 text-xs";

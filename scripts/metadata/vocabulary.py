@@ -111,3 +111,19 @@ def group_values(field: str, raws) -> list[tuple[str, list[str]]]:
             shown = vocabulary()[field][k]["label"]
         out.append((shown, list(dict.fromkeys(vals))))
     return sorted(out, key=lambda g: g[0].lower())
+
+
+def one_spelling(field: str, raws, ontology: bool = False) -> dict[str, str]:
+    """raw → the one spelling to record for its value, for every raw value that changes.
+    Free text takes the facet's label (group_values). An ontology name (ontology=True) is
+    grouped by case and spacing only and keeps its most frequent spelling, which is the
+    ontology's own wherever SpatialData-DB wrote most rows."""
+    vals = [r for r in raws if isinstance(r, str) and r]
+    if ontology:
+        counts: dict[str, dict[str, int]] = {}
+        for r in vals:
+            c = counts.setdefault(norm_name(r), {})
+            c[r] = c.get(r, 0) + 1
+        shown = {n: max(c, key=lambda v: c[v]) for n, c in counts.items()}
+        return {r: shown[norm_name(r)] for r in set(vals) if shown[norm_name(r)] != r}
+    return {r: shown for shown, rs in group_values(field, vals) for r in rs if r != shown}

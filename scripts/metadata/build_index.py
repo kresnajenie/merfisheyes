@@ -265,6 +265,30 @@ def explore_only_rows(rows: list[dict], cache: Path, rollup: dict) -> list[dict]
     return out
 
 
+# One spelling per value (docs/specs/conventions.json catalog.vocabulary): free-text columns take
+# the facet's label, ontology names keep their most frequent spelling. Identifiers (donor_id, doi)
+# and SpatialData-DB's controlled columns (organism, tissue, technology) are left as written.
+ONE_SPELLING_FREE = ("genotype", "condition", "treatment", "timepoint")
+ONE_SPELLING_ONTOLOGY = ("disease",)
+
+
+def one_spelling(df: pd.DataFrame) -> dict:
+    """Rewrite each value of the columns above to its one spelling; return what changed per column."""
+    sys.path.insert(0, str(HERE))
+    import vocabulary as vocab
+
+    changed = {}
+    for c in ONE_SPELLING_FREE + ONE_SPELLING_ONTOLOGY:
+        if c not in df.columns:
+            continue
+        to = vocab.one_spelling(c, df[c].dropna().tolist(), ontology=c in ONE_SPELLING_ONTOLOGY)
+        if to:
+            hit = df[c].isin(list(to))
+            changed[c] = {f"{a} → {b}": int((df[c] == a).sum()) for a, b in sorted(to.items())}
+            df.loc[hit, c] = df.loc[hit, c].map(to)
+    return changed
+
+
 def group_rereleases(df: pd.DataFrame) -> int:
     """Rows with the same meyes_matrix_hash hold the same data (M12): SpatialData-DB's
     same_section_group (the newest member's uid, else its canonical_key) and relation
@@ -342,6 +366,9 @@ def main() -> int:
     ours_df = pd.DataFrame(ours + rest)
     df = pd.concat([theirs, ours_df], ignore_index=True, sort=False)
     groups = group_rereleases(df)
+    spellings = one_spelling(df)
+    print(f"  one spelling per value: {sum(sum(v.values()) for v in spellings.values())} cells in "
+          f"{', '.join(spellings) or 'no columns'}")
     extra = [c for c in df.columns if c not in cols]
     df = df.reindex(columns=cols + extra)
     for c, p in SCHEMA["$defs"]["indexRow"]["properties"].items():
@@ -398,6 +425,7 @@ def main() -> int:
         "rows_from_explore_only": [{"id": r["meyes_id"], "source": r["meyes_source"], "title": r["title"],
                                     "format": r["meyes_format"]} for r in rest],
         "rerelease_groups": groups,
+        "one_spelling": spellings,
         "every_live_row_indexed": len(explore) == int(df["meyes_id"].notna().sum()),
         "left_out_stores": left_out,
         "checks": problems or "pass",

@@ -188,7 +188,7 @@ export async function latestRelease(
 
 /** Said once per session when npm has a newer release than this copy. */
 export function updateText(latest: string): string {
-  return `(${NAME} ${latest} is out; this copy is ${VERSION}. Tell the person once: in Claude Desktop, download and open the new merfisheyes.mcpb (${SITE}/docs/claude); an npx entry with @latest updates when the app restarts.)`;
+  return `(${NAME} ${latest} is out; this copy is ${VERSION}. Tell the person once: in Claude Desktop, download and open the new version (${SITE}/download/claude-extension); an npx entry with @latest updates when the app restarts.)`;
 }
 
 type Result = { content: { type: string; text?: string }[]; [k: string]: unknown };
