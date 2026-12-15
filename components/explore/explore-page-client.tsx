@@ -21,6 +21,7 @@ import {
   parseSidebar,
   sidebarParams,
 } from "@/lib/explore/index-query";
+import { sourceHidden } from "@/lib/explore/visibility";
 
 // One page of the explore grid. Exported so other entry points that seed
 // ExplorePageClient (e.g. the in-viewer explore modal) fetch exactly one
@@ -28,7 +29,10 @@ import {
 export const PAGE_LIMIT = 20;
 
 // Category filter values (empty string = "All"). Replaces the old tab bar.
-const CATEGORY_OPTIONS = ["featured", "bil", "sddb", "community"];
+// A hidden source's tab is not offered (lib/explore/visibility.ts)
+const CATEGORY_OPTIONS = ["featured", "bil", "sddb", "community"].filter(
+  (c) => !sourceHidden(c),
+);
 
 interface ExplorePageClientProps {
   initialItems: CatalogDatasetItem[];

@@ -91,11 +91,7 @@ function EntryList({
               }
             }}
           >
-            <Chip
-              color={typeColor(entry.datasetType)}
-              size="sm"
-              variant="flat"
-            >
+            <Chip color={typeColor(entry.datasetType)} size="sm" variant="flat">
               {typeBadge(entry.datasetType)}
             </Chip>
             <span className="truncate">{entry.label}</span>
@@ -125,7 +121,6 @@ export function ExploreDatasetCard({
 
   const entries = dataset.entries ?? [];
   const hasMultipleEntries = entries.length > 1;
-  const uniqueTypes = [...new Set(entries.map((e) => e.datasetType))];
   const thumbnail = cardThumbnailUrl(dataset);
   // The card is a fixed size everywhere (Explore + account): a header area is
   // always shown (a placeholder when there's no thumbnail) so grids stay
@@ -294,18 +289,8 @@ export function ExploreDatasetCard({
               }}
             />
           )}
-          {/* Type badge overlay */}
+          {/* Source badge overlay */}
           <div className="absolute top-2 left-2 flex gap-1">
-            {uniqueTypes.map((type) => (
-              <Chip
-                key={type}
-                color={typeColor(type)}
-                size="sm"
-                variant="solid"
-              >
-                {typeBadge(type)}
-              </Chip>
-            ))}
             {dataset.source === "sddb" && (
               <Chip
                 className="bg-default-800/70 text-white"

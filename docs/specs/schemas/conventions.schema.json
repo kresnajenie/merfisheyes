@@ -263,14 +263,15 @@
           }
         },
         "technologyFrom": {
-          "description": "What names one technology, tried in this order: stats.json `input` (the instrument's own output), a platform spelling (lower case), a word in the depositor's title (lower case, matched as a whole word; the first that matches). \"MERFISH\" is deliberately absent: it does not name the instrument.",
+          "description": "What names one technology, tried in this order: stats.json `input` (the instrument's own output), a platform spelling (lower case), a word in the depositor's title (lower case, matched as a whole word; the first that matches). \"MERFISH\" is deliberately absent there: in a depositor's catalog entry it does not name the instrument. `explorePlatform`: spellings the index reads only from Explore's own platform text, for a row with no store (on Explore \"MERFISH\" means MERFISH, 2026-12-15).",
           "type": "object",
-          "required": ["input", "platform", "title"],
+          "required": ["input", "platform", "title", "explorePlatform"],
           "additionalProperties": false,
           "properties": {
             "input": { "$ref": "#/$defs/spellings" },
             "platform": { "$ref": "#/$defs/spellings" },
-            "title": { "$ref": "#/$defs/spellings" }
+            "title": { "$ref": "#/$defs/spellings" },
+            "explorePlatform": { "$ref": "#/$defs/spellings" }
           }
         },
         "groupings": {
