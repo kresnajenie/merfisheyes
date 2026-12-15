@@ -194,7 +194,16 @@ def test_matrix_hash_names_the_same_data_the_same():
     changed[1, 0] = 3
     assert mh.matrix_hash(changed, genes) != h
     with pytest.raises(ValueError):
-        mh.matrix_hash(m, ["Gad1", "GAD1", "Sst"])
+        mh.matrix_hash(m, ["Gad1", " Gad1", "Sst"])   # the same gene twice
+
+    # Genes that differ only by case (Drosophila's Dl and dl): a cell counting both keeps
+    # their case; a cell counting one of them is written lower-cased, as without the other.
+    fly = np.array([[2, 1, 0], [0, 4, 1], [3, 0, 0]])
+    hf = mh.matrix_hash(fly, ["Dl", "dl", "H"])
+    assert hf == "mh1:eee48bfa3f764d579faf32287fd82046d8d295307700dbd05e73c0de92fe05a7"
+    assert mh.matrix_hash(fly[:, [2, 1, 0]], ["H", "dl", "Dl"]) == hf
+    assert mh.matrix_hash(fly, ["dl", "Dl", "H"]) != hf   # cell 0's two counts swap genes
+    assert mh.cell_digests(fly[1:], ["Dl", "dl", "H"]) == mh.cell_digests(np.array([[4, 1], [3, 0]]), ["dl", "h"])
 
     rng = np.random.default_rng(0)
     big = sp.random(400, 50, density=0.2, random_state=1, data_rvs=lambda n: rng.integers(1, 20, n))
