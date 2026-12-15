@@ -35,7 +35,8 @@
     ["genotype", "wildtype", "wild type"],
     ["genotype", "C57Bl6", "c57bl/6"],
     ["genotype", "Balb/c", "balb/c"],
-    ["genotype", "C57BL/6J", null]
+    ["genotype", "C57BL/6J", null],
+    ["genotype", "Db/db", "db/db"]
   ],
   "groups": [
     ["species", ["Mouse", "Mice", "Human"], ["Human", "Mouse"]],
@@ -43,6 +44,7 @@
     ["tissue", ["Spinal cord", "Spinal Cord", "Whole embryo"], ["Spinal cord", "Whole embryo"]],
     ["platform", ["merfish", "MERFISH", "MERFISH+", "Xenium", "10x_xenium"], ["MERFISH", "MERFISH+", "Xenium"]],
     ["condition", ["control", "Control", "healthy"], ["Control", "healthy"]],
+    ["genotype", ["Db/db", "Db/db", "db/db"], ["db/db"]],
     ["disease", ["Breast cancer", "breast cancer"], ["Breast cancer"]]
   ]
 }

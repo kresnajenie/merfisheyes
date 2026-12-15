@@ -130,7 +130,8 @@
       "genotype": {
         "wild type": { "label": "Wild type", "variants": ["wt", "wild-type", "wildtype"] },
         "c57bl/6": { "label": "C57BL/6", "variants": ["c57bl6"] },
-        "balb/c": { "label": "BALB/c", "variants": ["balbc"] }
+        "balb/c": { "label": "BALB/c", "variants": ["balbc"] },
+        "db/db": { "label": "db/db", "variants": [] }
       }
     },
     "unrecorded": ["unknown", "not specified", "n/a"],
