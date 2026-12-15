@@ -13,9 +13,9 @@ import { title, subtitle } from "@/components/primitives";
 import { FileUpload } from "@/components/file-upload";
 import {
   AnnDataIcon,
-  ChunkedIcon,
   CloudIcon,
   MerscopeIcon,
+  SpatialDataIcon,
   XeniumIcon,
   ZarrIcon,
 } from "@/components/format-icons";
@@ -216,13 +216,13 @@ export function HomeContent({ featured }: { featured: CatalogDatasetItem[] }) {
                   />
                   <FileUpload
                     annotationCsv={annotationCsv}
-                    description="Xenium, MERSCOPE or .zarr"
+                    description="Xenium, MERSCOPE, SpatialData or OME-Zarr"
                     icons={
                       <>
-                        <ZarrIcon />
                         <XeniumIcon />
                         <MerscopeIcon />
-                        <ChunkedIcon className="text-primary" />
+                        <SpatialDataIcon />
+                        <ZarrIcon />
                       </>
                     }
                     serverUpload={serverMode}
