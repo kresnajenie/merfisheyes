@@ -81,13 +81,6 @@ async function mine(page: Page, title: string): Promise<Mine[]> {
 
 async function serverMode(page: Page, molecules: boolean) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  // The homepage remembers the last mode, so it is always chosen
-  await page
-    .getByRole("button", {
-      name: molecules ? /single molecule/i : /single cell/i,
-    })
-    .first()
-    .click();
   await page.getByRole("radio", { name: "Upload & process on server" }).click();
 }
 
@@ -242,7 +235,7 @@ test.describe("@perf real upload: raw for the worker", () => {
       // Server mode asks no columns: the worker detects them from the header
       await page
         .locator(
-          kind === "sm" ? "#sm-file-input-file" : "#sc-file-input-folder",
+          kind === "sm" ? "#sc-file-input-h5ad" : "#sc-file-input-folder",
         )
         .setInputFiles(target);
       await expect(page.getByText("Name your dataset")).toBeVisible({

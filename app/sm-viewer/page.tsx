@@ -56,7 +56,7 @@ function ViewerContent() {
     }
 
     if (!dataset) {
-      router.replace("/?mode=sm");
+      router.replace("/");
     }
   }, [dataset, router, currentDatasetId]);
 
