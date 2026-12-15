@@ -8,8 +8,14 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-11):
-- The package is at 0.5.9; npm has 0.5.6 (published by the user 2026-12-10).
+decisions taken, the steps with their gates. **Status (2026-12-14):
+- The package is at 0.5.10 and the viewer at 0.3.1; npm has 0.5.9 and 0.3.0
+  (published by the user). 0.5.10: view first — an .h5ad, Xenium export,
+  MERSCOPE region or molecule table is shown as it is, converted only when
+  asked (the viewer's 0.3.1 adds the two `from-local` pages a preview opens
+  in, so publish the viewer first); expression levels in the library search;
+  one name per catalog value; the Claude docs page; the extension's download
+  at `/download/claude-extension` (S3, `npm run mcpb:publish`).
   0.5.9: `keep_z` (3-D molecules, suggested for raw runs) and `add_images`
   (a converted store given its mosaics alone, RAW-MERFISH 5d). 0.5.8: a raw run's other locations (the same folder on the shares beside
   it, found; `also=[…]` for others) searched for mosaics; final spots get
