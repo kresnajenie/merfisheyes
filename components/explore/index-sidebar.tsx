@@ -24,11 +24,11 @@ import {
 
 /**
  * Explore's filter sidebar (docs/plans/METADATA.md steps 6 and 8): the
- * published index's facets — organism, modality, tissue as a tree, genes
- * measured or expressed, age, technology, images, disease, sex — each value
- * with how many datasets matching the other filters have it. Counts come
- * from /api/explore/facets; while that answers 404 (the index search is off)
- * nothing renders.
+ * published index's facets — organism, modality, tissue as a tree, age,
+ * technology, images, disease, sex — each value with how many datasets
+ * matching the other filters have it. Counts come from /api/explore/facets;
+ * while the index search is off nothing renders. The gene filter is the same
+ * index's too, but sits in the search row above the grid (GeneFilter).
  */
 
 type Change = (next: SidebarFilters) => void;
@@ -52,14 +52,23 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** Facet counts for `value`, refetched (debounced, the stale one aborted)
  * as it changes; `enabled` false when the index search is off. */
-function useFacets(value: SidebarFilters) {
+function useFacets(value: SidebarFilters, initialEnabled: boolean) {
   const [facets, setFacets] = useState<SidebarFacets | null>(null);
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  // The page says whether the index search is on, so the sidebar is laid out
+  // with the first paint instead of after the first answer.
+  const [enabled, setEnabled] = useState<boolean | null>(
+    initialEnabled ? true : null,
+  );
   const [loading, setLoading] = useState(false);
   const qs = sidebarParams(value).toString();
+  const first = useRef(true);
 
   useEffect(() => {
     const controller = new AbortController();
+    // Only later changes (a run of clicks) are debounced, not the first load
+    const wait = first.current ? 0 : 150;
+
+    first.current = false;
     const t = setTimeout(async () => {
       setLoading(true);
       try {
@@ -78,7 +87,7 @@ function useFacets(value: SidebarFilters) {
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
-    }, 150);
+    }, wait);
 
     return () => {
       clearTimeout(t);
@@ -445,10 +454,11 @@ type Suggest =
   | { state: "error" }
   | { state: "done"; genes: { symbol: string; count: number }[] };
 
-/** Genes: a box that suggests symbols as you type (a dropdown under it,
- * arrow keys and Enter to pick), each gene measured, or detected in at least
- * a share of cells (one share for all the genes). */
-function GeneFilter({
+/** Genes, in the search row above the grid: a box that suggests symbols as
+ * you type (a dropdown under it, arrow keys and Enter to pick), each gene
+ * measured, or detected in at least a share of cells (one share for all the
+ * genes). */
+export function GeneFilter({
   value,
   onChange,
 }: {
@@ -530,10 +540,9 @@ function GeneFilter({
   const showMenu = open && prefix.length >= 2 && suggest.state !== "idle";
 
   return (
-    <section className={SECTION}>
-      <h3 className={HEADING}>Genes</h3>
-      <div className="relative">
-        <div className="flex flex-wrap items-center gap-1 rounded-small bg-default-100 px-2 py-0.5 min-h-8">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative min-w-40 flex-1">
+        <div className="flex min-h-10 flex-wrap items-center gap-1 rounded-medium bg-default-100 px-3 py-0.5">
           {genes.map((g) => (
             <span
               key={g.gene}
@@ -563,7 +572,7 @@ function GeneFilter({
             autoComplete="off"
             className="flex-1 min-w-16 bg-transparent border-0 outline-none text-sm py-1"
             id="sidebar-gene"
-            placeholder={genes.length ? "" : "Type a gene, e.g. Gad2"}
+            placeholder={genes.length ? "" : "Genes, e.g. Gad2"}
             role="combobox"
             value={text}
             onBlur={() => setOpen(false)}
@@ -640,7 +649,7 @@ function GeneFilter({
       </div>
       <div
         aria-label="Gene filter"
-        className="mt-1 grid w-full grid-cols-2 gap-0.5 rounded-small bg-default-100 p-0.5"
+        className="grid h-10 shrink-0 grid-cols-2 gap-0.5 rounded-medium bg-default-100 p-1"
         role="radiogroup"
       >
         {[
@@ -650,7 +659,7 @@ function GeneFilter({
           <button
             key={String(label)}
             aria-checked={expressed === on}
-            className={`h-7 min-w-0 whitespace-nowrap rounded-small px-2 text-xs border-0 cursor-pointer ${
+            className={`h-full min-w-0 whitespace-nowrap rounded-small px-3 text-xs border-0 cursor-pointer ${
               expressed === on
                 ? "bg-primary text-primary-foreground font-semibold"
                 : "bg-transparent"
@@ -665,7 +674,7 @@ function GeneFilter({
       </div>
       {expressed && (
         <label
-          className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs"
+          className="flex items-center gap-1.5 whitespace-nowrap text-xs"
           title="Known for about 7,100 datasets; the results say how many could not be checked"
         >
           in at least
@@ -684,7 +693,7 @@ function GeneFilter({
           % of cells
         </label>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -814,7 +823,6 @@ function SidebarPanel({
           onChange({ ...value, tissue: toggle(value.tissue, v) })
         }
       />
-      <GeneFilter value={value} onChange={onChange} />
       <AgeFilter value={value} onChange={onChange} />
       <Checklist
         facet={facets?.technology}
@@ -862,13 +870,16 @@ export function IndexSidebar({
   value,
   onChange,
   onEnabled,
+  initialEnabled = false,
 }: {
   value: SidebarFilters;
   onChange: Change;
   /** Told once whether the index search is on (the page lays out for it). */
   onEnabled?: (on: boolean) => void;
+  /** The server already knows the index search is on: show at once. */
+  initialEnabled?: boolean;
 }) {
-  const { facets, enabled, loading } = useFacets(value);
+  const { facets, enabled, loading } = useFacets(value, initialEnabled);
   const [drawer, setDrawer] = useState(false);
 
   useEffect(() => {

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { CARD_SELECT, FEATURED_FIRST_ORDER_BY } from "@/lib/explore/query";
 import { catalogListWhere } from "@/lib/explore/visibility";
+import { indexSearchOn } from "@/lib/explore/search";
 import { title } from "@/components/primitives";
 import { ExplorePageClient } from "@/components/explore/explore-page-client";
 import { ExploreBackground } from "@/components/explore/explore-background";
@@ -118,6 +119,7 @@ export default async function ExplorePage() {
 
         <Suspense>
           <ExplorePageClient
+            indexOn={indexSearchOn()}
             initialFilters={filters}
             initialItems={serialize(items)}
             initialTotal={total}
