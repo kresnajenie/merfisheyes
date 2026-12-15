@@ -25,9 +25,10 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { apiGet } from "./api.ts";
 import { openBrowser, signOut, startSignIn } from "./auth.ts";
 import { NAME, SITE, VERSION } from "./config.ts";
+import { guardCopies } from "./copies.ts";
 import { credentialsPath } from "./credentials.ts";
 import { SetupNeeded, setupPipeline, viewable } from "./local/convert.ts";
-import { local, openLink } from "./local/serve.ts";
+import { ConversionNeeded, local, openLink } from "./local/serve.ts";
 import { registerGuide } from "./guide.ts";
 import { instructions } from "./instructions.ts";
 import { registerAccountTools } from "./tools/account.ts";
@@ -56,6 +57,8 @@ function createServer(): McpServer {
     { instructions: instructions(SITE, true) },
   );
 
+  // the newest copy in this app answers; an out-of-date one says so once
+  guardCopies(server);
   registerCatalogTools(server, host);
   registerLibraryTools(server);
   registerSignInTools(server);
@@ -119,18 +122,22 @@ async function cli(command: string): Promise<number> {
 
       if (!path) {
         console.error(
-          "Usage: merfisheyes-mcp view <folder | .h5ad | Xenium/MERSCOPE folder | molecule table> [--no-open]",
+          "Usage: merfisheyes-mcp view <folder | .h5ad | Xenium/MERSCOPE folder | molecule table> [--convert] [--no-open]",
         );
 
         return 2;
       }
-      if (!viewable(resolve(path)))
+      const convert = args.includes("--convert");
+
+      if (convert && !viewable(resolve(path)))
         console.error(
           `Converting ${path} with MERFISHEYES's pipeline (once; reused until it changes)…`,
         );
       const opened = await local
-        .open(path, (line) => console.error(`  ${line}`))
+        .open(path, (line) => console.error(`  ${line}`), { convert })
         .catch(async (e) => {
+          if (e instanceof ConversionNeeded)
+            throw new Error(`${e.message} Run again with --convert to convert it.`);
           if (!(e instanceof SetupNeeded)) throw e;
           console.error(`\n${e.message}\n`);
           if (!(await confirm("Set it up now? [Y/n] ")))
@@ -139,9 +146,14 @@ async function cli(command: string): Promise<number> {
             );
           await setupPipeline((line) => console.error(`  ${line}`));
 
-          return local.open(path, (line) => console.error(`  ${line}`));
+          return local.open(path, (line) => console.error(`  ${line}`), { convert });
         });
       const { share, converted } = opened;
+
+      if (share.preview)
+        console.error(
+          `Previewing ${path} as it is: the viewer reads it in the browser, nothing converted. \`--convert\` makes a store instead (molecules by view, images, outlines, analysis).`,
+        );
       const link = openLink(share);
 
       if (converted)

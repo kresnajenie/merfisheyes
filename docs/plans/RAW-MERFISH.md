@@ -50,7 +50,8 @@ in the same commit.
 > stops to ask, and keeps to one folder. The full run of Sam's PVT3_7 (0.5.0)
 > stopped three times. Unreadable fields are now skipped and unplaceable
 > sets left out, then tried again by the same call. The run's orientation is
-> taken when it leads clearly. Everything the conversion keeps is in
+> taken when it leads clearly. The work folder is `<output>/<name>.work`, in
+> sight (since 0.5.10). The rest of what the conversion keeps is in
 > `<output>/.merfisheyes/`. MapMyCells drops its query copies.
 
 ## 1. Facts
@@ -651,7 +652,8 @@ which about an hour was stops. Each stop sat until someone answered:
   hole one field wide each); the user asked what 2 % would even mean.
 - Everything kept goes in `<output>/.merfisheyes/`: `partial/` (the store
   while written), `job/` (status, log, `earlier.txt`), `work/` and
-  `analysis/`. A store opened from anywhere else keeps its analysis in the
+  `analysis/`. (Since 0.5.10 the work folder is `<output>/<name>.work`;
+  see 5e.) A store opened from anywhere else keeps its analysis in the
   cache. An older conversion's `<output>.work` is still found through its
   record.
 - MapMyCells takes a converted folder and a reference folder holding the
@@ -679,6 +681,210 @@ reference with its files directly in the folder. The job failed at the end
 - A raw run that fails keeps `partial/`. The same call resumes it, and a
   resume skips finished molecules and images (each keeps its `.tmp` folder
   until done).
+
+**4f. A decoder's final spots — `scripts/raw_merfish_final.py` (steps 1–5
+built and checked 2026-12-10, in MCP 0.5.7, not committed yet).** Sonia's `HttHuman_Snonia__08_03_2023`
+(72.5 TB over four shares; the user: she has the most data in the lab, and
+others will have data like hers). Its `decodedNew_*.npz` hold `XH_pruned`
+and `dist_best`, not the `X3d` / `scoreA` the field reader needs, and each
+field is decoded in **six groups of genes** (about 190 each, 1,128 in all;
+group 1 on bbfish124, 2–6 on Papaya2). But the run also holds the decoder's
+**final spots**, one file per field, group and set
+(`saveDecodedFinalV2--MERFISH_Analysis_group2--Conv_zscan__000--_set1.npz`),
+which name their columns (`header`, `header_cells`), and those are what is
+converted. Read from her files (2026-12-10, read only):
+- molecules are placed: `x_um_abs = 0.10833·x + corner` exactly, the same
+  corner in every group, 0.4 µm a plane — no field placement (images: 5c);
+- de-duplicated in overlaps (0.3 % same-gene pairs within 0.5 µm in a
+  317 × 16 µm overlap) and filtered by score (≥ −0.75 in `FineSegmCorrect`,
+  ≥ −1.5 in `final_spots4`);
+- assigned to cells by `cell_id` (0: none), one id per cell across the
+  set's fields (a split cell's parts agree within 0.5 µm);
+- the files' own cell rows (`cellinfo`) place one cell differently in each
+  group, by up to 7 µm, none on its molecules (which agree across groups
+  within a µm): **a cell is placed at its molecules' mean**; `cellinfo`
+  gives its volume only;
+- several versions of the final spots (five folders: `FinalDecodedSpots`,
+  `…FineSegm`, `…FineSegmCorrect`, `…V2`, `final_spots4`; field 000 of set
+  1 holds 275,739 molecules in one and 56,247 in another): the person
+  chooses (`--final-spots`; the conversion asks when there are several);
+- blanks (`blank0000`… — the same names in every group) are 8–17 % of
+  molecules per group at her cutoff, with as many blank codewords as genes.
+
+Built: `raw_merfish_final.py` finds the versions by what the files hold,
+writes each set's spot file (the decoder's pixels) and each cell's parts
+joined (counts over fields and groups) into the field whose centre is
+nearest; `prepare.py` recognises the layout (`merfish_final`, before the
+baseline) and converts through the same `prepare_merfish_run.py` (no
+images, no outlines; volumes as `volume_voxels`). Tests: 6 on a small run
+shaped like hers. Checked on a copy of six fields of set 1
+(`FineSegmCorrect`): 7,994,444 molecules (12.6 % blanks), 551 cells ×
+1,128 genes in 58 s; against her own `DataFramesTrafficCorrect` table for
+the 305 cells wholly in those fields, totals agree to +0.1 % (median; 64
+identical gene by gene; the 10 % of cells short by up to 15 % reach fields
+beyond the copy). Her table's centroids sit about 6 µm from the cells'
+molecules, as the `cellinfo` rows do.
+
+**4 (done).** `raw_merfish_final.check` behind `raw_merfish.py check`
+(and `meyes_raw_check`, `final_spots`): every version with its files,
+sets, date and the molecules of one same file in each (her run holds a
+sixth, `spred`: one test file, marked "partial"); the most complete version
+stands for the sizes until one is chosen; the score floor (the decoder's
+cutoff — nothing below it is in the files) and stricter cutoffs with the
+blank share each keeps (suggested: keep the decoder's; `--score` applies a
+stricter one, and a work folder built at another cutoff is rebuilt); the
+panel by group; molecules per cell; the estimate from every file's size
+and the six largest fields read whole. On her run: 68 s; `final_spots4`
+is 3.1 G molecules in 190 GB, about 1.9 h on the lab server (rates measured
+on set 1, below; the field-by-field rates said 5.6 h). `meyes_open_local`
+passes `final_spots` (`--final-spots`); a store converted from final spots
+is checked for the sets it lacks. The bundle test now walks every bundled
+script's imports, inside functions too (it had missed this reader).
+
+**5 (done).** Set 1 of `FinalDecodedSpotsFineSegmCorrect` (her table's
+version), the whole set: 538,118,498 molecules (465 M drawn), 36,590 cells
+× 1,128 genes, 17 Leiden clusters; 16.5 min (286 s to the baseline shape,
+reading 21.9 GB over SMB with 8 workers), 5.5 GB peak memory, a 6.7 GB
+store and 16 GB of work files; validated. Against her
+`DataFramesTrafficCorrect` set 1 table (29,287 rows, 27,363 cell ids):
+- every one of her cells is in the store; per-gene totals correlate
+  0.99992; median cell +0.2 %, 18 % identical gene by gene;
+- 10 % of cells have more molecules here (up to +38 %), 96 % of them one row
+  in her table: a cell the decoder split between two fields' files is
+  counted there in one field only (cell 5200005: 4,612 molecules in field
+  051, 9,133 in 052; her 8,022 is 052's without blanks). The two parts are
+  different molecules (nearest across them 0.5–0.7 µm in 3-D, the same gene
+  rarely), so the store's count — every molecule the decoder gave the cell
+  — is the complete one;
+- 9,227 cells only here (median 125 molecules): her table keeps cells of at
+  least 2,500 voxels, and 85.5 % of them are smaller (min_molecules can cut
+  small cells; volumes are in the table);
+- her centroids sit 5.6, 2.8 µm from the cells' molecules (as `cellinfo`).
+
+**5b (outlines, 2026-12-10).** The user saw set 1 without segmentation:
+the final spots hold each molecule's cell, not its shape. Her run holds it
+in `FineSegmentation/<field>--P1__HTT_CAG_B_polyA__set<K>_fine3dsegmV2.npz`
+(37 × 1000 × 1000 labels, a third of the field's pixels; the baseline's
+`Segmentation2d` format), and a cell's id names its mask: 5200005 is field
+052, label 5. Masks and molecules agree in x, y to 0.15 µm (median); in 3-D
+only 35 % of molecules sit inside their label (a z offset of ~2 planes and
+the lab's 2.5 µm rule), so outlines are traced over every plane, in 2-D.
+`raw_merfish_final.find_masks` finds the run's segmentations by their
+files and picks the one the molecules were counted in (93 %; `fine3dsegm`
+4 %, nuclei 2 %); `prepare_merfish_run.build_outlines` takes each cell's
+own mask (`cell_masks`). The check reports it; `masks="none"` leaves it out.
+
+**5c (images, and a run in several locations, 2026-12-11).** The user: a
+conversion uses everything the run holds — images too — unless told not to,
+and pointing at the run should be enough, wherever its parts are kept.
+Final spots were converted without images (4f said "no images"), and every
+reader took one folder. Her mosaics are `<round>__set<K>_col<c>.tiff` with
+no frame tag, several rounds in one folder, on three shares:
+`P1__HTT_CAG_B_polyA` (Papaya2), `A1_Htt_Nup98`, `A2_LamA_B`,
+`A3_SC35_gH2X` (Papaya1, two colours each; their `col-1` are PNGs) and
+`H24_MER2col` (bbfish124) — 8 channels, 15,181 × 14,235 px for set 1,
+float32, **transposed** against the spots (rows are y) at **every 3rd pixel**
+(0.327 µm), not the notebook's 5th. Built:
+- `raw_merfish.locations`: the run's folder, the same folder path on the
+  other mounts beside its own (from `/proc/mounts`, probed in threads for
+  20 s at most — four lab shares hang; they are named, not waited on) and
+  `--also` / `also=[…]`. Her run: Papaya2, Papaya1, **Papaya4** (only an
+  empty `mosaics/`; the NAS listing had missed it), bbfish124, bbfishdc21.
+  The baseline and field layouts search the extra locations for mosaics too;
+  a run with one location reads as before.
+- `raw_merfish_images`: names without a frame tag; one mosaic per round when
+  a folder holds several or sits at a location's top; the coarse fit tries
+  the transpose and the scale the mosaic's size says (when > 10 % from the
+  notebook's); the store's grid takes that resolution; a folder that cannot
+  place itself borrows the mapping of the folder on its canvas that measured
+  the most fields (it took the first); the contrast stretch's percentiles
+  from every 4th pixel (30 → 1.8 s a call on her mosaics).
+- `prepare_final` places mosaics (default all; `mosaics=[…]`, `[]` none);
+  the check lists the locations and each round and asks which.
+Set 1 of `final_spots4` with all 8 channels: 430.8 M molecules, 46 min on
+the shared server (images 25 of them, 4 workers beside the user's full run),
+9.4 GB peak, validated. Each round that placed itself found the same
+orientation (transposed, y flipped, 0.3273 µm/px, −0.12 to −0.15°); fields
+measured: LamA/B 109 of 156 (after: 0.03 µm median, 0.19 at most), SC35
+41, Htt/Nup98 15, H24 16; polyA (puncta) none, so placed as another round.
+In the viewer-free check, cell centres sit in their nuclei (inside the lamin
+rings). 2.1 GB of image for the set. Tests: 13 + 8 + 2 new; agent text.
+
+**5d (images afterwards; 3-D molecules, 2026-12-11).** The user's full run
+(0.5.7, `final_spots4`, sets 1–5, human MapMyCells) finished flat and
+without images: 156,232 cells, 2,831,571,046 molecules, a 37 GB store and
+92 GB of work files. The user wants images added to it, and asked why it is
+flat — the converter could keep z (`--keep-z`), but the extension never
+offered it (flat by default since the site's save dialog, 2026-10-23).
+Built (0.5.9):
+- `raw_merfish_images.add_images` / `raw_merfish_images.py --add-to OUT`:
+  a converted store given its mosaics alone — the run, layout, work folder
+  and locations from its conversion record; its images replaced, nothing
+  else rewritten; stats, metadata and the record (`images_added_at`) updated;
+  validated. `meyes_open_local(…, add_images=true)` runs it as a job; the
+  check of a store with no images, of a run with mosaics, offers it.
+- `keep_z` on `meyes_open_local`; every raw run's questions suggest 3-D;
+  the record carries it to "the remaining sets"; `stats.json` `dims` is 3
+  when the molecules are (it followed the cells).
+Set 1 of `final_spots4`, 3-D, no images: 14 min, 5.6 GB peak, validated;
+z from −1.3 to 18.2 µm (median 6.8; 37 planes of 0.5 µm); the molecules
+9.8 GB against 6.2 flat (+58 %: her z is fitted, not whole planes, so it
+compresses poorly — the whole run would be about +21 GB). Then images
+alone into it: 11 min 20 s, 4.8 GB peak, all 5 rounds placed as in 5c
+(polyA now as LamA/B, the round that measured the most fields), validated;
+a 12 GB store.
+
+**5e (the work folder in sight, 2026-12-13).** The user found the hidden
+work folder confusing: 92 GB inside `.merfisheyes/` beside a 37 GB store.
+It was hidden only so that an upload of the output folder would skip it.
+The site now skips a `<name>.work` folder by name, which is the same rule as
+for dot-folders (`lib/utils/not-dataset.ts` ≡ `meyes_common.not_dataset`).
+So the work folder now sits beside the store, in sight. `.merfisheyes/`
+keeps only bookkeeping: the job, the source stamp, the store while it is
+written, and the analysis. The agent says what the work folder is before
+converting, with its size against the store's. It says so again when the
+conversion starts, and it offers to delete the folder at the end, as
+before. A conversion from 0.5.2–0.5.9 keeps `.merfisheyes/work`, because
+its record names it.
+
+**5f (times said as ranges; every round placed, 2026-12-13).** The
+images step on the full run was offered as "about 20 min with 4 workers"
+and took 62. The estimate was one set's 3 min a round, divided by 4. It
+ignored the larger sets (230–281 fields against 156), the server's load
+and the writing. Placing now counts fields: 0.7–2.0 s per field per round,
+wall time, writing included. The low end is the full run (5 rounds × 1,090
+fields, 62 min); the high end is set 1 beside another conversion (25 min).
+`SECONDS_PER_MOSAIC_FIELD`, `minutes_low` and `minutes` set the range. The
+agent text says every estimate as a rough range rounded outward
+(`span()`: "roughly 1–3.5 h"). A conversion's hours are shown as 1–2× the
+estimate, and the guide says to plan by the high end.
+The same log showed 3 of 25 placements left out: polyA sets 2–3 and H24
+set 3 ("the mosaic does not match the set's cells"). A round that matched
+no cells never reached the borrowing step; only one that matched but
+measured no fields did. Now both borrow the placement of the round on the
+same canvas that measured the most fields (`borrows()`).
+
+**5g (questions only the person can answer, 2026-12-13).** The open
+questions about Sonia's run become questions the agent asks of any run,
+and only when they matter:
+- **Which segmentation.** Asked when more than one fits the molecules
+  within 10 points (`MASKS_CLOSE`), with the best fit suggested.
+  `masks=<name>` makes the check, `find_masks` and `cell_masks` use the
+  one chosen. A cached choice is found again when the answer differs.
+- **What several sets are.** Serial sections of one sample, or separate
+  samples. Asked when a run has more than one set; the answer goes in the
+  description. Stacking serial sections is not built.
+The question of a split cell counted in one field stays with Sonia's run:
+no check detects it yet.
+
+Left: **6** the user added images to the full store (2026-12-13, 62 min;
+22 of 25 placed — adding them again with this build places all 25), or
+converts it again in 3-D with images.
+Ask Sonia which version is final (`final_spots4`, 2024-07, is newer than
+the `FineSegmCorrect` her traffic tables pair with) and whether a split
+cell counted in one field is deliberate. Her table's labels (Leiden, CAG
+level, HTT number) join when its names (`Conv_zscan__000_<cell_id>`) are
+mapped to ours (`set1--<cell_id>`) — not built.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

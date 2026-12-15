@@ -80,7 +80,7 @@ destructive (needs `confirm: true`), `I` idempotent.
 | `meyes_sign_in` | — | local | W I | Starts the browser sign-in (§6.4): opens the page in a tab where it can and waits up to two minutes (`MERFISHEYES_SIGN_IN_WAIT_MS`) for the answer on the package's loopback listener, then says who is signed in; with no browser, or past the wait, it returns the link. `scopes` asks for more (step-up). |
 | `meyes_sign_out` | — | local | W I | Revokes the grant's tokens and forgets them. |
 | `meyes_open_view` | `catalog:read` (`projects:read` for the person's own) | local | R I | A link to one of a dataset's viewer links with genes, a cell-type column and chosen types, 2D/3D, dot size and opacity already set, through the link's `v=` state (`lib/utils/url-visualization-state.ts`) — no bridge. `compare` puts a second dataset (or part) in the right panel of a split screen (`split`/`splitS3Url`, `splitType`, `sync`, `rv=`; `lib/hooks/useSplitUrlParams.ts`), cells and molecule viewers only. Gene names are corrected to the dataset's spelling first (the viewer applies only an exact match); one gene or two (co-expression) in a cells viewer, up to ten coloured genes in a molecule viewer. Returns the link; opens one browser tab only with `open=true`, which the agent passes only when the person asks. Only links on the site the package talks to. |
-| `meyes_open_local` | — | local | R I | A folder on the person's computer in the viewer (pillar D1): the package serves it on `127.0.0.1` — under a random token, inside the folder only, GET/HEAD and byte ranges, CORS for the package's site only, the Host checked — and returns `/open?url=` on the site, which picks the viewer (`lib/viewer/viewer-for-url.ts`). A local address is never sent to the site (`lib/utils/local-url.ts`: no `by-url` lookup, no claim banner, stripped from analytics). Also `merfisheyes-mcp view <folder>`. |
+| `meyes_open_local` | — | local | R I | A folder on the person's computer in the viewer (pillar D1): the package serves it on `127.0.0.1` — under a random token, inside the folder only, GET/HEAD and byte ranges, CORS for the package's site only, the Host checked — and returns `/open?url=` on the site, which picks the viewer (`lib/viewer/viewer-for-url.ts`). Raw data (an `.h5ad`, a Xenium export, a MERSCOPE region, a molecule table) is not converted: it is served with a listing of its files (`.merfisheyes-preview.json`, the only files then readable) and linked with `preview=1`, and the page reads what drag-and-drop would (`lib/local/raw-preview.ts`, `open-preview.ts`). `convert=true` converts it into a store instead, only when the person asks (implied by a raw run's answers, `output` or `mapmycells`); anything the preview cannot read answers that it needs converting. A local address is never sent to the site (`lib/utils/local-url.ts`: no `by-url` lookup, no claim banner, stripped from analytics). Also `merfisheyes-mcp view <folder>`. |
 | `meyes_set_metadata` | — | local | W I | Reads, or records, what only the person knows about a store MERFISHEYES's pipeline prepared on their computer (the store with `stats.json` beside it): title, organism, tissue, age, sex, genotype, condition, licence, DOI, description — §3.6. Writes only the store's root metadata attributes, through `scripts/metadata/build_metadata.py`; refuses anyone else's store. `meyes_open_local` takes the same fields as `metadata` for a conversion. |
 
 ### 3.2 Account writes (step 7)
@@ -171,6 +171,33 @@ how they would like it done — then its own code and tools are welcome
 (results into the view with `meyes_view_add_column`). A tool missing from
 the list may mean an older extension: the agent tells the person before
 working around it. The goal stays a pipeline whose tools cover the work.
+
+**The newest copy answers** (0.5.10, `src/copies.ts`). One app can load
+two copies. For example, a Desktop Code tab loads the `.mcpb` and an npx
+entry; both offer the same tools under two server names. Each copy records
+`{pid, version, app}` in `<cache>/servers/<pid>.json`. `app` is the nearest
+ancestor process named `claude`, `claude-desktop` or `Claude`. A copy that
+finds a newer one alive under the same app answers every tool by naming
+it, and does nothing else. The agent calls the newer copy's tool and tells
+the person the older one can be removed. Copies under different apps never
+defer. Without `ps` (Windows) no copy defers. Each copy also asks npm for
+the newest release once a day (`<cache>/latest.json`; offline, nothing;
+`MERFISHEYES_UPDATE_CHECK=0`, never). An out-of-date copy adds one line to
+the first answer of the session saying how to update. npx entries name
+`@latest`.
+
+**A reference for MapMyCells** (0.5.10). The agent first asks where the
+person's reference files are; most labs keep their own. If they have none,
+it offers the Allen Institute's own, from the Allen Brain Cell Atlas
+bucket: mouse 1.4 GB (ABC atlas, CCN20230722) or human 8.7 GB (Siletti,
+CCN202210140). It says the size and asks where the files should go.
+`meyes_get_reference` downloads them on a yes, as a job, into
+`<folder>/<species>/` as `map_my_cell.TAXONOMY_CONFIG` names them. A file
+already there at its published size is kept and a `.part` is resumed. The
+disk's free space is checked first. The Allen mouse `gene.csv`
+(`metadata/WMB-10X/20231215`, 32,285 genes) is a superset of the
+21,205-gene file in the lab's `/data/allen-brain-cell-atlas`. MapMyCells
+reads only `gene_identifier` and `gene_symbol`.
 The server instructions, `meyes_guide` and the error texts say this;
 `test/agent-text.test.ts` keeps every agent-facing text free of pointers to
 checkouts, environment variables and `pip`. A raw run's check
@@ -191,8 +218,8 @@ session or the server stops nothing, and a later session — Claude Desktop or
 Claude Code — finds the job: `meyes_job` without an id lists the jobs on this
 computer; `meyes_job(id)` follows one, finishes a conversion that ended while
 no one watched (the move into place, the link), or resumes one a restart
-stopped (a raw run keeps its work: a field-by-field run's baseline shape in
-`<output>/.merfisheyes/work`, built per set); `meyes_job(id, stop=true)` stops one. The
+stopped (a raw run keeps its work: the run rebuilt per set, in
+`<output>/<name>.work`); `meyes_job(id, stop=true)` stops one. The
 same `meyes_open_local` call does the same. The agent says how long a
 conversion takes (the raw check estimates hours, disk and memory against what
 the computer has free), then monitors; a client that can wait in the
@@ -236,18 +263,27 @@ of neighbour pairs against a 75 % bar. Now:
 - `strict` stops at the first problem instead.
 
 An output folder holds the dataset (the store, `mapping.json`,
-`stats.json`) and one hidden `.merfisheyes/` folder. Nothing else is written
-beside the output:
+`stats.json`). A raw run's output also holds its work folder,
+`<name>.work`, in sight beside the store. That folder is the run rebuilt
+per set, so converting again does not read the run again. It is not part
+of the dataset ([store-layout.md](store-layout.md) §"Beside the store").
+Before converting, the agent tells the person what it is and how large it
+will be. When the conversion ends, it offers to delete it
+(`meyes_job(tidy=…)`). Bookkeeping goes in one hidden `.merfisheyes/`
+folder. Nothing else is written beside the output:
 
 - `partial/`: the store while it is written, moved up when it validates;
 - `job/`: status and log, with the logs of earlier runs in `earlier.txt`;
-- `work/`: a field-by-field run's baseline shape;
 - `analysis/`: the workspace — labels, figures, MapMyCells' answers;
 - `source.json`.
 
+Before 0.5.10 the work folder was `.merfisheyes/work`. An output converted
+then keeps it there: the store's record names it, and every step reads it
+from the record.
+
 A store opened from anywhere else keeps its workspace in the cache, so
 nothing is written beside someone else's data. The site's dropped-folder
-reader skips dot-folders. MapMyCells deletes its query copies once it has
+reader skips dot-folders and `*.work`. MapMyCells deletes its query copies once it has
 answered (Sam: 8 GB), and takes a reference folder holding the files
 directly (linked into the workspace). Figures go into the person's folders
 only where they asked.

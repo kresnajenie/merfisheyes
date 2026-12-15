@@ -60,6 +60,7 @@ sys.path.insert(0, str(HERE))
 
 import validate_store  # noqa: E402
 from validate_store import image_multiscale  # noqa: E402
+import meyes_common  # noqa: E402
 from meyes_common import should_filter_gene  # noqa: E402
 
 SPATIALDATA_ATTRS = {"version": "0.2"}
@@ -123,7 +124,7 @@ def find_parts(folder: Path, molecule_columns: str | None = None) -> dict[str, l
     """Every part in the folder, or the folder itself, grouped by what it is.
     Molecules are a per-gene folder or a transcripts table (parquet / csv)."""
     found: dict[str, list[Path]] = {"cells": [], "molecules": [], "image": []}
-    candidates = [folder] + sorted(p for p in folder.iterdir() if not p.name.startswith("."))
+    candidates = [folder] + sorted(p for p in folder.iterdir() if not meyes_common.not_dataset(p.name))
     for p in candidates:
         kind = kind_of(p, molecule_columns)
         if kind in ("store", "table3", "table2", "h5ad"):

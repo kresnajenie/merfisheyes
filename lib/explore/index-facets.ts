@@ -1,3 +1,4 @@
+import { isUnrecorded, normName } from "@/lib/catalog/vocabulary";
 import { type SidebarFilters, without } from "@/lib/explore/index-query";
 
 /**
@@ -103,11 +104,30 @@ function count(
   const m = new Map<string, number>();
   let unrecorded = 0;
 
+  // case and spacing never split a value ("Breast cancer", "breast
+  // cancer"): counted together under the spelling seen most
+  const spelled = new Map<string, Map<string, number>>();
+
   for (const r of rows) {
     const v = text(get(r));
 
-    if (v === null || v === "unknown") unrecorded++;
-    else m.set(v, (m.get(v) ?? 0) + 1);
+    if (v === null || isUnrecorded(v)) {
+      unrecorded++;
+      continue;
+    }
+    const k = normName(v);
+    const s = spelled.get(k) ?? new Map<string, number>();
+
+    s.set(v, (s.get(v) ?? 0) + 1);
+    spelled.set(k, s);
+  }
+  for (const s of spelled.values()) {
+    const shown = [...s.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+    m.set(
+      shown,
+      [...s.values()].reduce((t, n) => t + n, 0),
+    );
   }
   const values = [...m.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))

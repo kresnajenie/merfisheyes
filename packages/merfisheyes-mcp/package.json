@@ -1,6 +1,6 @@
 {
   "name": "@merfisheyes/mcp",
-  "version": "0.5.6",
+  "version": "0.5.11",
   "description": "MERFISHEYES for agents and for your own data: search the spatial transcriptomics catalog, and open your own data (.h5ad, Xenium, MERSCOPE, SpatialData) in the MERFISHEYES viewer on your computer",
   "license": "MIT",
   "type": "module",
@@ -20,7 +20,8 @@
     "test": "vitest run",
     "smoke": "tsx scripts/smoke.ts",
     "prepublishOnly": "npm run build && npm test && node scripts/bundle-python.mjs",
-    "mcpb": "npm run build && node scripts/build-mcpb.mjs"
+    "mcpb": "npm run build && node scripts/build-mcpb.mjs",
+    "mcpb:publish": "node scripts/publish-mcpb.mjs"
   },
   "engines": {
     "node": ">=20.3"

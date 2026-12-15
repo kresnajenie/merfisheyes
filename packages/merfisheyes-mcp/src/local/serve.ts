@@ -19,11 +19,19 @@ import { fileURLToPath } from "node:url";
 import { SITE } from "../config.ts";
 
 import {
+  addImages,
   type ConvertOptions,
   type Converted,
   convert,
+  earlierConversion,
   viewable,
 } from "./convert.ts";
+import {
+  PREVIEW_LIST,
+  type PreviewKind,
+  previewKind,
+  previewShare,
+} from "./preview.ts";
 
 /**
  * MERFISHEYES on your own data (MCP.md §0, pillar D1): a folder on this
@@ -36,7 +44,8 @@ import {
  * - each folder is reachable only under a random token in the path, and only
  *   inside that folder (symlinks that lead out of it are refused);
  * - GET and HEAD of files, byte ranges (zarr chunks are read in ranges); no
- *   listing of folders;
+ *   listing of folders, except raw data shared for a browser preview, whose
+ *   list of files (`PREVIEW_LIST`) is served and is all that can be read;
  * - CORS for the MERFISHEYES site the package talks to (`SITE`) only, with the
  *   answers Chrome's private/local network preflight asks for.
  */
@@ -46,6 +55,18 @@ export interface Share {
   path: string;
   /** Its address for the viewer: http://127.0.0.1:<port>/<token>/<name> */
   url: string;
+  /** Raw data previewed in the browser, not converted (preview.ts). */
+  preview?: PreviewKind;
+}
+
+/** Raw data the viewer cannot show without converting it (Visium, a raw
+ * MERFISH run, anything the browser preview does not read). */
+export class ConversionNeeded extends Error {
+  constructor(readonly path: string) {
+    super(
+      `${path} cannot be shown without converting it: the browser preview reads an .h5ad, a Xenium export, a MERSCOPE region or a molecule table, and this is none of them.`,
+    );
+  }
 }
 
 const TYPES: Record<string, string> = {
@@ -155,10 +176,16 @@ export interface OpenedDataset {
   share: Share;
 }
 
+/** What a preview may serve: its files, by path relative to its folder. */
+type Listed = Map<string, number>;
+
 export class LocalServer {
   private server: Server | null = null;
   private port = 0;
-  private readonly roots = new Map<string, { root: string; name: string }>();
+  private readonly roots = new Map<
+    string,
+    { root: string; name: string; listed?: Listed; preview?: PreviewKind }
+  >();
   private readonly origin = new URL(SITE).origin;
   /** The standalone viewer served beside the data, or null (the site's). */
   readonly viewerDir: string | null;
@@ -191,9 +218,11 @@ export class LocalServer {
 
     if (this.viewerDir) this.expected = { view: share.url, at: Date.now() };
 
+    const preview = share.preview ? "&preview=1" : "";
+
     return this.viewerDir
-      ? `http://127.0.0.1:${this.port}/open/?url=${url}&session=${this.sessionToken}`
-      : `${SITE}/open?url=${url}`;
+      ? `http://127.0.0.1:${this.port}/open/?url=${url}${preview}&session=${this.sessionToken}`
+      : `${SITE}/open?url=${url}${preview}`;
   }
 
   /** Serve a folder (starting the server on first use); the same folder
@@ -208,7 +237,7 @@ export class LocalServer {
 
     await this.start();
     for (const [token, r] of this.roots)
-      if (r.root === root)
+      if (r.root === root && !r.listed)
         return { path: folder, url: this.address(token, r.name) };
     const token = randomBytes(12).toString("base64url");
     const name = basename(root);
@@ -218,20 +247,77 @@ export class LocalServer {
     return { path: folder, url: this.address(token, name) };
   }
 
-  /** Open anything: a folder the viewer reads is shared as it is; anything
-   * else (an .h5ad, a Xenium export, a MERSCOPE region, a molecule table)
-   * is converted once into the cache (convert.ts) and that is shared. */
+  /** Serve raw data for the browser to preview as it is (preview.ts): its
+   * folder, readable only through the files listed in `PREVIEW_LIST`. */
+  async sharePreview(path: string, kind: PreviewKind): Promise<Share> {
+    const abs = resolve(path);
+    const { root, files } = previewShare(abs);
+    const listed: Listed = new Map(files.map((f) => [f.path, f.size]));
+
+    await this.start();
+    for (const [token, r] of this.roots)
+      if (
+        r.root === root &&
+        r.listed &&
+        r.listed.size === listed.size &&
+        [...listed.keys()].every((k) => r.listed!.has(k))
+      ) {
+        r.listed = listed; // sizes as they are now
+
+        return { path: abs, url: this.address(token, r.name), preview: kind };
+      }
+    const token = randomBytes(12).toString("base64url");
+    const name = basename(root);
+
+    this.roots.set(token, { root, name, listed, preview: kind });
+
+    return { path: abs, url: this.address(token, name), preview: kind };
+  }
+
+  /** Open anything. A folder the viewer reads is shared as it is. Raw data
+   * is shown without converting it: an earlier conversion of it when there
+   * is one, else a browser preview (an .h5ad, a Xenium export, a MERSCOPE
+   * region, a molecule table); anything else throws ConversionNeeded. With
+   * `convert`, it is converted (convert.ts) and the store is shared. */
   async open(
     path: string,
     onLine?: (line: string) => void,
-    options: Omit<ConvertOptions, "onLine"> = {},
+    options: Omit<ConvertOptions, "onLine"> & { convert?: boolean } = {},
   ): Promise<{ share: Share; converted: Converted | null }> {
     const abs = resolve(path);
 
+    if (options.addImages) {
+      // a converted store given its images: written in place, then shared as it is
+      const converted = await addImages(options.out ?? abs, { ...options, onLine });
+      const share = await this.share(converted.folder);
+
+      this.remember({ input: abs, store: share.path, share });
+
+      return { share, converted };
+    }
     if (viewable(abs)) {
       const share = await this.share(abs);
 
       this.remember({ input: abs, store: share.path, share });
+
+      return { share, converted: null };
+    }
+    if (!options.convert) {
+      const earlier = earlierConversion(abs);
+
+      if (earlier) {
+        const share = await this.share(earlier);
+
+        this.remember({ input: abs, store: share.path, share });
+
+        return { share, converted: { folder: earlier, reused: true, seconds: 0 } };
+      }
+      const kind = previewKind(abs);
+
+      if (!kind) throw new ConversionNeeded(abs);
+      const share = await this.sharePreview(abs, kind);
+
+      this.remember({ input: abs, store: abs, share });
 
       return { share, converted: null };
     }
@@ -265,7 +351,7 @@ export class LocalServer {
           `${abs} has not been opened in this session: open it with meyes_open_local first.`,
         );
 
-      return hit;
+      return LocalServer.converted(hit);
     }
     const last = this.opened.at(-1);
 
@@ -274,7 +360,17 @@ export class LocalServer {
         "No dataset is open: open one with meyes_open_local first.",
       );
 
-    return last;
+    return LocalServer.converted(last);
+  }
+
+  /** A dataset with a store to work on: a preview has none. */
+  private static converted(d: OpenedDataset): OpenedDataset {
+    if (d.share.preview)
+      throw new Error(
+        `${d.input} is open as a preview of the raw files (read in the browser, not converted), and this works on a converted store. Ask the person whether to convert it (it runs MERFISHEYES's pipeline on this computer; the input is never changed); only on their yes, call meyes_open_local with convert=true, then try again.`,
+      );
+
+    return d;
   }
 
   /** Point the open tab at another shared folder (an analysis's saved
@@ -513,6 +609,25 @@ export class LocalServer {
     if (!share) return this.viewerFile(parts, req, res);
     if (name !== share.name || rest.some((p) => p === ".." || /[\\/]/.test(p)))
       return send(404);
+    if (share.listed) {
+      const rel = rest.join("/");
+
+      if (rel === PREVIEW_LIST) {
+        const body = JSON.stringify({
+          name: share.name,
+          kind: share.preview,
+          files: [...share.listed].map(([path, size]) => ({ path, size })),
+        });
+
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Content-Length", Buffer.byteLength(body));
+        res.writeHead(200);
+
+        return res.end(req.method === "HEAD" ? undefined : body);
+      }
+      // a preview reads its listed files and nothing else
+      if (!share.listed.has(rel)) return send(404);
+    }
     let file: string;
 
     try {

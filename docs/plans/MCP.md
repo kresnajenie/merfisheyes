@@ -8,9 +8,22 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-10):
-- The package is at 0.5.6; npm has 0.5.5 (published by the user 2026-12-10,
-  tagged latest, README from e503fa8). 0.5.6: a long job's workers are half the idle
+decisions taken, the steps with their gates. **Status (2026-12-14):
+- The package is at 0.5.11 and the viewer at 0.3.1; npm has 0.5.9 and 0.3.0
+  (published by the user). 0.5.11 (0.5.10 was an earlier
+  build, 12-12, kept in the lab folder): view first — an .h5ad, Xenium export,
+  MERSCOPE region or molecule table is shown as it is, converted only when
+  asked (the viewer's 0.3.1 adds the two `from-local` pages a preview opens
+  in, so publish the viewer first); expression levels in the library search;
+  one name per catalog value; the Claude docs page; the extension's download
+  at `/download/claude-extension` (S3, `npm run mcpb:publish`).
+  0.5.9: `keep_z` (3-D molecules, suggested for raw runs) and `add_images`
+  (a converted store given its mosaics alone, RAW-MERFISH 5d). 0.5.8: a raw run's other locations (the same folder on the shares beside
+  it, found; `also=[…]` for others) searched for mosaics; final spots get
+  their images (RAW-MERFISH 5c). 0.5.7: a decoder's final spots, field by field (Sonia's layout,
+  RAW-MERFISH 4f) — meyes_raw_check reads them (the versions, the score
+  floor and stricter cutoffs, the panel by group, the estimate) and
+  meyes_open_local converts the version chosen (`final_spots`). 0.5.6: a long job's workers are half the idle
   cores, 4–16, worked out again when each stage starts (MapMyCells
   included, inside a conversion and on its own; `--workers auto`,
   `meyes_common.idle_workers`); a number given stays. The README covers
@@ -330,6 +343,102 @@ cells. Live, mouse brain > 5 %: Rab3b 1,073 (55 ours), Gad2 1,434,
 Slc17a7 1,297 — the metadata session's brute-force values; 0.4–1 s per new
 gene, ~320 MB RSS. (`out.push(...group)` overflowed the stack on a real
 group; the fixture's groups are too small to show it.)
+
+Expression levels (0.5.10, 2026-12-14). With genes, `sort="detected"` ranks
+by the share of cells detecting the first gene, and `sort="level"` by its
+mean counts per cell (total counts / `n_obs`). Rows without its counts come
+last. Each row's `gene_stats` gains `mean_counts_per_cell`. A note gives the
+spread over the matching rows: the median, nearest-rank quartiles and the
+highest. It says when several technologies are mixed, and when some rows
+count spots, bins or pixels rather than cells. Live index
+(meyes-index-2026-11-23): Gad2 in mouse brain at ≥ 5 % gives 1,436
+datasets, median 49.4 % (22.2–69.5 %). The top rows are Visium spots at
+99.8 %, which is why the note names spots.
+
+Catalog vocabulary (0.5.10, 2026-12-14; E3–E6, E9). One name per value on
+Explore: `catalog.vocabulary` in `conventions.json` maps each species,
+platform, tissue and genotype key to its label and the spellings that mean
+the same ("Mice" → Mouse, "10x_xenium" → Xenium, "Spinal Cord" → Spinal
+cord). `lib/catalog/vocabulary.ts` ≡ `scripts/metadata/vocabulary.py`, held
+to `tests/fixtures/vocabulary-cases.json`. Case, spaces, `-` and `_` never
+split a value. A one-letter typo names its entry (two from ten letters on,
+none under six, where Ileum and Ilium are both tissues). A spelling that only
+extends another (C57BL/6J) or differs in a digit or symbol (MERFISH+) stays
+its own. Explore's facets show one label per value, a filter matches every
+spelling of it, and the index sidebar merges case. The SpatialData-DB sync
+now writes the labels and stores nothing for "Unknown". The stored rows are
+tidied by `scripts/catalog-spellings.ts`, a dry run unless `--apply`. Over the
+12,740 published rows (public API, 2026-12-14) its plan is 12,827 changes on
+12,599 rows. Nearly all of them are SpatialData-DB technology keys stored raw
+(4,082 `10x_visium`, 3,451 `ionpath_mibiscope`, …). It also clears 113
+`Unknown` tissues, writes 112 Macaque and 6 Rhesus Macaque as Rhesus macaque,
+merges Drosophila, Mice and Spinal Cord, and fixes the "Saggital" title. It
+lists "Whole embryo, heart" for a person. The index build
+(`build_index.py`, `one_spelling`) writes one spelling per value in its
+free-text columns: genotype, condition, treatment and timepoint (WT → Wild
+type, C57Bl/6 → C57BL/6, healthy → Healthy). Disease, an ontology name,
+keeps its most frequent spelling (breast cancer). It leaves identifiers
+(donor_id, doi) and SpatialData-DB's controlled columns as written:
+organism, tissue and technology have no splits there, and the package's
+aliases match their values.
+
+Where the extension is downloaded (2026-12-14, user: AWS, not GitHub).
+GitHub's `releases/latest` is the site's release (v0.19.0 has no `.mcpb`),
+so the docs link 404'd. The extension now has its own folder,
+`s3://merfisheyes-bil/bil-psc-zarr/.claude-extension/`, which is public
+read — a dot folder beside the stores and `.index/`, where the sync user
+may write (it may not write in `bil-psc-data2/`, the first choice). It holds one `merfisheyes-<v>.mcpb` per version (kept for
+rollback) and `latest.json` naming the current one.
+`merfisheyes.com/download/claude-extension` (`app/download/claude-extension/route.ts`,
+`lib/extension/download.ts`) redirects to the newest version, or to
+`?version=x.y.z`. The docs page and the update notice (`copies.ts`) link
+there. `npm run mcpb:publish` (`scripts/publish-mcpb.mjs`, a dry run
+unless `--apply`) uploads the bundle and then `latest.json`; with
+`--version=<older>` it only repoints `latest.json`. It runs beside
+`npm publish`, so the two stay one version.
+
+View first, convert on request (0.5.10, 2026-12-14, user). Until now
+`meyes_open_local` converted an `.h5ad`, a Xenium export, a MERSCOPE
+region or a molecule table before showing it. That cost the person the
+one-time Python setup and a conversion just to look at their data. A big
+part of the tool is a sanity check before committing to a conversion, so
+the viewer now reads these formats as they are, the way a file dropped on
+the site is read.
+- **The package** (`src/local/preview.ts`, `serve.ts` `sharePreview`)
+  serves the file or folder together with a listing of its files
+  (`.merfisheyes-preview.json`, dot folders and `.work` skipped). Only the
+  listed files can be read, and the link carries `preview=1`.
+- **The page** (`app/open`, `lib/local/open-preview.ts`) fetches only what
+  the drag-and-drop adapters read (`lib/local/raw-preview.ts`). It never
+  touches an export's transcripts or images. It builds the dataset with
+  the same adapters and `showPreview` step as drag-and-drop, then opens
+  `/viewer/from-local` or `/sm-viewer/from-local`. Both pages are now in
+  the standalone viewer too.
+- **Converting** is `convert=true` (`merfisheyes view --convert`), and only
+  when the person asks. A raw run's answers, `output` or `mapmycells` imply
+  it. An earlier conversion of the same unchanged input is shown instead of
+  a preview.
+- **What needs a store.** Visium, a raw MERFISH run and anything else the
+  preview cannot read answer that they need converting, with the question
+  to ask. The analysis tools and `meyes_set_metadata` refuse a preview,
+  saying to ask before converting. The view tools work on a preview.
+- **Limits.** The preview reads a file whole, as drag-and-drop does, so the
+  browser's memory bounds it the same way.
+
+Checked 2026-12-14 in headless Chromium, through the package and the
+standalone viewer, with the agent's view commands. The four tiny raw
+fixtures open with the counts a dropped file gives (now
+`e2e/tests/viewer/served-preview.spec.ts`, @quick). On real data:
+- an 857 MB dense h5ad (147,402 cells) opened in 26 s;
+- a 675 MB sparse CSR h5ad (139,357 cells, no `obsm`) opened in 33 s, and
+  colouring by Slc17a7 drew the cortical layers;
+- a Xenium Prime export (25 GB folder, of which only about 300 MB is read;
+  63k cells × 13.8k features) failed with "Unserializable return value";
+- a MERSCOPE region of 742k cells crashed the tab.
+
+The last two fail identically when dropped on the site, so the extension
+matches drag-and-drop in both directions. For data that size, the page and
+the tool's answer say to convert.
 
 *Rebuilds:* every index build reorders the catalog, so bitsets are valid
 only against the catalog of the same build. A build is now `release` +
@@ -1390,13 +1499,13 @@ catalog) is a later step; this log is what such a sweep would add to.
 |---|---|---|---|---|---|
 | E1 | 2026-11-10 | Catalog cards | No cell and/or gene count on some cards: two SpatialData-DB stores have neither; the BIL MERSCOPE atlas entries (ace-low-bar, ace-low-zip, ace-den-fog) have no cell count, though ace-low-bar has a cells viewer | the stores' `stats.json`, or how the card reads it | open |
 | E2 | 2026-11-10 | Search ranking | For "mouse brain" the BIL MERFISH atlases come 4th and 5th, behind CUT&Tag and ATAC entries with no counts | `lib/explore/search.ts` ordering | open |
-| E3 | 2026-11-10 | Platform facet | `xenium` and `Xenium` both listed, splitting the filter | catalog rows; canonical spellings in `docs/specs/conventions.md` | open |
-| E4 | 2026-11-10 | Species facet | `Drosophila` / `Drosophila melanogaster`; `Macaque` / `Rhesus Macaque` | as E3 | open |
-| E5 | 2026-11-10 | Tissue facet | `otak` (Malay/Indonesian for "brain"); `Whole embryo, heart` (two values in one) | as E3 | open |
-| E6 | 2026-11-11 | Species facet | `Mouse` and `Mice` both listed; `Mice` + `Brain` finds nothing | as E3 | open |
+| E3 | 2026-11-10 | Platform facet | `xenium` and `Xenium` both listed, splitting the filter | catalog rows; canonical spellings in `docs/specs/conventions.md` | **fixed on read** (step 8, 0.5.10): `catalog.vocabulary` in `conventions.json`, read by `lib/catalog/vocabulary.ts` for Explore's facets and filters; the stored rows are tidied by `scripts/catalog-spellings.ts`, not yet run on production |
+| E4 | 2026-11-10 | Species facet | `Drosophila` / `Drosophila melanogaster`; `Macaque` / `Rhesus Macaque` | as E3 | as E3 (Macaque is NCBITaxon:9544, *M. mulatta*: Rhesus macaque) |
+| E5 | 2026-11-10 | Tissue facet | `otak` (Malay/Indonesian for "brain"); `Whole embryo, heart` (two values in one) | as E3 | `otak` as E3; `Whole embryo, heart` listed by the script for a person to split; `Unknown` now counts as unrecorded |
+| E6 | 2026-11-11 | Species facet | `Mouse` and `Mice` both listed; `Mice` + `Brain` finds nothing | as E3 | as E3: a filter matches every spelling of its value |
 | E7 | 2026-11-11 | Catalog entry "Re-activation of neurogenic niches" | A "Xenium Human Breast Cancer (molecules)" entry is attached that does not belong to it | that catalog row's entries | open |
 | E8 | 2026-11-11 | ace-den-fog | 702 genes in the store; the description says 500 were profiled | check which is right; the description or the store | to check |
-| E9 | 2026-11-11 | Catalog entry "Mouse Brain Saggital 10 Slices" | Typo in the title: "Saggital" for "Sagittal" | that catalog row's title | open |
+| E9 | 2026-11-11 | Catalog entry "Mouse Brain Saggital 10 Slices" | Typo in the title: "Saggital" for "Sagittal" | that catalog row's title | `catalog.titleTypos`; `scripts/catalog-spellings.ts` fixes it, not yet run on production |
 | E10 | 2026-11-12 | Developing mouse atlas (P28) | No combined dataset: its sections are ~57 single-slice entries (ace-low-\*, ace-lot-\*), e.g. ace-low-bag holds one slice, 140,542 cells; the combined developing datasets that exist (ace-let-law/lax/lay, ace-met-war) are P0/P4 | combine the P28 slices (`combine_slices_v3.py`) and register it | open |
 | E11 | 2026-11-12 | ace-let-law, ace-let-lax, ace-let-lay, ace-met-war | Combined datasets with no cell count recorded and no molecule views | their `stats.json`; molecules per slice | open |
 | E12 | 2026-11-12 | ace-met-war | Titled "741564", unlike its siblings' naming | its catalog title | open |

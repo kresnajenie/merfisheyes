@@ -16,6 +16,7 @@
  * The tests in tests/unit/classify-folder.test.ts pin the behaviour against real
  * folder listings.
  */
+import { isNotDatasetPath } from "@/lib/utils/not-dataset";
 
 export type SingleCellFormat = "h5ad" | "xenium" | "merscope";
 
@@ -56,17 +57,8 @@ export function datasetRelativeKey(file: File): string {
   return parts.length > 1 ? parts.slice(1).join("/") : path;
 }
 
-/** macOS and archive-tool droppings; never part of a dataset. */
-function isJunk(key: string): boolean {
-  return key
-    .split("/")
-    .some(
-      (segment) =>
-        segment.startsWith(".") ||
-        segment.startsWith("._") ||
-        segment === "__MACOSX",
-    );
-}
+/** Droppings, MERFISHEYES's own folders and a work folder; never part of a dataset. */
+const isJunk = isNotDatasetPath;
 
 function baseName(key: string): string {
   return key.slice(key.lastIndexOf("/") + 1);
