@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
+
+import { SiClaude } from "react-icons/si";
 
 import {
   Callout,
@@ -6,275 +9,228 @@ import {
   DocHeader,
   DocSection,
   Flow,
-  Prose,
-  Steps,
 } from "@/components/docs/doc-ui";
 
 export const metadata: Metadata = {
-  title: "MERFISHEYES with Claude — MERFISHEYES Docs",
+  title: "MERFISHEYES in Claude — MERFISHEYES Docs",
   description:
-    "Ask Claude to search the library, open your own data in the viewer without uploading it, analyse it, and convert a raw MERFISH run, through the MERFISHEYES extension.",
+    "Open, convert and analyze your own data in the MERFISHEYES viewer on your computer, and search the whole MERFISHEYES library, from a chat with Claude.",
 };
 
 /** Where the Desktop extension is downloaded: always its newest version
  * (app/download/claude-extension redirects to it). */
 const MCPB_URL = "/download/claude-extension";
 
-const pre =
-  "overflow-x-auto rounded-xl border border-default-200 bg-default-50/40 p-3 text-xs";
+const card = "rounded-xl border border-default-200 bg-default-50/40";
+const pre = `${card} overflow-x-auto p-3 text-xs`;
+
+/** A prompt the person types, then what Claude does with it. */
+function Ask({ prompt, then }: { prompt: string; then: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-start justify-end gap-2">
+        <p className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary/10 px-3 py-2 text-sm">
+          {prompt}
+        </p>
+        <span className="mt-1.5 shrink-0 text-[10px] font-semibold text-default-500">
+          YOU
+        </span>
+      </div>
+      <div className="flex items-start gap-2">
+        <SiClaude
+          aria-hidden
+          className="mt-1 h-3.5 w-3.5 shrink-0 text-[#D97757]"
+        />
+        <p className="text-sm text-default-600">{then}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Two cards side by side: a title, a tagline and a short list each. */
+function Pair({
+  items,
+}: {
+  items: { title: string; tag?: string; points: ReactNode[] }[];
+}) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      {items.map((it) => (
+        <div key={it.title} className={`${card} flex flex-col gap-2 p-4`}>
+          <h3 className="font-semibold">{it.title}</h3>
+          {it.tag && <p className="text-xs text-default-500">{it.tag}</p>}
+          <ul className="flex list-disc flex-col gap-1 pl-4 text-sm text-default-700 [&_code]:rounded [&_code]:bg-default-100 [&_code]:px-1 [&_code]:text-xs">
+            {it.points.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function ClaudePage() {
   return (
     <>
       <DocHeader
-        heading="MERFISHEYES with Claude"
-        lead="Claude can drive MERFISHEYES for you: search the library, open your own data in the viewer without uploading it, colour and filter the view, run an analysis, and convert a raw MERFISH run into a dataset. You ask in plain words; Claude uses MERFISHEYES's own tools and asks you before anything that takes time, disk or a decision."
+        heading="MERFISHEYES in Claude"
+        lead="Your data, in the MERFISHEYES viewer, on your own computer. Nothing uploaded. And the whole MERFISHEYES library, from a chat."
       />
 
-      <DocSection heading="Three ways in" id="install">
-        <CompareTable
-          headers={["What it can do", "Install"]}
-          labelHeader="Way"
-          rows={[
-            [
-              "Claude Desktop extension",
-              "Everything: the library, your own data on this computer, analysis, raw conversions.",
-              <>
-                Download{" "}
-                <a className="text-primary" href={MCPB_URL}>
-                  merfisheyes.mcpb
-                </a>{" "}
-                (about 9 MB) and double-click it, or drag it into{" "}
-                <b>Settings → Extensions</b>.
-              </>,
-            ],
-            [
-              "Claude Code (and other MCP apps)",
-              "Everything, on the machine Claude Code runs on.",
-              <>
-                <code>
-                  claude mcp add --scope user merfisheyes -- npx -y
-                  @merfisheyes/mcp@latest
-                </code>{" "}
-                (needs Node.js 20.3 or newer)
-              </>,
-            ],
-            [
-              "The site's connector",
-              "The library, your account's datasets and projects, viewer links. It cannot see files on your computer.",
-              <>
-                Add <code>https://www.merfisheyes.com/mcp</code> as a custom
-                connector (claude.ai or Desktop: <b>Settings → Connectors</b>)
-              </>,
-            ],
-          ]}
-        />
-        <Callout>
-          <b>Sign in once for your own datasets.</b> Public datasets need no
-          account. To read your datasets and projects, Claude asks you to sign
-          in: a MERFISHEYES page opens in your browser and you approve the
-          access it asks for. In Claude Code, type <code>/mcp</code> to see the
-          connection.
-        </Callout>
-        <Callout kind="note">
-          <b>Install it once.</b> Claude Desktop&apos;s Code tab loads both the
-          extension and anything added with <code>claude mcp add</code>. If you
-          have two copies, the newer one answers and the older one tells Claude
-          to use it; remove the older one when Claude mentions it. Claude also
-          tells you, once per chat, when a newer version is out. An{" "}
-          <code>@latest</code> install updates itself when the app restarts; the
-          Desktop extension updates when you open the newer file.
-        </Callout>
-      </DocSection>
-
-      <DocSection heading="Seeing your data first" id="view-first">
-        <Prose>
-          <p>
-            Ask Claude to show you a file or folder and it opens in the viewer
-            as it is, the way a file dropped on the site does. A SpatialData{" "}
-            <code>.zarr</code> store, a MERFISHEYES folder or an OME-Zarr image
-            is read piece by piece. An <code>.h5ad</code>, a Xenium export, a
-            MERSCOPE region or a molecule table (parquet or CSV) is read whole
-            by your browser: a sanity check of your data in seconds, with no
-            setup and nothing converted.
+      <DocSection heading="Install" id="install">
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <a
+            className="inline-flex items-center gap-3 rounded-2xl bg-[#D97757] px-8 py-4 text-lg font-semibold text-white shadow-lg transition hover:bg-[#c4664a]"
+            href={MCPB_URL}
+          >
+            <SiClaude aria-hidden className="h-6 w-6" />
+            Download for Claude Desktop
+          </a>
+          <p className="text-sm text-default-500">
+            Double-click the file, then ask:{" "}
+            <span className="text-default-700">
+              “Open ~/data/my_sample.h5ad in MERFISHEYES.”
+            </span>
           </p>
-          <p>
-            Converting into a SpatialData store is a separate step that Claude
-            asks you about first. It is what gives molecules streamed by view,
-            images and cell outlines, the analysis tools (marker genes,
-            neighbourhoods, reclustering, MapMyCells) and a dataset ready to
-            save. Visium outputs and raw MERFISH runs need it to be shown at
-            all. Your files are never changed.
+        </div>
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-default-600">
+            <b>Prefer the terminal?</b> Add it to Claude Code, on your computer
+            or a lab server:
           </p>
-        </Prose>
-      </DocSection>
-
-      <DocSection heading="Where the work happens" id="where">
-        <Prose>
-          <p>
-            Viewing, analysing and converting your data happen on the computer
-            the extension runs on, reading the files from its disks. Nothing is
-            uploaded: the viewer gets your data from your own computer, and only
-            while Claude is open.
-          </p>
-          <p>
-            So the data has to be readable from that computer, and that computer
-            needs the disk and memory the job takes. <b>Claude Desktop</b> works
-            with the disks of the computer it is running on: your laptop, or a
-            lab workstation you sit at, including any network drive it has
-            mounted. <b>Claude Code</b> can also run on a remote machine:
-            connect to the lab server (for example over SSH), start Claude Code
-            there, and it works with the server&apos;s disks directly.
-          </p>
-        </Prose>
-        <Callout>
-          <b>For a large raw run, work where the run is.</b> A run of several
-          sets is tens of terabytes of images and hundreds of gigabytes of
-          decoded spots. Reading that over a network from a laptop is slow and
-          the laptop rarely has the disk. Run Claude Code on the server that
-          holds or mounts the run, and convert there.
-        </Callout>
-      </DocSection>
-
-      <DocSection heading="What to ask" id="ask">
-        <CompareTable
-          headers={["For example", "What Claude does"]}
-          labelHeader="Task"
-          rows={[
-            [
-              "Search the library",
-              "“How many mouse brain datasets measure Gad1 and Slc17a7?”",
-              "Answers with a count, a breakdown and the datasets, from every public dataset on MERFISHEYES and SpatialData-DB.",
-            ],
-            [
-              "Open your own data",
-              "“Show me ~/data/sample.zarr in MERFISHEYES.”",
-              "Opens it in the viewer, served from your computer, as it is: a quick look before you commit to anything. Nothing is converted unless you ask.",
-            ],
-            [
-              "Drive the view",
-              "“Colour by cell type, hide Low quality, then take a snapshot.”",
-              "Sets the view and shows you a picture with its legend.",
-            ],
-            [
-              "Analyse",
-              "“Find the marker genes of each cluster” · “What are the neighbourhoods?”",
-              "Runs the analysis on your computer and adds the result to the view as a column.",
-            ],
-            [
-              "Convert a raw MERFISH run",
-              "“Check the run in /data/runs/my_run and tell me what to decide.”",
-              "Reads the run, asks the questions only you can answer, then converts it.",
-            ],
-          ]}
-        />
-      </DocSection>
-
-      <DocSection heading="Converting a raw MERFISH run" id="raw">
-        <Flow
-          steps={[
+          <pre className={pre}>
             {
-              title: "Check",
-              detail:
-                "Claude reads the run without changing it: sets, genes, the score, where the images are, how long and how much disk.",
+              "claude mcp add --scope user merfisheyes -- npx -y @merfisheyes/mcp@latest"
+            }
+          </pre>
+        </div>
+        <Callout kind="note">
+          <b>Claude in a browser or on a phone?</b> Add the MCP connector:{" "}
+          <b>Settings → Connectors → Add custom connector</b>, paste{" "}
+          <code>https://www.merfisheyes.com/mcp</code> into Claude, then sign
+          in. It searches the library and your account&apos;s datasets, but
+          cannot see files on your computer. Keep one install per app: Claude
+          Desktop&apos;s Code tab loads both the extension and{" "}
+          <code>claude mcp add</code>.
+        </Callout>
+      </DocSection>
+
+      <DocSection
+        heading="Look at your data first, convert when you want to"
+        id="view-first"
+      >
+        <Pair
+          items={[
+            {
+              title: "Opens as it is, in seconds",
+              tag: "Using the local MERFISHEYES viewer, without ever uploading it.",
+              points: [
+                <>
+                  <code>.h5ad</code>, Xenium export, MERSCOPE region, molecule
+                  table (parquet, CSV)
+                </>,
+                <>
+                  SpatialData <code>.zarr</code>, MERFISHEYES folder, OME-Zarr
+                  image
+                </>,
+                "Nothing converted, nothing installed",
+              ],
             },
             {
-              title: "Your answers",
-              detail:
-                "Which sets, which version, the cutoff, cell types, images, 3-D, the output folder, what the run does not record.",
+              title: "Converted when you say so",
+              points: [
+                "Converting writes your cells, molecules, outlines and images into one SpatialData store, so molecules load as you zoom and the analysis tools can run.",
+                "Visium and raw MERFISH runs must be converted before they show.",
+                "Your files are never changed.",
+              ],
+            },
+          ]}
+        />
+      </DocSection>
+
+      <DocSection heading="Then steer it in words" id="ask">
+        <div className="flex flex-col gap-5">
+          <Ask
+            prompt="Color by cell type and show only the excitatory neurons."
+            then="Sets the view in your open tab."
+          />
+          <Ask
+            prompt="Take a snapshot for my slides."
+            then="Saves a PNG with its legend and shows it to you."
+          />
+          <Ask
+            prompt="Find the marker genes of each cluster."
+            then="Runs on your computer and adds the result to the view as a column."
+          />
+          <Ask
+            prompt="How many mouse brain datasets measure Gad2 and Slc17a7?"
+            then="A count, a breakdown and the first datasets, across every public dataset on MERFISHEYES and SpatialData-DB."
+          />
+        </div>
+      </DocSection>
+
+      <DocSection heading="Raw MERFISH runs" id="raw">
+        <Flow
+          steps={[
+            { title: "Point at the run", detail: "Or any folder inside it." },
+            { title: "Check", detail: "Read only." },
+            {
+              title: "Answer once",
+              detail: "Claude asks only what the run cannot tell it.",
             },
             {
               title: "Convert",
-              detail:
-                "A job on your computer: closing the chat does not stop it, and a new chat finds it again.",
+              detail: "A detached job: keeps going if you close the chat.",
             },
-            {
-              title: "Open",
-              detail:
-                "A link to the viewer; the store is checked before you get it.",
-            },
+            { title: "Open", detail: "The store, in the viewer." },
           ]}
         />
-        <Prose>
-          <p>
-            It reads the lab pipeline&apos;s output (<code>final_spots/</code> +{" "}
-            <code>final_mats/</code>), a scope&apos;s own field-by-field output,
-            or a decoder&apos;s final spots. You can point at the run or any
-            folder inside it. A run kept on several shares is found on all of
-            them. Claude asks only what the run cannot tell it, and only when it
-            matters. For example: which segmentation draws the outlines when two
-            fit, and whether several sets are serial sections of one sample.
-          </p>
-        </Prose>
-        <Callout kind="note">
-          <b>Times are rough ranges.</b> A conversion&apos;s time depends on the
-          size of the run and how busy the computer is, so Claude gives a range
-          (&ldquo;roughly 1–3 h&rdquo;): plan for the upper end.
-        </Callout>
-      </DocSection>
-
-      <DocSection heading="What the output folder holds" id="output">
-        <pre className={pre}>
-          {`my_run/                       the output folder you chose
-├── my_run.zarr/              the dataset: cells, molecules, outlines, images
-├── mapping.json              how the parts fit together
-├── stats.json                what is in it
-├── my_run.work/              the work folder (not part of the dataset)
-└── .merfisheyes/             bookkeeping: the job's log, the store while it is written`}
-        </pre>
-        <Steps
-          steps={[
+        <Pair
+          items={[
             {
-              title: "The work folder, and why it is larger than the dataset",
-              children: (
+              title: "You put in",
+              points: [
+                "The scope's field-by-field output",
+                "A decoder's final spots",
                 <>
-                  <p>
-                    <code>my_run.work/</code> holds the run rebuilt set by set.
-                    Converting again (more sets, other answers, or adding the
-                    images afterwards) reads it instead of the run. Re-reading
-                    the run is the slowest step: hours of reading over the
-                    network.
-                  </p>
-                  <p>
-                    It is larger than the dataset. It keeps every molecule
-                    (blank codewords too) with its score, uncompressed so parts
-                    can be read in place. The dataset keeps only what the viewer
-                    shows, compressed. One run of 2.8 billion molecules made a
-                    37 GB dataset beside a 92 GB work folder.
-                  </p>
-                </>
-              ),
+                  The lab pipeline&apos;s <code>final_spots/</code> +{" "}
+                  <code>final_mats/</code>
+                </>,
+                "A run spread over several shares: found on all of them",
+              ],
             },
             {
-              title: "Delete it when you are done",
-              children: (
-                <p>
-                  When a conversion ends, Claude asks whether you are still
-                  reprocessing the run. If not, it deletes the work folder for
-                  you; the dataset is unchanged. Opening or uploading the output
-                  folder skips the work folder, so you can keep it until you are
-                  sure.
-                </p>
-              ),
+              title: "You get",
+              points: [
+                "One store: cells × genes, molecules, outlines, DAPI and mosaics",
+                "Leiden clusters and marker genes; MapMyCells if asked",
+                "More sets later, into the same store; images can be added later",
+                "3-D on request",
+              ],
             },
           ]}
         />
+        <pre className={pre}>
+          {`my_run/
+├── my_run.zarr/      the dataset                      37 GB
+├── my_run.work/      the run rebuilt, for reconverting  92 GB  ← delete when done
+├── mapping.json
+└── stats.json`}
+        </pre>
+        <p className="text-xs text-default-500">
+          Sizes from one run of 2.8 billion molecules. Claude offers to delete
+          the work folder at the end, and gives times as a range: plan for the
+          upper end.
+        </p>
       </DocSection>
 
       <DocSection heading="Cell types with MapMyCells" id="mapmycells">
-        <Prose>
-          <p>
-            Claude can label cells with MapMyCells against a taxonomy reference.
-            It first asks where your reference files are; most labs keep their
-            own. If you have none, it offers to download the Allen
-            Institute&apos;s own reference, and tells you the size before it
-            starts:
-          </p>
-        </Prose>
         <CompareTable
-          headers={["Taxonomy", "Download"]}
+          headers={["Reference", "Download"]}
           labelHeader="Species"
           rows={[
+            ["Your lab's own", "Claude asks where it is", "—"],
             ["Mouse", "Allen whole mouse brain (ABC atlas)", "about 1.4 GB"],
             [
               "Human",
@@ -283,14 +239,45 @@ export default function ClaudePage() {
             ],
           ]}
         />
-        <Prose>
-          <p>
-            The first time, MERFISHEYES also sets up its own Python for
-            converting (about 1.3 GB) and for MapMyCells (about 900 MB), in its
-            own folder and only after you say yes. Nothing is installed
-            system-wide.
-          </p>
-        </Prose>
+      </DocSection>
+
+      <DocSection heading="Under the hood" id="where">
+        <Flow
+          steps={[
+            {
+              title: "Your files",
+              detail: "On your disks or a mounted share.",
+            },
+            {
+              title: "Claude + the extension",
+              detail: "Read, analyze and convert, on that computer.",
+            },
+            {
+              title: "The viewer",
+              detail:
+                "In your browser, served from that computer. Nothing uploaded.",
+            },
+          ]}
+        />
+        <Pair
+          items={[
+            {
+              title: "On the lab server",
+              points: [
+                "Run Claude Code on the server so it can see the lab's data and has the memory a conversion needs",
+                "A large raw run is tens of TB of images: convert where it is, not over the network",
+              ],
+            },
+            {
+              title: "Permissions",
+              points: [
+                "Be explicit: Claude won't move or delete data unless told to",
+                "Your own datasets on the site need a one-time sign-in in your browser",
+                "The first conversion sets up MERFISHEYES's own Python (about 1.3 GB), after you say yes",
+              ],
+            },
+          ]}
+        />
       </DocSection>
     </>
   );
