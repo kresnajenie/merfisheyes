@@ -142,9 +142,11 @@ describe("opening what the viewer cannot read yet", () => {
     await convert(input, { out, onLine: (l) => lines.push(l) });
     // prepare.py names it for the store: {name} is filled in there
     expect(lines).toContain(`rawrun: sets 1 → the baseline shape in ${join(out, "{name}.work")}`);
-    expect(workStarted([`rawrun: sets 1 → the baseline shape in ${join(out, "run.work")}`])[0]).toMatch(
-      new RegExp(`^Its work folder is ${join(out, "run.work")}\\. Tell the person`),
-    );
+    // a plain prefix, not a RegExp: a Windows path's backslashes would be read as escapes
+    expect(
+      workStarted([`rawrun: sets 1 → the baseline shape in ${join(out, "run.work")}`])[0]
+        .startsWith(`Its work folder is ${join(out, "run.work")}. Tell the person`),
+    ).toBe(true);
     expect(workStarted(["starting"])).toEqual([]);
   });
 
