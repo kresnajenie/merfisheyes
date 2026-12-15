@@ -292,9 +292,10 @@ def test_outlines_come_from_the_runs_own_segmentation(tmp_path):
     import geopandas as gpd
     import spatialdata as sd
 
-    sdata = sd.read_zarr(tmp_path / "out" / "run.zarr", selection=("shapes", "tables"))   # not points: spatialdata cannot read ours yet
-    shapes = sdata.shapes["cell_boundaries"]
-    t = sdata.tables["table"]
+    # the outlines are tiled (RFC 4 draft), which spatialdata 0.8 cannot read: read them as GeoParquet
+    store = tmp_path / "out" / "run.zarr"
+    t = sd.read_zarr(store, selection=("tables",)).tables["table"]
+    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet")
     assert isinstance(shapes, gpd.GeoDataFrame) and sorted(shapes.index) == sorted(truth["counts"])
     # each outline a disk around its cell, the cell (its molecules' mean) inside it
     for name in shapes.index:
