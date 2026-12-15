@@ -6,7 +6,8 @@ import type { Prisma } from "@prisma/client";
  * agent API (docs/specs/MCP-PROTOCOL.md §2).
  *
  * A row is visible when it is published, not internal (internal rows: admins
- * only), and curated or an approved community submission. A *list* also
+ * only), curated or an approved community submission, and not from a source
+ * the site hides for now (HIDDEN_SOURCES). A *list* also
  * needs one entry that opens: by s3BaseUrl, or — where community rows are in
  * scope — by datasetId (community datasets have no public URL).
  */
@@ -18,6 +19,23 @@ export type ExploreCategory =
   | "sddb"
   | "community"
   | "internal";
+
+/**
+ * Sources whose rows the site hides for now, for everyone (admins too):
+ * nothing is deleted or unpublished, the rows simply stop being listed or
+ * opened. SpatialData-DB since 2026-12-15: their hosting is down, so none of
+ * their stores can be read. To show them again, empty this list — that is
+ * the whole change. (The MCP package reads the published index, not this.)
+ */
+export const HIDDEN_SOURCES: readonly string[] = ["sddb"];
+
+/** Is this source hidden on the site (HIDDEN_SOURCES)? */
+export const sourceHidden = (source: string | null | undefined) =>
+  !!source && HIDDEN_SOURCES.includes(source);
+
+const NOT_HIDDEN: Prisma.CatalogDatasetWhereInput[] = HIDDEN_SOURCES.length
+  ? [{ source: { notIn: [...HIDDEN_SOURCES] } }]
+  : [];
 
 const CURATED_OR_APPROVED: Prisma.CatalogDatasetWhereInput = {
   OR: [
@@ -35,6 +53,7 @@ export function catalogRowWhere(
       { isPublished: true },
       ...(isAdmin ? [] : [{ isInternal: false }]),
       CURATED_OR_APPROVED,
+      ...NOT_HIDDEN,
     ],
   };
 }
@@ -49,6 +68,7 @@ export function catalogListWhere(
   const includeCommunity = cat === "all" || cat === "community";
   const conditions: Prisma.CatalogDatasetWhereInput[] = [
     { isPublished: true },
+    ...NOT_HIDDEN,
     includeCommunity
       ? {
           entries: {

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   CARD_ORDER_BY,
+  FEATURED_FIRST_ORDER_BY,
   CARD_SELECT,
   findGeneMatchIds,
   findMatchedGenes,
@@ -157,12 +158,14 @@ export async function searchCatalog(q: CatalogSearch, isAdmin: boolean) {
   }
 
   const where: Prisma.CatalogDatasetWhereInput = { AND: conditions };
+  // Nothing narrows "All" (only the visibility rule): featured come first
+  const unfiltered = (q.category ?? "all") === "all" && conditions.length === 1;
 
   const [items, total] = await Promise.all([
     prisma.catalogDataset.findMany({
       where,
       select: CARD_SELECT,
-      orderBy: CARD_ORDER_BY,
+      orderBy: unfiltered ? FEATURED_FIRST_ORDER_BY : CARD_ORDER_BY,
       skip: q.skip,
       take: q.take,
     }),

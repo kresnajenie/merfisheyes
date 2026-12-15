@@ -37,7 +37,7 @@ const ACCENT = "accent-[hsl(var(--heroui-primary))]";
 const SECTION = "flex flex-col gap-0.5 border-t border-default-200 py-2";
 const HEADING =
   "m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-default-500";
-const ROW = "flex items-center gap-2 min-h-7 text-sm cursor-pointer";
+const ROW = "flex items-start gap-2 py-1 text-sm leading-5 cursor-pointer";
 const LINK_BUTTON =
   "self-start text-xs text-primary hover:underline py-1 cursor-pointer bg-transparent border-0 p-0";
 const INPUT =
@@ -100,14 +100,17 @@ const toggle = (list: string[] | undefined, v: string) => {
 
 function Count({ n }: { n: number }) {
   return (
-    <span className="text-xs text-default-500 tabular-nums">{fmt(n)}</span>
+    <span className="shrink-0 text-xs leading-5 text-default-500 tabular-nums">
+      {fmt(n)}
+    </span>
   );
 }
 
-/** A facet as a checkbox list: the top values, the rest behind "Show all",
- * which opens the whole list in a box of its own that scrolls past
- * SCROLL_AFTER rows (with a filter box), so the sidebar keeps its length.
- * A chosen value always shows, even at zero. */
+/** A facet as a checkbox list: every value the index holds, a value nothing
+ * matching has greyed at 0 but still choosable. The short view lists chosen
+ * values, then ones with matches; "Show all" opens the whole list, in the
+ * index's order, in a box of its own that scrolls past SCROLL_AFTER rows
+ * (with a filter box), so the sidebar keeps its length. */
 function Checklist({
   title,
   facet,
@@ -140,7 +143,8 @@ function Checklist({
       : list
     : [
         ...list.filter((v) => chosen.has(v.value)),
-        ...list.filter((v) => !chosen.has(v.value)),
+        ...list.filter((v) => !chosen.has(v.value) && v.count > 0),
+        ...list.filter((v) => !chosen.has(v.value) && v.count === 0),
       ].slice(0, Math.max(top, chosen.size));
   const scrolls = all && list.length > SCROLL_AFTER;
 
@@ -166,15 +170,18 @@ function Checklist({
         }
       >
         {shown.map((v) => (
-          <label key={v.value} className={ROW}>
+          <label
+            key={v.value}
+            className={`${ROW} ${v.count === 0 && !chosen.has(v.value) ? "opacity-50" : ""}`}
+          >
             <input
               checked={chosen.has(v.value)}
-              className={`w-4 h-4 shrink-0 ${ACCENT}`}
+              className={`mt-0.5 w-4 h-4 shrink-0 ${ACCENT}`}
               type="checkbox"
               onChange={() => onToggle(v.value)}
             />
             <span
-              className={`flex-1 min-w-0 truncate ${chosen.has(v.value) ? "font-semibold" : ""}`}
+              className={`flex-1 min-w-0 break-words ${chosen.has(v.value) ? "font-semibold" : ""}`}
               title={label(v)}
             >
               {label(v)}
@@ -249,7 +256,7 @@ function ChipFacet({
                 on
                   ? "bg-primary text-primary-foreground border-primary font-semibold"
                   : "bg-transparent border-default-300 text-foreground hover:bg-default-100"
-              }`}
+              } ${!on && v.count === 0 ? "opacity-50" : ""}`}
               type="button"
               onClick={() => onPick(on ? undefined : v.value)}
             >
@@ -286,6 +293,14 @@ function Chevron({ open }: { open: boolean }) {
 const containsChosen = (n: TissueNode, chosen: Set<string>): boolean =>
   chosen.has(n.name) || n.children.some((c) => containsChosen(c, chosen));
 
+/** For a short view: nodes holding a choice, then those with matches, then
+ * the rest, each in the index's order (the full view keeps that order). */
+const withMatchesFirst = (nodes: TissueNode[], chosen: Set<string>) => [
+  ...nodes.filter((n) => containsChosen(n, chosen)),
+  ...nodes.filter((n) => !containsChosen(n, chosen) && n.count > 0),
+  ...nodes.filter((n) => !containsChosen(n, chosen) && n.count === 0),
+];
+
 function TissueBranch({
   node,
   chosen,
@@ -299,11 +314,15 @@ function TissueBranch({
     node.children.some((c) => containsChosen(c, chosen)),
   );
   const [all, setAll] = useState(false);
-  const kids = all ? node.children : node.children.slice(0, 8);
+  const kids = all
+    ? node.children
+    : withMatchesFirst(node.children, chosen).slice(0, 8);
 
   return (
     <li className="list-none">
-      <div className="flex items-center gap-1 min-h-7 text-sm">
+      <div
+        className={`flex items-start gap-1 py-1 text-sm leading-5 ${node.count === 0 && !containsChosen(node, chosen) ? "opacity-50" : ""}`}
+      >
         {node.children.length > 0 ? (
           <button
             aria-expanded={open}
@@ -317,15 +336,15 @@ function TissueBranch({
         ) : (
           <span className="w-5 shrink-0" />
         )}
-        <label className="flex flex-1 min-w-0 items-center gap-2 cursor-pointer">
+        <label className="flex flex-1 min-w-0 items-start gap-2 cursor-pointer">
           <input
             checked={chosen.has(node.name)}
-            className={`w-4 h-4 shrink-0 ${ACCENT}`}
+            className={`mt-0.5 w-4 h-4 shrink-0 ${ACCENT}`}
             type="checkbox"
             onChange={() => onToggle(node.name)}
           />
           <span
-            className={`flex-1 min-w-0 truncate ${chosen.has(node.name) ? "font-semibold" : ""}`}
+            className={`flex-1 min-w-0 break-words ${chosen.has(node.name) ? "font-semibold" : ""}`}
             title={node.name}
           >
             {node.name}
@@ -376,7 +395,9 @@ function TissueTree({
   // The largest systems, and any holding a chosen tissue
   const shown = all
     ? tree
-    : tree.filter((n, i) => i < TOP_SYSTEMS || containsChosen(n, chosen));
+    : withMatchesFirst(tree, chosen).filter(
+        (n, i) => i < TOP_SYSTEMS || containsChosen(n, chosen),
+      );
 
   return (
     <section className={SECTION}>
@@ -617,57 +638,52 @@ function GeneFilter({
           </ul>
         )}
       </div>
-      <div className="mt-1 flex items-center gap-2 text-sm">
-        <div
-          aria-label="Gene filter"
-          className="inline-grid grid-cols-2 gap-0.5 rounded-small bg-default-100 p-0.5"
-          role="radiogroup"
-        >
-          {[
-            ["Measured", false],
-            ["Expressed", true],
-          ].map(([label, on]) => (
-            <button
-              key={String(label)}
-              aria-checked={expressed === on}
-              className={`h-7 px-2 rounded-small text-xs border-0 cursor-pointer ${
-                expressed === on
-                  ? "bg-primary text-primary-foreground font-semibold"
-                  : "bg-transparent"
-              }`}
-              role="radio"
-              type="button"
-              onClick={() => setMode(on as boolean)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {expressed && (
-          <label
-            className="flex items-center gap-1 text-xs"
-            title="Known for about 7,100 datasets; the results say how many could not be checked"
+      <div
+        aria-label="Gene filter"
+        className="mt-1 grid w-full grid-cols-2 gap-0.5 rounded-small bg-default-100 p-0.5"
+        role="radiogroup"
+      >
+        {[
+          ["Measured", false],
+          ["Expressed", true],
+        ].map(([label, on]) => (
+          <button
+            key={String(label)}
+            aria-checked={expressed === on}
+            className={`h-7 min-w-0 whitespace-nowrap rounded-small px-2 text-xs border-0 cursor-pointer ${
+              expressed === on
+                ? "bg-primary text-primary-foreground font-semibold"
+                : "bg-transparent"
+            }`}
+            role="radio"
+            type="button"
+            onClick={() => setMode(on as boolean)}
           >
-            ≥
-            <input
-              className="w-12 h-7 rounded-small bg-default-100 border-0 px-1 text-xs tabular-nums"
-              max={100}
-              min={1}
-              type="number"
-              value={share}
-              onChange={(e) => {
-                const n = Math.min(
-                  100,
-                  Math.max(1, Number(e.target.value) || 1),
-                );
-
-                setMode(true, n);
-              }}
-            />
-            % of cells
-          </label>
-        )}
+            {label}
+          </button>
+        ))}
       </div>
+      {expressed && (
+        <label
+          className="mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs"
+          title="Known for about 7,100 datasets; the results say how many could not be checked"
+        >
+          in at least
+          <input
+            className="w-14 h-7 shrink-0 rounded-small bg-default-100 border-0 px-1.5 text-xs tabular-nums"
+            max={100}
+            min={1}
+            type="number"
+            value={share}
+            onChange={(e) => {
+              const n = Math.min(100, Math.max(1, Number(e.target.value) || 1));
+
+              setMode(true, n);
+            }}
+          />
+          % of cells
+        </label>
+      )}
     </section>
   );
 }
