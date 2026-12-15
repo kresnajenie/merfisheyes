@@ -25,6 +25,15 @@ export interface Conventions {
     bucketRegions: Record<string, string>;
     species: Record<string, string>;
     platforms: Record<string, string>;
+    /** Each field's canonical keys, label and other spellings (lib/catalog/vocabulary.ts). */
+    vocabulary: Record<
+      string,
+      Record<string, { label: string; variants: string[] }>
+    >;
+    /** Spellings that record nothing (lib/catalog/vocabulary.ts `isUnrecorded`). */
+    unrecorded: string[];
+    /** Misspelt title words (lower case) → the word meant (scripts/catalog-spellings.ts). */
+    titleTypos: Record<string, string>;
   };
   /** What docs/specs/metadata.md pins (the parts the viewer reads). */
   metadata: {

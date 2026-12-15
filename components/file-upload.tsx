@@ -17,6 +17,8 @@ import {
 import { Input } from "@heroui/input";
 import { Button } from "@heroui/button";
 import { Checkbox } from "@heroui/checkbox";
+import { createPortal } from "react-dom";
+import { Spinner } from "@heroui/react";
 
 import { StandardizedDataset } from "@/lib/StandardizedDataset";
 import { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
@@ -25,8 +27,6 @@ import {
   MoleculeColumnMapping,
   MOLECULE_COLUMN_MAPPINGS,
 } from "@/lib/config/moleculeColumnMappings";
-import { createPortal } from "react-dom";
-import { Spinner } from "@heroui/react";
 import {
   readMoleculeColumns,
   readMoleculePreview,
@@ -55,6 +55,12 @@ import {
   type LocalBundle,
 } from "@/lib/local/classify-bundle";
 import { openLocalBundle } from "@/lib/local/open-bundle";
+import { showPreview } from "@/lib/local/open-preview";
+import {
+  findH5adFile,
+  isMerscopeFolder,
+  isXeniumFolder,
+} from "@/lib/local/raw-preview";
 import {
   isOmeZarrImage,
   type ImageUploadFile,
@@ -65,6 +71,7 @@ import {
   UploadAdvancedOptions,
   uploadViewerConfig,
 } from "@/components/upload-advanced-options";
+import { inNotDatasetFolder, isNotDatasetName } from "@/lib/utils/not-dataset";
 
 type RawFile = { key: string; file: File; contentType: string };
 
@@ -202,7 +209,9 @@ export function FileUpload({
   const [columnPreviewLoading, setColumnPreviewLoading] = useState(false);
   // Files whose in-browser processing failed — offer to process them on the
   // server instead (same flow as Upload & Save), reusing the dropped file.
-  const [serverFallbackFiles, setServerFallbackFiles] = useState<File[] | null>(null);
+  const [serverFallbackFiles, setServerFallbackFiles] = useState<File[] | null>(
+    null,
+  );
 
   // Read a preview, open the confirm modal, and resolve with the user's chosen
   // mapping (or null if they cancel).
@@ -358,36 +367,6 @@ export function FileUpload({
 
       return rel === ".zgroup" || rel === ".zarray" || rel === "zarr.json";
     });
-  };
-
-  /** Detect Xenium folder by canonical files (cells.csv[.gz]). */
-  const isXeniumFolder = (files: File[]): boolean => {
-    return files.some((f) => {
-      const name = (f.name || "").toLowerCase();
-
-      return name === "cells.csv" || name === "cells.csv.gz";
-    });
-  };
-
-  /** Detect MERSCOPE folder by canonical files (cell_metadata.csv). */
-  const isMerscopeFolder = (files: File[]): boolean => {
-    return files.some((f) => {
-      const name = (f.name || "").toLowerCase();
-
-      return name === "cell_metadata.csv";
-    });
-  };
-
-  /** Detect a single .h5ad file living inside a dropped folder. */
-  const findH5adFile = (files: File[]): File | null => {
-    return (
-      files.find((f) => {
-        const name = (f.name || "").toLowerCase();
-        const rel = (f.webkitRelativePath || "").toLowerCase();
-
-        return name.endsWith(".h5ad") || rel.endsWith(".h5ad");
-      }) ?? null
-    );
   };
 
   /**
@@ -902,7 +881,12 @@ export function FileUpload({
     setLoading(false);
   };
 
-  const handleFiles = async (files: File[]) => {
+  const handleFiles = async (picked: File[]) => {
+    // a picked folder's .merfisheyes/ and <name>.work are never the dataset
+    const files = picked.filter(
+      (f) => !inNotDatasetFolder(f.webkitRelativePath || f.name),
+    );
+
     if (files.length === 0) return;
 
     if (serverUpload) {
@@ -1218,40 +1202,15 @@ export function FileUpload({
       setProgress(100);
       setProgressMessage("Complete!");
 
-      if (singleMolecule) {
-        const sm = dataset as SingleMoleculeDataset;
-
-        smStore.addDataset(sm);
-        markDatasetLoaded({
-          geneCount: sm.uniqueGenes.length,
-          dimensions: sm.dimensions,
-          dataType: "single_molecule",
-        });
-      } else {
-        const sc = dataset as StandardizedDataset;
-
-        cellStore.addDataset(sc);
-        // These cells are the preview's anchor, so molecules can be drawn
-        // over them to check they line up (the overlay dialog's local mode).
-        // No `bundle`: nothing here was processed, so there is nothing to
-        // save as it is — only the dropped file, as before.
-        useLocalBundleStore.getState().reset();
-        useLocalBundleStore.getState().set({ anchorId: sc.id });
-        markDatasetLoaded({
-          pointCount: sc.getPointCount(),
-          geneCount: sc.genes.length,
-          dimensions: sc.spatial.dimensions,
-          dataType: "single_cell",
-        });
-      }
+      // Into the store its viewer reads (lib/local/open-preview.ts: the
+      // same step as a preview served by the MCP package)
+      const viewerPath = showPreview(dataset);
 
       toast.success(`Dataset loaded successfully!`);
       setLoading(false);
 
       // Navigate to from-local viewer (not /{id} which is for already-uploaded datasets)
-      router.push(
-        singleMolecule ? `/sm-viewer/from-local` : `/viewer/from-local`,
-      );
+      router.push(viewerPath);
     } catch (error) {
       console.error(`Error processing ${type} data:`, error);
       const errorMessage =
@@ -1371,14 +1330,18 @@ export function FileUpload({
               if (e.target === e.currentTarget) setServerFallbackFiles(null);
             }}
           >
-            <div className="glass-panel w-full max-w-md rounded-2xl p-7" role="dialog">
+            <div
+              className="glass-panel w-full max-w-md rounded-2xl p-7"
+              role="dialog"
+            >
               <h2 className="text-xl font-semibold text-foreground">
                 Process on our server instead?
               </h2>
               <p className="mt-2 text-sm text-default-500">
                 This dataset could not be processed in your browser. Our server
-                handles larger datasets and formats the browser can\u2019t \u2014 same
-                zero-setup flow, and you\u2019ll get a shareable link when it\u2019s ready.
+                handles larger datasets and formats the browser can\u2019t
+                \u2014 same zero-setup flow, and you\u2019ll get a shareable
+                link when it\u2019s ready.
               </p>
               <div className="mt-6 flex justify-end gap-2">
                 <Button
@@ -1488,8 +1451,7 @@ export function FileUpload({
               <div className="rounded-xl border border-default-200 bg-default-100/50 p-3 text-xs text-default-500">
                 <p>
                   Processed on the server into one SpatialData store, the same
-                  one <code>scripts/prepare.py</code> makes on your own
-                  machine:
+                  one <code>scripts/prepare.py</code> makes on your own machine:
                 </p>
                 <ul className="mt-1 ml-4 list-disc">
                   {pendingUpload.prepared.cells > 0 && (
@@ -1593,10 +1555,7 @@ export function FileUpload({
               </div>
             )}
 
-            <UploadAdvancedOptions
-              open3D={open3D}
-              onOpen3DChange={setOpen3D}
-            />
+            <UploadAdvancedOptions open3D={open3D} onOpen3DChange={setOpen3D} />
           </ModalBody>
           <ModalFooter>
             <Button variant="light" onPress={() => setPendingUpload(null)}>
@@ -1707,6 +1666,10 @@ async function walkEntry(
 
     return;
   }
+
+  // a dot-folder (.merfisheyes/) or a raw run's <name>.work is never part of
+  // the dataset: not even walked (it can hold ~100 GB in thousands of files)
+  if (entry.isDirectory && isNotDatasetName(entry.name)) return;
 
   if (entry.isDirectory) {
     const reader = entry.createReader();

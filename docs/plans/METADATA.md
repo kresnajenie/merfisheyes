@@ -424,6 +424,14 @@ the tag) and our rows against `$defs/indexRow`. The pin moved to
 profile now lists 103 SDDB columns. **12,740 rows — every live Explore row**
 (`every_live_row_indexed` in `release_info.json`); rebuilt per M15.
 
+*One spelling per value (2026-12-14, MCP.md step 8).* The build rewrites
+genotype, condition, treatment and timepoint to the catalog vocabulary's
+one label per value (`conventions.json` `catalog.vocabulary`,
+`scripts/metadata/vocabulary.py`). It also gives disease, grouped by case,
+its most frequent spelling. What changed is recorded as `one_spelling` in
+`release_info.json`. The 11-23 index splits 10 genotypes, 8 conditions, 8
+treatments, 1 timepoint and 1 disease on case or spacing alone.
+
 *Rebuilt 2026-11-23* after the BIL reprocessing (`.index/2026-11-23/` and
 `latest/`; same files, schemas and layouts — checked against 11-18): ours
 are 144 store rows (83 `bil`, 61 `curated`; was 63) and 21 Explore-only

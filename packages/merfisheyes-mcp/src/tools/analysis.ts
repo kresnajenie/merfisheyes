@@ -21,6 +21,7 @@ import {
 import { mapmycellsPython, removeWork, SetupNeeded } from "../local/convert.ts";
 import { local } from "../local/serve.ts";
 import { FIELD_NAMES, FIELDS, readMetadata } from "../local/metadata.ts";
+import { referenceOffer } from "../local/reference.ts";
 import { openedResult } from "./local.ts";
 
 /**
@@ -65,12 +66,13 @@ const compact = (v: unknown, max = 20_000) => {
  * no other knowledge has them ready. */
 export function askBeforeConverting(r: Record<string, unknown>): string[] {
   if (r.layout === "fields") return askFieldRun(r);
+  if (r.layout === "final_spots") return askFinalRun(r);
   if (r.converted) return askRemaining(r, baselineCall(r));
   const sets = Array.isArray(r.per_set) ? (r.per_set as { set: string }[]).map((p) => p.set) : [];
   const est = (r.conversion_estimate ?? {}) as { store_gb?: number; minutes?: number };
   const h5ads = (r.h5ad_files ?? []) as string[];
   const mosaics = (r.mosaics ?? []) as {
-    folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number;
+    folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number;
   }[];
   const path = String(r.run ?? "the run");
 
@@ -79,24 +81,69 @@ export function askBeforeConverting(r: Record<string, unknown>): string[] {
     "Before converting, ask the person in ONE message (each with your recommendation; do not convert until they answer):",
     `1. Sets: all ${sets.length} (${sets.join(", ")}), or a few first for a quick look (sets=[…], minutes)?`,
     `2. Labels: ${h5ads.length ? `an .h5ad of this run whose labels and embeddings join the cells by name — in the folder: ${h5ads.join(", ")} (labels_from; the person says which, or none)` : "an .h5ad of this run with labels (MapMyCells, leiden) to join by cell name, if they have one (labels_from)"}?`,
-    `3. Output: a new or empty folder (output) — the whole run needs about ${est.store_gb ?? "?"} GB and ${est.minutes ?? "?"} min${mosaics.length ? " before images" : ""}; or MERFISHEYES's own cache folder.`,
+    `3. Output: a new or empty folder (output) — the whole run needs about ${est.store_gb ?? "?"} GB and ${est.minutes ? span(est.minutes, est.minutes * 2) : "an unknown time"}${mosaics.length ? " before images" : ""}; or MERFISHEYES's own cache folder.`,
     ...(mosaics.length
       ? [
-          `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, +${m.minutes} min)`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
+          `4. Images: which folders of mosaics go under the cells (mosaics=[…]; [] for none) — ${mosaics.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB, ${span(m.minutes_low ?? m.minutes, m.minutes)})`).join("; ")}. They become one image, a channel per folder and colour; the viewer shows up to 8 at once.`,
         ]
       : []),
-    `${mosaics.length ? 5 : 4}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
-    `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
+    `${mosaics.length ? 5 : 4}. ${"Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?"}`,
+    `${mosaics.length ? 6 : 5}. What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Every line takes a value, "unknown" (they do not know) or "N/A" (does not apply, or they do not want it stored): offer both. A guess you can support from what you saw (a folder name, MapMyCells' taxonomy) goes on its line, marked as a guess.`,
+    `Then call meyes_open_local with path="${path}" and their answers (sets, labels_from, output, ${mosaics.length ? "mosaics, " : ""}keep_z, metadata — every metadata answer, "unknown" and "N/A" included). It converts as a job: tell the person, then meyes_job(id) until it gives the link.`,
   ];
 }
 
 type Est = { molecules: number; hours: number; work_gb: number; store_gb: number; memory_gb: number; workers: number };
+
+/** A duration as the person should hear it: a rough range, rounded the way
+ * people say times, never a promise. Estimates came in low (images: 20 min
+ * said, 60 taken), so the high end is what to plan for. */
+export function span(loMin: number, hiMin: number): string {
+  const lo = Math.max(0, Math.min(loMin, hiMin));
+  const hi = Math.max(loMin, hiMin);
+  // the low end rounded down, the high end up: 5 min steps, then 10, then half hours
+  const say = (m: number, up: boolean): [number, string] => {
+    const r = up ? Math.ceil : Math.floor;
+
+    return m < 60
+      ? [Math.max(5, m < 15 ? r(m / 5) * 5 : r(m / 10) * 10), "min"]
+      : [Math.max(1, r(m / 30) / 2), "h"];
+  };
+
+  if (hi <= 10) return "under 10 min";
+  const [a, au] = say(lo, false);
+  const [b, bu] = say(hi, true);
+
+  if (a === b && au === bu) return `roughly ${b} ${bu} or more`;
+
+  return `roughly ${a}${au === bu ? "" : ` ${au}`}–${b} ${bu}`;
+}
+
+/** A conversion's estimate as a range: its rates are measured, but a busy
+ * computer doubles them. */
+const hoursSpan = (h: number) => span(h * 60, h * 120);
 type Q = { key: string; text: string; options: Record<string, number> | string[]; suggest: string | null };
 
 const cost = (e?: Est | null) =>
   e
-    ? `about ${e.hours < 1 ? `${Math.max(1, Math.round(e.hours * 60))} min` : `${e.hours} h`} with ${e.workers} workers, ${(e.molecules / 1e6).toFixed(0)} M molecules, ${e.work_gb} GB of work files + ${e.store_gb} GB store, ~${e.memory_gb} GB memory`
+    ? `${hoursSpan(e.hours)} with ${e.workers} workers, ${(e.molecules / 1e6).toFixed(0)} M molecules, ${e.work_gb} GB of work files + ${e.store_gb} GB store, ~${e.memory_gb} GB memory`
     : "";
+
+/** The output question of a raw run, and what its work folder is: said to
+ * the person before converting, so a folder larger than the store is no
+ * surprise. */
+export function outputQuestion(e: Est | null | undefined, freeGb?: number): string {
+  return [
+    `Output: a new folder (output)${freeGb !== undefined ? ` — ${freeGb} GB is free there now` : ""}. It will hold the store (<name>.zarr), mapping.json and stats.json, and beside them a work folder, <name>.work${e ? ` (about ${e.work_gb} GB, against about ${e.store_gb} GB for the store)` : ""}.`,
+    "Tell the person what the work folder is: the run rebuilt per set, kept so that converting it again — more sets, other answers, adding images — does not read the whole run again, the slowest step. It is larger than the store because it keeps every molecule (blanks too) with its score, uncompressed so it can be read in place. It is not part of the dataset (opening or uploading the output folder skips it), and once they are done reprocessing this run they can delete it — you will offer when the conversion ends.",
+  ].join(" ");
+}
+
+/** A run of several sets: what they are to each other, which only the person
+ * knows. Asked only then; the answer goes in the description line. */
+export function sectionsQuestion(sets: number): string {
+  return `Sets: are the ${sets} sets serial sections of one sample (adjacent slices), or separate samples or regions? Ask only if the run does not say; put the answer in the description line. They are laid side by side either way (stacking serial sections into one volume is not built).`;
+}
 
 /** The call that converts a run saved field by field with the given answers. */
 function fieldCall(run: string, a: Record<string, unknown>): string {
@@ -133,6 +180,7 @@ function askFieldRun(r: Record<string, unknown>): string[] {
   q(
     `Sets: all ${per.length} (${per.map((p) => p.set).join(", ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${per.some((p) => p.incomplete) ? ` Not fully decoded: ${per.filter((p) => p.incomplete).map((p) => `set ${p.set} (${p.decoded} of ${p.positions} fields)`).join(", ")} — convert as they are, or leave them out?` : ""}`,
   );
+  if (per.length > 1) q(sectionsQuestion(per.length));
   for (const x of qs) q(x.text);
   q(
     `Score cutoff (the decoder's scoreA; the plot shows genes against blank codewords, which only noise decodes to; blanks are ${pct(score.blank_share ?? 0)} of all candidates): ${(score.cutoffs ?? []).map((c) => `≥ ${c.cutoff}: keeps ${pct(c.candidates_kept)} of candidates, ${pct(c.blank_share_of_kept)} of them blanks`).join("; ")}. ${
@@ -149,15 +197,14 @@ function askFieldRun(r: Record<string, unknown>): string[] {
       : `Cell cutoff: one population of cells (median ${cells.median ?? "?"} molecules), no fragment group to cut — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`,
   );
   q(
-    "Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too only if they want it and point to a reference folder (mapmycells={reference, species}; do not offer a download).",
+    `Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too if they want it: ask where their reference files are (mapmycells={reference, species}). ${referenceOffer()}`,
   );
+  q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
   if (img.raw_stacks)
     q(
       `Images: DAPI from the raw stacks (raw_images=[-1], the default), other colours of the ${img.colours ?? "?"} (e.g. [0, -1]), or none ([]).`,
     );
-  q(
-    `Output: a new folder (output). ${res.disk_free_gb !== undefined ? `${res.disk_free_gb} GB is free there now. ` : ""}Everything else the conversion keeps (its work files, so later sets build only themselves; the job's log) goes in the output's hidden .merfisheyes/ folder — the person may delete the work files once all sets are done.`,
-  );
+  q(outputQuestion(r.estimate as Est | undefined, res.disk_free_gb));
   q(
     `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
   );
@@ -173,8 +220,83 @@ function askFieldRun(r: Record<string, unknown>): string[] {
     ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
     "Show the person the plots and ask in ONE message, each with your recommendation (do not convert until they answer):",
     ...lines,
-    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, cluster, mapmycells, raw_images, metadata.`,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, score, decoded (for each set asked about: {"<set>": "<folder>"}), masks, min_molecules, keep_z, cluster, mapmycells, raw_images, metadata.`,
     "The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list). Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.",
+  ];
+}
+
+/** After a check of a decoder's final spots, field by field (Sonia's layout:
+ * molecules placed, de-duplicated and assigned to cells already). */
+function askFinalRun(r: Record<string, unknown>): string[] {
+  const conv = r.converted as { answers?: Record<string, unknown> } | undefined;
+
+  if (conv) {
+    const a = conv.answers ?? {};
+
+    return askRemaining(r, fieldCall(String(r.run), { ...answersOf(r), final_spots: a.final_spots }));
+  }
+  const per = (r.per_set ?? []) as { set: string; fields: number; groups: number; molecules_estimated: number }[];
+  const qs = (r.questions ?? []) as Q[];
+  const panel = (r.panel ?? {}) as { genes?: number; blanks?: number; groups?: number };
+  const outlines = r.outlines as { from: string; near: number; fields_with_mask: number; fields: number } | null;
+  const images = (r.images ?? {}) as {
+    locations?: string[];
+    mosaics?: { folder: string; location: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number }[];
+  };
+  const mosaics = images.mosaics ?? [];
+  const places = images.locations ?? [String(r.run)];
+  const cells = (r.cells ?? {}) as {
+    segmented?: boolean;
+    median?: number;
+    in_cells?: number;
+    cutoffs?: { cutoff: number; cells_left_out: number; molecules_left_out: number }[];
+  };
+  const res = (r.resources ?? {}) as { disk_free_gb?: number; memory_free_gb?: number; cores?: number };
+  const pct = (x: number) => `${(100 * x).toFixed(x < 0.01 ? 1 : 0)}%`;
+  const lines: string[] = [];
+  let n = 0;
+  const q = (t: string) => lines.push(`${++n}. ${t}`);
+  const version = qs.find((x) => x.key === "final_spots");
+  const score = qs.find((x) => x.key === "score");
+
+  if (version && !r.version_chosen) q(`Version: ${version.text}`);
+  q(
+    `Sets: all ${per.length} (${per.map((p) => `${p.set}: ${p.fields} fields, ~${(p.molecules_estimated / 1e6).toFixed(0)} M molecules`).join("; ")}) — ${cost(r.estimate as Est)}${r.estimate_first_two ? `; or two first for a look (${cost(r.estimate_first_two as Est)})` : ""}.${version && !r.version_chosen ? ` (Sizes are ${r.version}'s; check again with final_spots once chosen.)` : ""}`,
+  );
+  if (score) q(score.text);
+  const segm = qs.find((x) => x.key === "masks");
+
+  if (segm) q(segm.text);
+  if (per.length > 1) q(sectionsQuestion(per.length));
+  if (mosaics.length)
+    q(
+      `Images: ${mosaics.length} round(s) of mosaics in the run's ${places.length > 1 ? `${places.length} locations` : "folder"} — ${mosaics.map((m) => `${m.folder} (${m.channels.join(", ")}; ${m.sets} sets; +${m.store_gb} GB, ${span(m.minutes_low ?? m.minutes, m.minutes)})`).join("; ")}. By default all are placed under the cells, field by field, as one image with a channel per round and colour (the viewer shows up to 8 at once). Which (mosaics=[…]; [] for none)? Placed only if the person did not already say to leave images out.`,
+    );
+  q(
+    cells.segmented
+      ? `Cell cutoff: the decoder assigned molecules to cells (${pct(cells.in_cells ?? 0)} in one; median ${cells.median ?? "?"} molecules per cell in the sample) — suggested none; ${(cells.cutoffs ?? []).map((c) => `< ${c.cutoff}: ${pct(c.cells_left_out)} of cells`).join("; ")}.`
+      : "Cells: the molecules are not assigned to cells — molecules only, no cell table.",
+  );
+  q(
+    `Cell types: Leiden clusters with their marker genes (cluster=true, recommended), and MapMyCells too if they want it: ask where their reference files are (mapmycells={reference, species}). ${referenceOffer()}`,
+  );
+  q("Molecules in 3-D (keep_z=true, suggested): each keeps its depth in its section, so the viewer's 3D shows the section's thickness — cells, outlines and images stay flat (the mosaics are projections); about 60% more disk for the molecules (measured: 6.2 → 9.8 GB for one set of 430 M). Or flat (keep_z=false)?");
+  q(
+    "Labels: an .h5ad of this run whose labels join the cells by name, if they have one (labels_from). Cells are named set<K>--<cell_id>; a table indexed otherwise (e.g. <field>_<cell_id>) does not join yet — say so.",
+  );
+  q(outputQuestion(r.estimate as Est | undefined, res.disk_free_gb));
+  q(
+    `What the run does not record, one line each — ${FIELD_NAMES.map((f) => FIELDS[f].ask).join("; ")}. Each takes a value, "unknown" or "N/A": offer both.`,
+  );
+
+  return [
+    "",
+    `Final spots of ${panel.genes ?? "?"} genes and ${panel.blanks ?? "?"} blank codewords, decoded in ${panel.groups ?? "?"} group(s): the molecules are placed and de-duplicated by the decoder. ${places.length > 1 ? `The run is in ${places.length} locations (the same folder on the shares beside it, and any named with also): ${places.join(", ")} — say so; all are read. ` : ""}${mosaics.length ? "" : "No mosaics were found in it: no images. "}${outlines ? `Cell outlines: from the run's own segmentation, ${outlines.from} (${Math.round(100 * outlines.near)}% of the sampled molecules lie in or within 2.5 µm of their cell; ${outlines.fields_with_mask} of ${outlines.fields} fields have a mask) — say so; masks="none" leaves them out.` : "No cell outlines (no segmentation of these cells was found in the run): cells are points."}`,
+    ...(((r.flags ?? []) as string[]).length ? ["Flags to read out:", ...((r.flags ?? []) as string[]).map((f) => `- ${f}`), ""] : []),
+    "Ask the person in ONE message, each with your recommendation (do not convert until they answer):",
+    ...lines,
+    `Then call meyes_open_local with path="${r.run}" and their answers: output, sets, final_spots (the version${r.version_chosen ? `: "${r.version}"` : ""}), score (only a stricter cutoff they asked for), masks ("none" only if they do not want outlines), ${mosaics.length ? "mosaics (the rounds chosen; [] for none), " : ""}also (only folders of the run the check did not list), keep_z, min_molecules, cluster, mapmycells, labels_from, metadata.`,
+    `The conversion runs apart from this conversation: closing the app or the session does not stop it, and a later session picks it up with meyes_job (no id: the list).${res.memory_free_gb !== undefined ? ` It needs the memory above (${res.memory_free_gb} GB is free now): on a shared computer, say so before starting.` : ""} Tell the person how long it takes; follow it with meyes_job and report each set as it finishes.`,
   ];
 }
 
@@ -192,6 +314,7 @@ function answersOf(r: Record<string, unknown>): Record<string, unknown> {
     library: a.library,
     raw_images: a.images ?? undefined,
     min_molecules: a.min_molecules || undefined,
+    keep_z: a.keep_z || undefined,
     cluster: a.cluster,
     mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
   };
@@ -207,6 +330,7 @@ function baselineCall(r: Record<string, unknown>): string {
     mosaics: a.mosaics ?? undefined,
     labels_from: a.labels_from ?? undefined,
     min_molecules: a.min_molecules || undefined,
+    keep_z: a.keep_z || undefined,
     cluster: a.cluster,
     mapmycells: mmc?.reference ? { reference: mmc.reference, species: mmc.species ?? "mouse" } : undefined,
   });
@@ -215,13 +339,23 @@ function baselineCall(r: Record<string, unknown>): string {
 /** A store converted before: what it holds, the answers it was made with,
  * and the remaining sets' questions only. */
 function askRemaining(r: Record<string, unknown>, call: string): string[] {
-  const c = r.converted as { store: string; sets: string[]; answers: Record<string, unknown> };
+  const c = r.converted as { store: string; sets: string[]; answers: Record<string, unknown>; images?: string[] };
   const fresh = (r.new_sets ?? []) as string[];
-  const qs = ((r.questions ?? []) as Q[]).map((q) => q.text);
+  const qs = ((r.questions ?? []) as Q[]).filter((q) => q.key !== "mosaics").map((q) => q.text);
   const a = c.answers ?? {};
+  // a store converted without images, of a run that has mosaics: they can be added alone
+  const found = ((r.images as { mosaics?: Mosaic[] } | undefined)?.mosaics ?? (r.mosaics as Mosaic[] | undefined) ?? []);
+  const imagesLine =
+    c.images && !c.images.length && found.length && r.layout !== "fields"
+      ? `${basename(c.store)} has no images, and the run has mosaics: ${found.map((m) => `${m.folder} (${m.channels.length} channels, +${m.store_gb} GB)`).join("; ")}. They can be added to it alone — nothing else is rewritten: ${span(found.reduce((t, m) => t + (m.minutes_low ?? m.minutes), 0), found.reduce((t, m) => t + m.minutes, 0))} (say it as a range; do not promise the low end): meyes_open_local with ${JSON.stringify({ path: r.run, output: dirname(c.store), add_images: true })} (plus mosaics=[…] for only some). It reads the conversion's work folder, which must still be there (${String(a.work ?? "<name>.work beside the store")}).`
+      : null;
 
   if (!fresh.length)
-    return ["", `${basename(c.store)} already holds every set of ${r.run} (${c.sets.join(", ")}): nothing remains to convert.`];
+    return [
+      "",
+      `${basename(c.store)} already holds every set of ${r.run} (${c.sets.join(", ")}): nothing remains to convert.`,
+      ...(imagesLine ? [imagesLine, "Ask the person whether to add them (and which), then make that call; it runs as a job (meyes_job)."] : []),
+    ];
 
   return [
     "",
@@ -233,8 +367,11 @@ function askRemaining(r: Record<string, unknown>, call: string): string[] {
     ...qs.map((t, i) => `${i + 2}. ${t}`),
     `Then: ${call}${qs.length ? " — plus decoded for the sets asked about" : ""}.`,
     "It runs apart from this conversation; follow it with meyes_job and report each set as it finishes.",
+    ...(imagesLine ? [`Or, for images only: ${imagesLine}`] : []),
   ];
 }
+
+type Mosaic = { folder: string; sets: number; channels: string[]; gb: number; store_gb: number; minutes: number; minutes_low?: number };
 
 function report(job: Job, extra: string[] = []) {
   const secs = ((Date.now() - job.started) / 1000).toFixed(0);
@@ -633,6 +770,17 @@ export function registerAnalysisTools(server: McpServer) {
           .number()
           .optional()
           .describe("Field runs: check at this cutoff (default: suggested)"),
+        final_spots: z
+          .string()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe("Final spots: the version (folder) to check, once the person has chosen"),
+        also: z
+          .array(z.string().min(1).max(4096))
+          .max(20)
+          .optional()
+          .describe("Raw run spread over several folders (shares): its other folders. The same folder on the shares beside path's is found without this"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()
@@ -651,13 +799,13 @@ export function registerAnalysisTools(server: McpServer) {
       }),
       annotations: { ...ACT, readOnlyHint: true, idempotentHint: true },
     },
-    async ({ path: p, genes, set, field_metric, plots, score, decoded, masks, library, sets, fresh }) => {
+    async ({ path: p, genes, set, field_metric, plots, score, final_spots, also, decoded, masks, library, sets, fresh }) => {
       try {
         const folder = p.startsWith("~")
           ? join(homedir(), p.slice(1))
           : resolve(p);
         const job = await startRawCheck(folder, {
-          genes, set, field_metric, score, decoded, masks, library, sets: sets?.join(","), fresh,
+          genes, set, field_metric, score, final_spots, also: also?.map((x) => resolve(x.startsWith("~") ? join(homedir(), x.slice(1)) : x)), decoded, masks, library, sets: sets?.join(","), fresh,
         });
 
         job.want = plots ?? null;

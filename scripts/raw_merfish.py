@@ -173,6 +173,61 @@ class Run:
         }
 
 
+def _mount_points() -> list[str]:
+    """The mount points (/proc/mounts: read, nothing stat'ed — a share that hangs is not touched)."""
+    try:
+        lines = Path("/proc/mounts").read_text().splitlines()
+    except OSError:
+        return []
+    return sorted({ln.split()[1].replace("\\040", " ") for ln in lines if len(ln.split()) > 1})
+
+
+def locations(path: str | os.PathLike, also=(), wait: float = 20.0, silent: list | None = None) -> list[Path]:
+    """Every folder of one run: `path`, then the same folder path on the other mounts beside the
+    one it is on (a run spread over shares: /media/A/<run>, /media/B/<run>, …), then `also`.
+    Each share is asked at once and waited for up to `wait` s in all: one that does not answer
+    is left out (named in `silent`). A folder on no mount but / has no other locations."""
+    import threading
+
+    root = Path(path).expanduser().resolve()
+    out = [root]
+    mounts = _mount_points()
+    mine = max((m for m in mounts if m != "/" and (str(root) + "/").startswith(m.rstrip("/") + "/")),
+               key=len, default=None)
+    parent = str(Path(mine).parent) if mine else "/"
+    if mine and str(root) != mine and parent != "/":    # shares sit side by side: /media/*, /mnt/*, /Volumes/*
+        rel = root.relative_to(mine)
+        cands = [Path(m) / rel for m in mounts if m != mine and str(Path(m).parent) == parent]
+        seen: dict[Path, bool] = {}
+
+        def probe(c: Path) -> None:
+            try:
+                seen[c] = c.is_dir()
+            except OSError:
+                seen[c] = False
+
+        threads = [threading.Thread(target=probe, args=(c,), daemon=True) for c in cands]
+        for t in threads:
+            t.start()
+        end = time.time() + wait
+        for t in threads:
+            t.join(max(0.0, end - time.time()))
+        out += [c for c in cands if seen.get(c)]
+        if silent is not None:
+            silent += [str(Path(*c.parts[:len(Path(mine).parts)])) for c in cands if c not in seen]
+    for p in also or ():
+        q = Path(p).expanduser().resolve()
+        if q.is_dir() and q not in out:
+            out.append(q)
+    return out
+
+
+def _store_images(store: Path) -> list[str]:
+    """The image elements a store holds (a converted store without any can be given them)."""
+    d = Path(store) / "images"
+    return sorted(p.name for p in d.iterdir() if (p / "zarr.json").exists()) if d.is_dir() else []
+
+
 def _set_id(p: Path) -> str:
     m = SET_NAME.search(p.stem)
     return m.group(1) if m else p.stem
@@ -191,8 +246,8 @@ def detect(folder: str | os.PathLike) -> Run:
     if not spots.is_dir():
         hint = ""
         if any(root.glob("*/saveDecodedFinalV1*.npz")) or any(root.glob("saveDecodedFinalV1*.npz")):
-            hint = (" It holds per-field saveDecodedFinalV1 files: that layout is not"
-                    " read yet (it is not de-duplicated or stitched per set).")
+            hint = (" It holds per-field saveDecodedFinalV1 files without placed molecules: that layout is"
+                    " not read (final spots whose header names x_um_abs, y_um_abs are: raw_merfish_final.py).")
         raise NotARun(f"No {SPOTS_DIR}/ folder in {root}: not a raw MERFISH run in the"
                       f" baseline shape (docs/specs/raw-merfish-profile.md).{hint}")
     sets: list[SpotSet] = []
@@ -576,7 +631,9 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
     mosaics = [{"folder": m.name, "sets": len(m.files), "channels": m.channels, "gb": round(m.gb, 1),
                 # what placing it adds to a conversion (MouseA54: 12.3 GB of mosaics → 4.7 GB)
                 "store_gb": round(m.gb * MOSAIC_STORE_RATIO, 1),
-                "minutes": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
+                # a range: measured on an idle server, at most three times that on a busy one
+                "minutes_low": max(1, round(len(m.files) * SECONDS_PER_MOSAIC_SET / 60)),
+                "minutes": max(1, round(3 * len(m.files) * SECONDS_PER_MOSAIC_SET / 60))}
                for m in raw_merfish_images.find_mosaics(run)]
     # an .h5ad beside the run may hold its labels (MapMyCells, leiden): the person says which
     h5ads = sorted(p.name for p in run.root.glob("*.h5ad"))
@@ -584,8 +641,8 @@ def check(run: Run, work: Path, genes: list[str], detail_set: str | None,
         notes.append(f"Mosaics (stitched images) in {len(mosaics)} folder(s): "
                      + "; ".join(f"{m['folder']} ({m['sets']} sets, {', '.join(m['channels'])}, {m['gb']} GB)"
                                  for m in mosaics)
-                     + ". The conversion places them under the cells, field by field (about "
-                     f"{SECONDS_PER_MOSAIC_SET:.0f} s per set per folder): ask which folders (mosaics=[…]).")
+                     + ". The conversion places them under the cells, field by field (each folder's"
+                     " minutes below, a range): ask which folders (mosaics=[…]).")
     orphans = sorted(set(run.mats) - known)
     if orphans:
         flags.append(f"{len(orphans)} cell mats belong to no set's fields"
@@ -995,7 +1052,33 @@ def main(argv=None) -> int:
         say = lambda m: print(f"[{time.time() - started:5.1f} s] {m}", flush=True)   # noqa: E731
         import raw_merfish_fields as rf
 
+        import raw_merfish_final as rmf
+
         converted = rf.read_conversion(Path(a.run))
+        final = converted[1] if converted and converted[1].get("layout") == "final_spots" else None
+        if final or (not (Path(a.run) / SPOTS_DIR).is_dir() and not converted and rmf.looks_like(Path(a.run))):
+            # a decoder's final spots, field by field (one version of them chosen), or a store converted from them
+            if final:
+                say(f"{converted[0].name} was converted from {final['final_spots']} (sets {', '.join(final['sets'])})")
+                a.run = final["run"]
+                opts.setdefault("final_spots", final.get("final_spots"))
+                opts.setdefault("converted_sets", final.get("sets"))
+            try:
+                result = rmf.check(Path(a.run), Path(a.work), opts, progress=say)
+            except rmf.NotFinal as e:
+                raise NotARun(str(e)) from None
+            if final:
+                have = [str(x) for x in final.get("sets", [])]
+                result["converted"] = {"store": str(converted[0]), "sets": have, "answers": final,
+                                       "images": _store_images(converted[0])}
+                every = next((v["sets"] for v in result["versions"] if v["path"] == result["version_path"]), {})
+                result["new_sets"] = [k for k in every if k not in have]
+            text = json.dumps(result, indent=1, default=float)
+            if a.out:
+                Path(a.out).write_text(text)
+            else:
+                print(text)
+            return 0
         if converted and converted[1].get("layout") == "baseline":
             # a store converted from a run in the baseline shape: that run, and what the store holds
             say(f"{converted[0].name} was converted from {converted[1]['run']} (sets {', '.join(converted[1]['sets'])})")
@@ -1024,7 +1107,8 @@ def main(argv=None) -> int:
                        progress=say)
         if converted:
             have = [str(x) for x in converted[1].get("sets", [])]
-            result["converted"] = {"store": str(converted[0]), "sets": have, "answers": converted[1]}
+            result["converted"] = {"store": str(converted[0]), "sets": have, "answers": converted[1],
+                                   "images": _store_images(converted[0])}
             result["new_sets"] = [s.id for s in run.sets if s.id not in have]
         text = json.dumps(result, indent=1)
         if a.out:

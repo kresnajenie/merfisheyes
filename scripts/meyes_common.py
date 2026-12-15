@@ -14,6 +14,18 @@ import re
 # MAX_WORKERS. 16 built Sam's set 4 27% faster than 8 on a busy 64-core server (520 s → 378 s,
 # 2026-12-05); 4 keeps one busy moment from slowing a job for hours (Sam PVT3_7 MapMyCells
 # ran on 5 for hours after the server freed up, 2026-12-08)
+# What an output folder holds beside its dataset and is never part of it (docs/specs/store-layout.md
+# §"Beside the store"): dot-folders (MERFISHEYES's own .merfisheyes/ — the job and the store while it
+# is written — and macOS droppings), __MACOSX, and a raw run's work folder, <name>.work. The viewer,
+# an upload and a dropped folder skip them; lib/utils/not-dataset.ts says the same.
+WORK_SUFFIX = ".work"
+
+
+def not_dataset(name: str) -> bool:
+    """True for a file or folder name that is never part of a dataset."""
+    return name.startswith(".") or name == "__MACOSX" or name.endswith(WORK_SUFFIX)
+
+
 MIN_WORKERS = 4
 MAX_WORKERS = 16
 

@@ -48,7 +48,7 @@
   "tools": [
     {
       "name": "meyes_open_local",
-      "description": "Open data on this computer in the MERFISHEYES viewer (converting .h5ad / Xenium / MERSCOPE / Visium / molecule tables and raw MERFISH runs once, as a job that outlasts the session)"
+      "description": "Open data on this computer in the MERFISHEYES viewer as it is (an .h5ad, Xenium, MERSCOPE or molecule table previewed in the browser), converting into a store only when asked (Visium and raw MERFISH runs need it), as a job that outlasts the session"
     },
     {
       "name": "meyes_set_metadata",
@@ -57,6 +57,10 @@
     {
       "name": "meyes_setup_converter",
       "description": "The one-time converter setup (Python and pipeline packages), only after you agree"
+    },
+    {
+      "name": "meyes_get_reference",
+      "description": "Download the Allen Institute's MapMyCells reference (mouse 1.4 GB, human 8.7 GB), only when you have none and agree"
     },
     {
       "name": "meyes_guide",

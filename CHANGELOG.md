@@ -10,6 +10,21 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ### Added
 
+- **See your own data with Claude before converting it.** The MERFISHEYES
+  extension for Claude (0.5.11) opens an `.h5ad`, a Xenium export, a MERSCOPE
+  region or a molecule table in the viewer as it is, served from your computer
+  and read by the same code as drag-and-drop. Nothing is converted unless you
+  ask; a Visium output or a raw MERFISH run is converted after Claude asks.
+- **A "With Claude" page in the docs** (`/docs/claude`): what the extension
+  does, installing it, and seeing your data first. The extension downloads
+  from `/download/claude-extension`, which always points at the newest
+  version.
+- **Raw MERFISH runs through Claude**: a decoder's final spots, field by
+  field; cell outlines from the run's own segmentation; mosaics found in the
+  run's other locations and added to a converted store; molecules kept in 3-D.
+- **Expression levels in the library search**: Claude can find datasets where
+  a gene is expressed above a level, not only measured.
+
 - **Tiled cell shapes (SpatialData RFC 4, draft).** A store whose cell
   outlines carry a tile index — `spatial/shapes.parquet` sorted by tile, with
   `tile_offsets` and `tile_bounds`, as the `spatialdata` reference
@@ -19,6 +34,14 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   are read as before.
 
 ### Changed
+
+- **One name per catalog value.** Spellings that differ only by case,
+  spacing, hyphens or a known synonym are one value in Explore's filters, the
+  library search and the public index (Mice → Mouse, WT → Wild type,
+  C57Bl6 → C57BL/6; db/db stays lowercase). The names live in
+  `docs/specs/conventions.json`.
+- **The upload page and the extension share one reader** for dropped raw
+  data, so what opens in one opens in the other.
 
 - **Prepared stores carry tiled cell shapes.** `scripts/prepare.py` and the
   scripts it runs (Xenium, MERSCOPE, a raw MERFISH run, a folder or an

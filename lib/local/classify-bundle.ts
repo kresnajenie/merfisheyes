@@ -1,4 +1,5 @@
 import { isOmeZarrImage } from "@/lib/upload/uploadImageToS3";
+import { isNotDatasetPath } from "@/lib/utils/not-dataset";
 
 /**
  * Find the already-processed parts in a folder dropped for a browser preview:
@@ -47,9 +48,8 @@ export interface LocalBundle {
   skipped: string[];
 }
 
-/** macOS and archive-tool droppings; never part of a dataset. */
-const isJunk = (key: string) =>
-  key.split("/").some((s) => s.startsWith(".") || s === "__MACOSX");
+/** Droppings, MERFISHEYES's own folders and a work folder; never part of a dataset. */
+const isJunk = isNotDatasetPath;
 
 const hasChunkedCells = (keys: Set<string>, p: string) =>
   keys.has(`${p}manifest.json`) &&

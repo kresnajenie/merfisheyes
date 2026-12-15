@@ -46,6 +46,110 @@ export async function loadIndex(signal?: AbortSignal): Promise<LibraryIndex> {
   return index;
 }
 
+/**
+ * The index's rows as this database's CatalogDataset ids. The index carries
+ * the id of the database it was built from (`meyes_id`, production's); another
+ * database (dev, a restored copy) holds the same datasets under other ids. So
+ * each row is matched by that id, else by its SpatialData-DB uid
+ * (`sddbUid`), else by its BIL code (`bilCode`) — the keys every copy shares.
+ * Rows matched by none are not in this database. Kept per index for a few
+ * minutes: rows are added often, but an existing row's keys do not change.
+ */
+export interface CatalogJoin {
+  /** This database's id for an index row's meyes_id, if it holds the row. */
+  toCatalog(meyesId: string): string | undefined;
+  /** This database's ids that are index rows (the rest pass through). */
+  covered: Set<string>;
+}
+
+interface JoinKey {
+  meyes_id: string;
+  uid?: string | null;
+  bil_code?: string | null;
+}
+
+interface CatalogKey {
+  id: string;
+  sddbUid: string | null;
+  bilCode: string | null;
+}
+
+/** Pure: the join, from the index's keys and the database's. */
+export function joinCatalog(
+  index: JoinKey[],
+  catalog: CatalogKey[],
+): CatalogJoin {
+  const byId = new Set(catalog.map((c) => c.id));
+  const bySddb = new Map<string, string>();
+  const byBil = new Map<string, string>();
+
+  for (const c of catalog) {
+    if (c.sddbUid) bySddb.set(c.sddbUid, c.id);
+    if (c.bilCode) byBil.set(c.bilCode.toLowerCase(), c.id);
+  }
+  const map = new Map<string, string>();
+
+  for (const r of index) {
+    const id = byId.has(r.meyes_id)
+      ? r.meyes_id
+      : ((r.uid && bySddb.get(r.uid)) ??
+        (r.bil_code && byBil.get(r.bil_code.toLowerCase())) ??
+        undefined);
+
+    if (id) map.set(r.meyes_id, id);
+  }
+
+  return {
+    toCatalog: (meyesId) => map.get(meyesId),
+    covered: new Set(map.values()),
+  };
+}
+
+const JOIN_TTL_MS = 5 * 60_000;
+const joins = new WeakMap<
+  LibraryIndex,
+  { at: number; join: Promise<CatalogJoin> }
+>();
+
+export function catalogJoin(index: LibraryIndex): Promise<CatalogJoin> {
+  const hit = joins.get(index);
+
+  if (hit && Date.now() - hit.at < JOIN_TTL_MS) return hit.join;
+  const join = prisma.catalogDataset
+    .findMany({ select: { id: true, sddbUid: true, bilCode: true } })
+    .then((catalog) =>
+      joinCatalog(
+        index.rows.map((r) => ({
+          meyes_id: String(r.meyes_id),
+          uid: r.uid as string | null,
+          bil_code: r.meyes_bil_code as string | null,
+        })),
+        catalog,
+      ),
+    );
+
+  joins.set(index, { at: Date.now(), join });
+  join.catch(() => joins.delete(index));
+
+  return join;
+}
+
+/** Index ids → this database's ids (rows it does not hold dropped). */
+export function toCatalogIds(
+  join: CatalogJoin,
+  ids: Iterable<string>,
+): Set<string> {
+  const out = new Set<string>();
+
+  for (const id of ids) {
+    const c = join.toCatalog(id);
+
+    if (c) out.add(c);
+  }
+
+  return out;
+}
+
 /** The sidebar's filters through the index's own rules. */
 export function sidebarMatch(index: LibraryIndex) {
   return (f: SidebarFilters) => matchIds(index, toLibraryFilters(f) as Filters);
@@ -104,13 +208,14 @@ export async function sidebarIds(
   signal?: AbortSignal,
 ): Promise<{ ids: Set<string>; notes: string[] }> {
   const index = await loadIndex(signal);
-  const [m, own] = await Promise.all([
+  const [m, own, join] = await Promise.all([
     sidebarMatch(index)(f),
     indexOnly(f) ? null : sidebarPostgres(f),
+    catalogJoin(index),
   ]);
-  const ids = new Set(m.ids);
+  const ids = toCatalogIds(join, m.ids);
 
-  for (const id of own ?? []) if (!index.byMeyesId.has(id)) ids.add(id);
+  for (const id of own ?? []) if (!join.covered.has(id)) ids.add(id);
 
   return { ids, notes: m.unknown ? [m.unknown, ...m.notes] : m.notes };
 }
@@ -156,27 +261,37 @@ export async function sidebarPostgres(f: SidebarFilters): Promise<Set<string>> {
 /** The published index, as index-filter.ts asks it. */
 export async function indexSide(signal?: AbortSignal): Promise<IndexSide> {
   const index = await loadIndex(signal);
-  const idOfRow = (row: number) => String(index.rows[row].meyes_id);
+  const join = await catalogJoin(index);
+  const idsOfRows = (rows: Iterable<number>) =>
+    toCatalogIds(
+      join,
+      [...rows].map((row) => String(index.rows[row].meyes_id)),
+    );
 
   return {
-    has: (id) => index.byMeyesId.has(id),
-    match: (field, value) => matchIds(index, { [field]: [value] } as Filters),
+    has: (id) => join.covered.has(id),
+    async match(field, value) {
+      const m = await matchIds(index, { [field]: [value] } as Filters);
+
+      return { ...m, ids: toCatalogIds(join, m.ids) };
+    },
     async prefix(p) {
       const r = await index.measuredPrefix(p, { limit: PREFIX_LIMIT });
 
       return {
-        bySymbol: new Map(
-          r.symbols.map((s) => [s.symbol, new Set([...s.rows].map(idOfRow))]),
-        ),
+        bySymbol: new Map(r.symbols.map((s) => [s.symbol, idsOfRows(s.rows)])),
         truncated: r.truncated,
       };
     },
     exact: async (symbol) =>
-      (
-        await matchIds(index, {
-          genes: [{ gene: symbol, min_fraction: 0 }],
-        } as Filters)
-      ).ids,
+      toCatalogIds(
+        join,
+        (
+          await matchIds(index, {
+            genes: [{ gene: symbol, min_fraction: 0 }],
+          } as Filters)
+        ).ids,
+      ),
   };
 }
 

@@ -82,6 +82,61 @@
       "CODEX": "CODEX",
       "spatial-CUT&Tag": "spatial-CUT&Tag",
       "spatial-ATAC-seq": "spatial-ATAC-seq"
+    },
+    "vocabulary": {
+      "species": {
+        "mouse": { "label": "Mouse", "variants": ["mice", "mus musculus", "house mouse"] },
+        "human": { "label": "Human", "variants": ["humans", "homo sapiens"] },
+        "rat": { "label": "Rat", "variants": ["rats", "rattus norvegicus"] },
+        "drosophila melanogaster": { "label": "Drosophila melanogaster", "variants": ["drosophila", "fruit fly", "d. melanogaster"] },
+        "rhesus macaque": { "label": "Rhesus macaque", "variants": ["macaque", "macaques", "macaca mulatta", "rhesus monkey"] },
+        "crab-eating macaque": { "label": "Crab-eating macaque", "variants": ["macaca fascicularis", "cynomolgus macaque", "cynomolgus monkey"] },
+        "marmoset": { "label": "Marmoset", "variants": ["common marmoset", "white-tufted-ear marmoset", "callithrix jacchus"] },
+        "zebrafish": { "label": "Zebrafish", "variants": ["danio rerio"] },
+        "zebra finch": { "label": "Zebra finch", "variants": ["taeniopygia guttata"] },
+        "chicken": { "label": "Chicken", "variants": ["gallus gallus"] },
+        "pig": { "label": "Pig", "variants": ["sus scrofa"] },
+        "cow": { "label": "Cow", "variants": ["bos taurus"] },
+        "dog": { "label": "Dog", "variants": ["canis familiaris", "canis lupus familiaris"] },
+        "golden hamster": { "label": "Golden hamster", "variants": ["mesocricetus auratus"] }
+      },
+      "platform": {
+        "10x_xenium": { "label": "Xenium", "variants": ["10x xenium"] },
+        "10x_visium": { "label": "Visium", "variants": ["10x visium"] },
+        "10x_visium_hd": { "label": "Visium HD", "variants": ["visiumhd", "10x visium hd"] },
+        "10x_atera": { "label": "Atera", "variants": [] },
+        "10x_spatial_transcriptomics": { "label": "Spatial Transcriptomics", "variants": ["spatialtranscriptomics"] },
+        "vizgen_merscope": { "label": "MERSCOPE", "variants": [] },
+        "merfish": { "label": "MERFISH", "variants": [] },
+        "stomics_stereo_seq": { "label": "Stereo-seq", "variants": ["stereoseq"] },
+        "bruker_cosmx": { "label": "CosMx", "variants": [] },
+        "akoya_phenocycler": { "label": "PhenoCycler", "variants": ["phenocycler-fusion", "codex"] },
+        "ionpath_mibiscope": { "label": "MIBI", "variants": ["mibiscope"] },
+        "sbt_hyperion": { "label": "Hyperion (IMC)", "variants": ["hyperion", "imc"] },
+        "maldi_msi": { "label": "MALDI-MSI", "variants": [] },
+        "slide_seq": { "label": "Slide-seq", "variants": [] },
+        "dbit_seq": { "label": "DBiT-seq", "variants": [] },
+        "spatial_atac_seq": { "label": "spatial-ATAC-seq", "variants": [] },
+        "spatial_cut_and_tag": { "label": "spatial-CUT&Tag", "variants": [] },
+        "spatial_atac_rna_seq": { "label": "spatial ATAC-RNA-seq", "variants": [] },
+        "spatial_cut_and_tag_rna_seq": { "label": "spatial CUT&Tag-RNA-seq", "variants": [] },
+        "spatial_cite_seq": { "label": "spatial-CITE-seq", "variants": [] },
+        "spatial_mux_seq": { "label": "spatial-Mux-seq", "variants": [] }
+      },
+      "tissue": {
+        "brain": { "label": "Brain", "variants": ["brains", "otak"] },
+        "spinal cord": { "label": "Spinal cord", "variants": [] }
+      },
+      "genotype": {
+        "wild type": { "label": "Wild type", "variants": ["wt", "wild-type", "wildtype"] },
+        "c57bl/6": { "label": "C57BL/6", "variants": ["c57bl6"] },
+        "balb/c": { "label": "BALB/c", "variants": ["balbc"] },
+        "db/db": { "label": "db/db", "variants": [] }
+      }
+    },
+    "unrecorded": ["unknown", "not specified", "n/a"],
+    "titleTypos": {
+      "saggital": "sagittal"
     }
   },
   "metadata": {

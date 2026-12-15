@@ -26,7 +26,7 @@ The names below (folders, members, columns) are defined once, at the top of
 | A mat's `ctsGFP` (GFP spots per cell) | MAY — read as `gfp_count` |
 | `POS/pos_<K>.txt`: the stage positions imaged, one line a field, a field's number its line's | MAY — the check flags fields imaged but never decoded (a decode stopped early leaves holes) |
 | `Segmentation2d/<field>--<anything>--segm.npz`: `segm`, a 3-D label mask (z, x, y — axis 1 is XF's x) downsampled in x and y; `shape`, the field's full size (`[50, 3000, 3000]`). A label is its cell's number: `Mcells` = `<field>--<label>` | MAY — gives the cells' outlines and which molecules are in a cell |
-| `<folder>/mosaics/<…>set<K>_frameall_col<c>.tiff` (or `mosaics/` at the top): a set's stitched image per colour, float32, as the lab's mosaic notebook writes it (max over z, every 5th pixel, fields at their stage positions); `_annot.png` and single-frame mosaics are not read | MAY — placed under the cells (below) |
+| `<folder>/mosaics/<…>set<K>_frameall_col<c>.tiff` (or `mosaics/` at the top): a set's stitched image per colour, float32, as the lab's mosaic notebook writes it (max over z, every 5th pixel, fields at their stage positions); also `<round>__set<K>_col<c>.tiff` with no frame tag (another decoder's: every 3rd pixel, transposed); `_annot.png` and single-frame mosaics are not read | MAY — placed under the cells (below) |
 | `GFP_xfit/XGFPF_set<K>.npz`, an h5ad of the run | MAY — GFP spots wait (RAW-MERFISH step 3c); an h5ad's labels join by cell name |
 | Pickles (`*.pkl`) | never opened: loading one runs code |
 
@@ -65,6 +65,12 @@ The names below (folders, members, columns) are defined once, at the top of
   `uns['merfisheyes_sections']` (back: x − dx, dy − y). No rotation: the
   fields' own orientation is right as written (cells imaged twice in an
   overlap sit within a micron of their twin only as written).
+- **z.** Molecules are flat unless the conversion keeps z (`--keep-z`,
+  `keep_z`; the agent suggests it for raw runs): then each molecule's z in µm
+  (`XF` z × the plane step; final spots: their `z_um_abs`) — the depth inside
+  its own section. Cells (their molecules' mean x, y), outlines (a mask over
+  every plane) and images (projections) stay flat; sets are not stacked
+  into one volume. The store's conversion record says `keep_z`.
 
 ## Identity and blanks
 
@@ -87,6 +93,40 @@ The names below (folders, members, columns) are defined once, at the top of
   the nearest voxel within 2.5 µm). The store keeps whether, not which:
   each molecule's `unassigned` (0 or 1), as other converters write it.
 
+## Final spots (a decoder's own output, field by field)
+
+A second input shape, read by `scripts/raw_merfish_final.py` and brought to
+the baseline above (RAW-MERFISH step 4f):
+
+| Requirement | Level |
+|---|---|
+| Files `<anything>--<group>--<field>--_set<K>.npz`, one per field, decode group and set, in one folder per version | MUST |
+| Each file's `XF` (molecules × columns) with `header` naming them; `x_um_abs`, `y_um_abs` among them (µm in the set's frame); `genes`, one per molecule | MUST |
+| `z_um_abs`, `score`, `cell_id` (0: in no cell) | SHOULD — without `cell_id` there are no cells |
+| `x`, `y`, `z` (the decoder's pixels and planes): the pixel size and z step, from `x_um_abs = px·x + corner`; a fit that is not a plain scale is refused | MAY — else 1 µm a pixel |
+| `cellinfo` with `header_cells` (`cell_id`, `volm`, `vol_nuc`) | MAY — volumes only; positions are not read (they differ by group) |
+| A segmentation in a folder beside the version's: one file per field and set, named `<field>--…set<K>…npz`, holding `segm` (a 2-D or 3-D integer label mask, z × x × y, axis 1 the molecules' `x`) and `shape` (the field's full size in pixels) — the baseline's `Segmentation2d` format | MAY — the cells' outlines; without it cells are points |
+| `cell_id` = field number × 10^k + the cell's label in that field's mask | MUST for outlines |
+| Mosaics in the run's locations (the Mosaics section: `<round>__set<K>_col<c>.tiff`, several rounds a folder, on other shares) | MAY — placed under the cells as any run's |
+
+- Molecules are trusted as placed, filtered and de-duplicated; nothing is cut
+  again (a stricter score cutoff only when asked). A field's molecules are all its groups'; a group's file that is
+  missing or unreadable leaves that field without it (said).
+- A cell is one `cell_id` per set: counts summed over fields and groups,
+  placed at its molecules' mean, written (as `set<K>--<cell_id>`) into the
+  mat of the field whose centre is nearest, so the baseline's overlap rule
+  reads it once.
+- Outlines: of the run's segmentations (Sonia's: `fine3dsegm`, `fine3dsegmV2`,
+  nuclei), the one whose labels the molecules were counted in — the most of
+  a sample field's own-cell molecules in or within 2.5 µm of their label in
+  2-D, at least half (hers: 93 % against 4 % and 2 %). A cell's outline is
+  its own field's mask (the field its id names), over every plane, as the
+  baseline traces it. Masks are read, never used to assign molecules again.
+- `XF` in the baseline: `z / z_step`, `(x_um_abs − origin) / px`,
+  `(y_um_abs − origin) / px`, `score`, field; the origin is the set's lowest
+  field corner; a field's width is its pixels' 99.9th percentile rounded up
+  to a hundred.
+
 ## Mosaics
 
 - A mosaic was stitched from the fields' **stage** positions; the spots from
@@ -106,6 +146,34 @@ The names below (folders, members, columns) are defined once, at the top of
   5 × the spots' pixel size. Each set's placement — fields measured and
   trusted, shift before and after, scale, rotation — is the element's
   `merfisheyes_placement` attribute.
+- **Names.** A `mosaics/` folder holding several rounds
+  (`A1_Htt_Nup98__set1_col0.tiff`, `A2_LamA_B__set1_col0.tiff`), or sitting
+  at the top of a run location, gives one mosaic per round, named by the text
+  before the set; otherwise one per folder, named after the folder holding
+  `mosaics/`. The same name in two locations takes the location's share.
+- **Orientation and scale.** The coarse fit tries the mosaic as it is and
+  transposed (rows = the set's y), each with both flips; the scale is
+  searched around the notebook's (5 × the spots' pixel) and, when the
+  mosaic's size says one more than 10 % away (the set's extent over its
+  pixels), around that one too. The store's grid takes the mosaics' own
+  resolution the same way.
+- **A run in several locations.** A run is often spread over shares
+  (`/media/Papaya2/<run>` spots, `/media/Papaya1/<run>` and
+  `/media/bbfish124/<run>` mosaics). Its locations are its folder, the same
+  folder path on the other mount points beside its own (read from
+  `/proc/mounts`; each asked at once and waited for up to 20 s — a share that
+  does not answer is named, not waited on), and `--also` folders. Mosaics are
+  looked for in each (the folder's own `mosaic*` folders when it has any; else
+  three levels down). A run with one location reads as before.
 - A set whose mosaic does not correlate with its cells (peak < 0.15) is left
   out with a warning; a set with fewer than 4 trusted fields is placed by
   the coarse fit alone (±10 µm), with a warning.
+- **Images added afterwards.** A store converted without images is given
+  them alone (`raw_merfish_images.py --add-to OUT`, `add_images`): the run,
+  its layout, its work folder and its locations are read from the store's
+  conversion record; the store's images (if any) are replaced, nothing else
+  is rewritten; stats.json, the metadata and the record (`images` or
+  `mosaics`, `images_added_at`) are brought up to date and the store is
+  validated. Final spots need the conversion's work folder (where each cell
+  is); a run saved field by field takes its images from the raw stacks while
+  it is built, so is converted again instead.

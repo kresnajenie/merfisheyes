@@ -15,6 +15,14 @@ import { DatasetInfoModal } from "./dataset-info-modal";
 import { catalogPageHref, entryHref } from "@/lib/explore/links";
 import { cardThumbnailUrl } from "@/lib/sddb/thumbnail";
 
+/** Badge for an entry's type: cells, an image, or (anything else) molecules. */
+const isCells = (type: string) =>
+  type === "single_cell" || type === "spatialdata";
+const typeBadge = (type: string) =>
+  isCells(type) ? "SC" : type === "image" ? "IMG" : "SM";
+const typeColor = (type: string) =>
+  isCells(type) ? "primary" : type === "image" ? "success" : "secondary";
+
 interface ExploreDatasetCardProps {
   dataset: CatalogDatasetItem;
   /** Use portal-based dropdown instead of inline expansion (for horizontal scroll rows) */
@@ -38,8 +46,6 @@ interface ExploreDatasetCardProps {
   ownerOverlay?: React.ReactNode;
   /** Badges overlaid on the header's bottom-left (e.g. project membership). */
   headerBadges?: React.ReactNode;
-  /** A small card for the dense grid: picture, title, organism and tissue. */
-  dense?: boolean;
 }
 
 function navigateToEntry(
@@ -85,6 +91,13 @@ function EntryList({
               }
             }}
           >
+            <Chip
+              color={typeColor(entry.datasetType)}
+              size="sm"
+              variant="flat"
+            >
+              {typeBadge(entry.datasetType)}
+            </Chip>
             <span className="truncate">{entry.label}</span>
           </button>
         );
@@ -101,7 +114,6 @@ export function ExploreDatasetCard({
   geneHighlight,
   ownerOverlay,
   headerBadges,
-  dense = false,
 }: ExploreDatasetCardProps) {
   const router = useRouter();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -113,6 +125,7 @@ export function ExploreDatasetCard({
 
   const entries = dataset.entries ?? [];
   const hasMultipleEntries = entries.length > 1;
+  const uniqueTypes = [...new Set(entries.map((e) => e.datasetType))];
   const thumbnail = cardThumbnailUrl(dataset);
   // The card is a fixed size everywhere (Explore + account): a header area is
   // always shown (a placeholder when there's no thumbnail) so grids stay
@@ -255,7 +268,7 @@ export function ExploreDatasetCard({
   const cardElement = (
     <Card
       isBlurred
-      className={`border-none bg-background/60 dark:bg-default-100/50 hover:bg-default-200/50 hover:scale-[1.02] transition-all duration-200 cursor-pointer w-full ${dense ? "h-[230px]" : "h-[400px]"}`}
+      className="border-none bg-background/60 dark:bg-default-100/50 hover:bg-default-200/50 hover:scale-[1.02] transition-all duration-200 cursor-pointer h-[400px] w-full"
       isPressable={!linkified && (!!hasSomeEntry || !!onCardClick)}
       shadow="sm"
       onPress={linkified ? undefined : handlePress}
@@ -268,9 +281,7 @@ export function ExploreDatasetCard({
             starts at the same y — rows stay aligned regardless of how much
             metadata each card has. Sized so a full card (3-line title, byline,
             2-line description, chips, stats) keeps its stats visible. */}
-        <div
-          className={`relative w-full shrink-0 bg-default-200/30 ${dense ? "h-32" : "h-48"}`}
-        >
+        <div className="relative h-48 w-full shrink-0 bg-default-200/30">
           <div className="h-full w-full bg-gradient-to-br from-default-100 to-default-200/40" />
           {thumbnail && (
             <img
@@ -283,21 +294,19 @@ export function ExploreDatasetCard({
               }}
             />
           )}
-          {/* The technology, and where the row comes from. No cells /
-              molecules badge: a store can hold any mix of them. */}
-          <div className="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] gap-1">
-            {dataset.platform && (
+          {/* Type badge overlay */}
+          <div className="absolute top-2 left-2 flex gap-1">
+            {uniqueTypes.map((type) => (
               <Chip
-                className="glass text-white"
-                classNames={{ content: "truncate" }}
+                key={type}
+                color={typeColor(type)}
                 size="sm"
-                title={dataset.platform}
                 variant="solid"
               >
-                {dataset.platform}
+                {typeBadge(type)}
               </Chip>
-            )}
-            {!dense && dataset.source === "sddb" && (
+            ))}
+            {dataset.source === "sddb" && (
               <Chip
                 className="bg-default-800/70 text-white"
                 size="sm"
@@ -309,7 +318,7 @@ export function ExploreDatasetCard({
             )}
           </div>
           {/* Entry count badge */}
-          {hasMultipleEntries && !ownerOverlay && !dense && (
+          {hasMultipleEntries && !ownerOverlay && (
             <div className="absolute top-2 right-2">
               <Chip
                 className="bg-default-800/70 text-white"
@@ -323,9 +332,7 @@ export function ExploreDatasetCard({
           {/* Info + link icons. The info button always renders — it's the only
               way to read a single-entry card's metadata without opening the
               viewer. */}
-          <div
-            className={`absolute bottom-2 right-2 gap-1.5 ${dense ? "hidden" : "flex"}`}
-          >
+          <div className="absolute bottom-2 right-2 flex gap-1.5">
             <div
               aria-label="Dataset information"
               className="w-7 h-7 rounded-full bg-default-800/60 flex items-center justify-center hover:bg-default-800/80 transition-colors cursor-pointer"
@@ -437,21 +444,15 @@ export function ExploreDatasetCard({
             height and any overflow crops whole rows at the bottom instead. */}
         <div className="p-4 flex flex-col gap-2 min-h-0 flex-1 overflow-hidden">
           <h3
-            className={`font-semibold text-foreground text-sm min-w-0 [overflow-wrap:anywhere] shrink-0 ${dense ? "line-clamp-2" : "line-clamp-3"}`}
+            className="font-semibold text-foreground text-sm line-clamp-3 min-w-0 [overflow-wrap:anywhere] shrink-0"
             title={dataset.title}
           >
             {dataset.title}
           </h3>
 
-          {dense && (
-            <p className="text-xs text-default-500 truncate shrink-0">
-              {[dataset.species, dataset.tissue].filter(Boolean).join(" · ")}
-            </p>
-          )}
-
           {/* Byline: investigator · age · publication year — the metadata a
               first-time browser needs to judge a dataset at a glance. */}
-          {!dense && (() => {
+          {(() => {
             const meta = (dataset.metadata ?? {}) as Record<string, unknown>;
             const parts = [meta.investigator, meta.age, meta.publicationYear]
               .filter(Boolean)
@@ -471,7 +472,7 @@ export function ExploreDatasetCard({
           })()}
 
           {/* Description */}
-          {!dense && dataset.description && (
+          {dataset.description && (
             <p
               className="text-xs text-default-500 line-clamp-2 min-w-0 [overflow-wrap:anywhere] shrink-0"
               title={dataset.description}
@@ -481,7 +482,7 @@ export function ExploreDatasetCard({
           )}
 
           {/* Metadata row. The licence is on every card that has one. */}
-          {!dense && (dataset.species || dataset.tissue || dataset.license) && (
+          {(dataset.species || dataset.tissue || dataset.license) && (
             <div className="flex flex-wrap gap-1 shrink-0">
               {dataset.license && (
                 <Chip
@@ -569,9 +570,8 @@ export function ExploreDatasetCard({
               mt-auto bottom-pinning) so sparse cards — title + stats only —
               don't open a blank gap in the middle; unused space collects at
               the bottom of the fixed-height card instead. */}
-          <div
-            className={`flex-col gap-0.5 text-xs text-default-500 shrink-0 ${dense ? "hidden" : "flex"}`}
-          >
+          <div className="flex flex-col gap-0.5 text-xs text-default-500 shrink-0">
+            {dataset.platform && <span>Platform: {dataset.platform}</span>}
             <div className="flex gap-3">
               {dataset.numCells != null && (
                 <span>{formatCount(dataset.numCells)} cells/molecules</span>
@@ -583,7 +583,7 @@ export function ExploreDatasetCard({
           </div>
 
           {/* Tags */}
-          {!dense && dataset.tags.length > 0 && (
+          {dataset.tags.length > 0 && (
             <div className="flex flex-wrap gap-1 mt-1 min-w-0">
               {dataset.tags.slice(0, 3).map((tag) => (
                 <Chip

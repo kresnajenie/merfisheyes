@@ -224,6 +224,26 @@ describe("modality and images", () => {
     });
   });
 
+  it("never splits a value by case: counted under the spelling seen most", async () => {
+    const rows: Record<string, FacetRow> = {
+      r1: { disease: "Breast cancer" },
+      r2: { disease: "breast cancer" },
+      r3: { disease: "Breast cancer" },
+      r4: { disease: "Unknown" },
+    };
+    const src: FacetSource = {
+      release: "t",
+      row: (id) => rows[id],
+      technologyLabel: () => undefined,
+      match: async () => ({ ids: new Set(Object.keys(rows)), notes: [] }),
+    };
+
+    expect((await sidebarFacets(src, {})).disease).toEqual({
+      values: [{ value: "Breast cancer", count: 3 }],
+      unrecorded: 1,
+    });
+  });
+
   it("offers no image values while the index has no image columns", () => {
     expect(imageFacet([{ organism: "mouse" }, { organism: "human" }])).toEqual({
       values: [],
