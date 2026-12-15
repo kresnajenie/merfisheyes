@@ -10,7 +10,6 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 
-import { FeaturedDatasets } from "./featured-datasets";
 import { ExploreSearchBar } from "./explore-search-bar";
 import { ExploreDatasetGrid } from "./explore-dataset-grid";
 import { IndexSidebar } from "./index-sidebar";
@@ -37,7 +36,6 @@ const CATEGORY_OPTIONS = ["featured", "bil", "sddb", "community"].filter(
 interface ExplorePageClientProps {
   initialItems: CatalogDatasetItem[];
   initialTotal: number;
-  initialFeatured: CatalogDatasetItem[];
   initialFilters: ExploreFilters;
   /**
    * When provided, intercepts dataset card clicks instead of letting the
@@ -65,7 +63,6 @@ interface ExplorePageClientProps {
 export function ExplorePageClient({
   initialItems,
   initialTotal,
-  initialFeatured,
   initialFilters,
   onCardClick,
   disableUrlSync = false,
@@ -150,7 +147,6 @@ export function ExplorePageClient({
   const [items, setItems] = useState(initialIsDefault ? initialItems : []);
   const [total, setTotal] = useState(initialIsDefault ? initialTotal : 0);
   // Featured carousel (shown only on the default "All" view).
-  const [featuredItems, setFeaturedItems] = useState(initialFeatured);
 
   const [filters, setFilters] = useState(initialFilters);
   const [loading, setLoading] = useState(!initialIsDefault);
@@ -275,7 +271,6 @@ export function ExplorePageClient({
 
       setItems(data.items);
       setTotal(data.total);
-      setFeaturedItems(data.featured ?? []);
       if (data.filters) setFilters(data.filters);
     } finally {
       setLoading(false);
@@ -337,18 +332,8 @@ export function ExplorePageClient({
 
   return (
     <>
-      {/* Featured carousel — persistently on top of the "All" view (any
-          filters/page), hidden once a specific category is selected. */}
-      {category === "" && featuredItems.length > 0 && (
-        <div className="mb-8">
-          <FeaturedDatasets
-            datasets={featuredItems}
-            onCardClick={onCardClick}
-            onViewAll={() => setCategory("featured")}
-          />
-        </div>
-      )}
-
+      {/* No featured row: the unfiltered "All" view lists the featured
+          datasets first (FEATURED_FIRST_ORDER_BY) */}
       <div className="flex flex-col lg:flex-row lg:gap-6">
         {!disableUrlSync && (
           <IndexSidebar

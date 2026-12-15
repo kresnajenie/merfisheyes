@@ -80,6 +80,12 @@ export const CARD_ORDER_BY: Prisma.CatalogDatasetOrderByWithRelationInput[] = [
   { createdAt: "desc" },
 ];
 
+/** Explore's "All" view with no filter set: the featured datasets first (in
+ * their own sort order), then the rest as CARD_ORDER_BY — in place of a
+ * separate featured row. */
+export const FEATURED_FIRST_ORDER_BY: Prisma.CatalogDatasetOrderByWithRelationInput[] =
+  [{ isFeatured: "desc" }, ...CARD_ORDER_BY];
+
 /** Split a raw gene query into search tokens: commas and whitespace both
  * separate terms, so "ntrk, bdnf" and "ntrk bdnf" mean the same thing. */
 export function parseGeneTokens(raw: string): string[] {
