@@ -1,14 +1,17 @@
 "use client";
 
+import type { IconType } from "react-icons";
+
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
+import { SiClaude } from "react-icons/si";
 
-export const DOC_PAGES = [
+export const DOC_PAGES: { href: string; label: string; icon?: IconType }[] = [
   { href: "/docs", label: "Getting started" },
   { href: "/docs/formats", label: "Data formats" },
   { href: "/docs/loading", label: "Loading data" },
   { href: "/docs/prepare", label: "Preparing data" },
-  { href: "/docs/claude", label: "With Claude" },
+  { href: "/docs/claude", label: "With Claude", icon: SiClaude },
   { href: "/docs/viewer", label: "Using the viewer" },
   { href: "/docs/expression", label: "Expression & DEGs" },
   { href: "/docs/sharing", label: "Sharing on Explore" },
@@ -31,7 +34,7 @@ export function DocsNav() {
             <li key={page.href} className="shrink-0">
               <NextLink
                 aria-current={active ? "page" : undefined}
-                className={`block whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition-colors lg:rounded-lg ${
+                className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition-colors lg:rounded-lg ${
                   active
                     ? "bg-primary/10 font-medium text-primary"
                     : "text-default-600 hover:bg-default-100 hover:text-foreground"
@@ -39,6 +42,12 @@ export function DocsNav() {
                 href={page.href}
               >
                 {page.label}
+                {page.icon && (
+                  <page.icon
+                    aria-hidden
+                    className="h-3.5 w-3.5 shrink-0 text-[#D97757]"
+                  />
+                )}
               </NextLink>
             </li>
           );

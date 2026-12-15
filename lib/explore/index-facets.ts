@@ -5,7 +5,10 @@ import { type SidebarFilters, without } from "@/lib/explore/index-query";
  * The Explore sidebar's counts (docs/plans/METADATA.md step 8): for each
  * facet, how many datasets in the index match every OTHER filter and have
  * each value — so a person sees what picking a value would leave, and can
- * pick several in one facet. Tissue comes as a tree, system → organ →
+ * pick several in one facet. Every facet lists every value the index holds,
+ * in the order of the whole index (largest first), whatever is chosen:
+ * picking in one facet changes the others' counts, never their options (a
+ * value nothing matches counts 0). Tissue comes as a tree, system → organ →
  * tissue, each node counting everything inside it. Pure: the index is
  * passed in.
  *
@@ -269,6 +272,35 @@ function ageSummary(rows: FacetRow[]) {
   return { recorded, unrecorded: rows.length - recorded, minDays, maxDays };
 }
 
+/** `global`'s values in its order, each with its count in `now` (0 when
+ * nothing matching has it): a facet's options stay put as filters change. */
+export function keepValues(global: Facet, now: Facet): Facet {
+  const n = new Map(now.values.map((v) => [v.value, v.count]));
+
+  return {
+    values: global.values.map((v) => ({ ...v, count: n.get(v.value) ?? 0 })),
+    unrecorded: now.unrecorded,
+  };
+}
+
+/** The same for the tissue tree, node by node. */
+export function keepTree(
+  global: TissueNode[],
+  now: TissueNode[],
+): TissueNode[] {
+  const n = new Map(now.map((x) => [x.name, x]));
+
+  return global.map((g) => {
+    const m = n.get(g.name);
+
+    return {
+      name: g.name,
+      count: m?.count ?? 0,
+      children: keepTree(g.children, m?.children ?? []),
+    };
+  });
+}
+
 export async function sidebarFacets(
   src: FacetSource,
   f: SidebarFilters,
@@ -276,8 +308,9 @@ export async function sidebarFacets(
   const rowsOf = (ids: Set<string>) =>
     [...ids].map((id) => src.row(id)).filter((r): r is FacetRow => !!r);
 
-  const [all, org, tech, dis, sex, from, tis, age, mod, img] =
+  const [whole, all, org, tech, dis, sex, from, tis, age, mod, img] =
     await Promise.all([
+      src.match({}),
       src.match(f),
       src.match(without(f, "organism")),
       src.match(without(f, "technology")),
@@ -290,23 +323,47 @@ export async function sidebarFacets(
       src.match(without(f, "images")),
     ]);
 
+  const g = rowsOf(whole.ids);
+  const techLabel = (v: string) => src.technologyLabel(v);
+
   return {
     release: src.release,
     total: all.ids.size,
     notes: all.notes,
     ...(all.unknown ? { unknown: all.unknown } : {}),
-    organism: count(rowsOf(org.ids), (r) => r.organism),
-    technology: count(
-      rowsOf(tech.ids),
-      (r) => r.technology,
-      (v) => src.technologyLabel(v),
+    organism: keepValues(
+      count(g, (r) => r.organism),
+      count(rowsOf(org.ids), (r) => r.organism),
     ),
-    disease: count(rowsOf(dis.ids), (r) => r.disease),
-    sex: count(rowsOf(sex.ids), (r) => r.meyes_sex),
-    metadataFrom: count(rowsOf(from.ids), (r) => r.meyes_metadata_from),
-    modality: countSplit(rowsOf(mod.ids), (r) => r.modality),
-    image: imageFacet(rowsOf(img.ids)),
-    tissue: tissueTree(rowsOf(tis.ids)),
+    technology: keepValues(
+      count(g, (r) => r.technology, techLabel),
+      count(rowsOf(tech.ids), (r) => r.technology, techLabel),
+    ),
+    disease: keepValues(
+      count(g, (r) => r.disease),
+      count(rowsOf(dis.ids), (r) => r.disease),
+    ),
+    sex: keepValues(
+      count(g, (r) => r.meyes_sex),
+      count(rowsOf(sex.ids), (r) => r.meyes_sex),
+    ),
+    metadataFrom: keepValues(
+      count(g, (r) => r.meyes_metadata_from),
+      count(rowsOf(from.ids), (r) => r.meyes_metadata_from),
+    ),
+    modality: keepValues(
+      countSplit(g, (r) => r.modality),
+      countSplit(rowsOf(mod.ids), (r) => r.modality),
+    ),
+    image: keepValues(imageFacet(g), imageFacet(rowsOf(img.ids))),
+    tissue: (() => {
+      const now = tissueTree(rowsOf(tis.ids));
+
+      return {
+        tree: keepTree(tissueTree(g).tree, now.tree),
+        unrecorded: now.unrecorded,
+      };
+    })(),
     age: ageSummary(rowsOf(age.ids)),
   };
 }

@@ -164,8 +164,19 @@ def derived(m: dict, rollup: dict) -> dict:
     }
 
 
+def explore_technology(platform) -> str | None:
+    """A technology id from Explore's platform text: the pipeline's table, then the words
+    Explore's own rows use that the pipeline does not trust in a depositor's catalog entry
+    ("MERFISH": which instrument? — on Explore it means MERFISH; technologyFrom.explorePlatform)."""
+    p = str(platform or "").strip().lower()
+    return META["technologyFrom"]["platform"].get(p) or META["technologyFrom"]["explorePlatform"].get(p)
+
+
 def our_rows(explore_by_code: dict, rollup: dict) -> tuple[list[dict], list[dict]]:
     import lamindb as ln
+
+    sys.path.insert(0, str(HERE))
+    import build_metadata as bm
 
     ln.connect(INSTANCE)
     ln.settings.verbosity = "error"
@@ -183,6 +194,13 @@ def our_rows(explore_by_code: dict, rollup: dict) -> tuple[list[dict], list[dict
         if why:
             left_out.append({"store": a.key, "why": why})
             continue
+        if not m.get("technology"):
+            # The store does not say (its catalog entry had BIL's "other", its input was a folder
+            # of parts — the marmoset atlas, 2026-12-15): Explore's platform, as the site shows it.
+            # Only the platform table here: a store's MERFISH stays unresolved.
+            tech = META["technologyFrom"]["platform"].get(str(explore.get("platform") or "").strip().lower())
+            if tech:
+                m = bm.complete({**m, "technology": tech})
         row = {
             **{k: v for k, v in m.items() if k != "version"},
             **derived(m, rollup),
@@ -230,6 +248,8 @@ def explore_only_rows(rows: list[dict], cache: Path, rollup: dict) -> list[dict]
         d = explore_detail(r["id"], cache) if r.get("source") != "sddb" else r
         # "source" there is the Explore category, not catalog.json's field → origin map
         cols, _ = bm.from_catalog({**d, "metadata": d.get("metadata") or {}, "source": {}})
+        if not cols.get("technology") and explore_technology(d.get("platform")):
+            cols["technology"] = explore_technology(d.get("platform"))
         if d.get("disease"):
             cols["disease"] = d["disease"]
         cols = bm.complete(cols)

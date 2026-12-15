@@ -3,6 +3,7 @@ import type { FacetRow, FacetSource } from "@/lib/explore/index-facets";
 
 import { prisma } from "@/lib/prisma";
 import { findGeneMatchIds } from "@/lib/explore/query";
+import { HIDDEN_SOURCES, sourceHidden } from "@/lib/explore/visibility";
 import {
   type SidebarFilters,
   hasSidebar,
@@ -150,9 +151,22 @@ export function toCatalogIds(
   return out;
 }
 
-/** The sidebar's filters through the index's own rules. */
+/** The sidebar's filters through the index's own rules, without the rows of
+ * a source the site hides for now (visibility.ts HIDDEN_SOURCES), so its
+ * counts and suggestions agree with what Explore lists. */
 export function sidebarMatch(index: LibraryIndex) {
-  return (f: SidebarFilters) => matchIds(index, toLibraryFilters(f) as Filters);
+  return async (f: SidebarFilters) => {
+    const m = await matchIds(index, toLibraryFilters(f) as Filters);
+
+    if (HIDDEN_SOURCES.length === 0) return m;
+    const ids = new Set<string>();
+
+    for (const id of m.ids)
+      if (!sourceHidden(index.byMeyesId.get(id)?.meyes_source as string))
+        ids.add(id);
+
+    return { ...m, ids };
+  };
 }
 
 /** The published index, as index-facets.ts asks it. */
@@ -180,7 +194,7 @@ export async function geneSuggestions(
   const index = await loadIndex(signal);
   const [found, scope] = await Promise.all([
     index.measuredPrefix(prefix, { limit: PREFIX_LIMIT }),
-    hasSidebar(f) ? sidebarMatch(index)(f) : null,
+    hasSidebar(f) || HIDDEN_SOURCES.length ? sidebarMatch(index)(f) : null,
   ]);
   const genes = found.symbols
     .map((s) => ({

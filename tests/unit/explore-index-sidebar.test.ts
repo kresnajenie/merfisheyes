@@ -127,33 +127,53 @@ const fakeSource: FacetSource = {
 };
 
 describe("sidebar counts", () => {
-  it("counts each facet over the datasets matching the other filters", async () => {
+  it("counts each facet over the datasets matching the other filters, every value kept", async () => {
     const r = await sidebarFacets(fakeSource, { organism: ["mouse"], tissue: ["brain"] });
 
     expect(r.total).toBe(2); // a, b
     expect(r.notes).toEqual(['"brain" with everything inside']);
-    // organism counted without the organism filter: brain rows of every organism
+    // organism counted without the organism filter: brain rows of every
+    // organism; rat stays, at 0, in the whole index's order
     expect(r.organism.values).toEqual([
       { value: "mouse", count: 2 },
       { value: "human", count: 1 },
+      { value: "rat", count: 0 },
     ]);
-    // technology among mouse brain, labelled
+    // technology among mouse brain, labelled; the others kept at 0
     expect(r.technology.values).toEqual([
       { value: "10x_visium", label: "10x Visium", count: 1 },
+      { value: "10x_xenium", count: 0 },
+      { value: "merfish", count: 0 },
       { value: "vizgen_merscope", label: "Vizgen MERSCOPE", count: 1 },
     ]);
-    // disease: one normal, one not recorded
-    expect(r.disease).toEqual({ values: [{ value: "normal", count: 1 }], unrecorded: 1 });
-    // tissue counted without the tissue filter: every mouse row
+    // disease: one normal, one not recorded; the rest kept at 0
+    expect(r.disease).toEqual({
+      values: [
+        { value: "Alzheimer disease", count: 0 },
+        { value: "colorectal cancer", count: 0 },
+        { value: "normal", count: 1 },
+      ],
+      unrecorded: 1,
+    });
+    // tissue counted without the tissue filter: every mouse row; the whole
+    // tree kept
     expect(r.tissue.tree).toEqual([
       {
         name: "nervous system",
         count: 3,
         children: [
-          { name: "brain", count: 2, children: [{ name: "hypothalamus", count: 1, children: [] }] },
+          {
+            name: "brain",
+            count: 2,
+            children: [
+              { name: "cerebral cortex", count: 0, children: [] },
+              { name: "hypothalamus", count: 1, children: [] },
+            ],
+          },
           { name: "spinal cord", count: 1, children: [] },
         ],
       },
+      { name: "digestive system", count: 0, children: [{ name: "colon", count: 0, children: [] }] },
     ]);
     expect(r.age).toEqual({ recorded: 1, unrecorded: 1, minDays: 70, maxDays: 70 });
   });
