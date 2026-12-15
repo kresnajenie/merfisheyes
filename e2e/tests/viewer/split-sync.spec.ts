@@ -186,3 +186,118 @@ test("@quick two images sync which channels are on, and keep it in the link", as
   await openList(0);
   await expect(cd3).not.toBeChecked();
 });
+
+/** A panel's cell settings, as its link keeps them (`v` left, `rv` right). */
+function linkState(page: Page, param: "v" | "rv"): Record<string, unknown> {
+  const raw = new URL(page.url()).searchParams.get(param);
+
+  return raw ? JSON.parse(Buffer.from(raw, "base64url").toString()) : {};
+}
+
+test("@quick two stores sync each layer's settings: cells, shapes and image", async ({
+  page,
+}) => {
+  const parts = { cells: true, shapes: true, image: true };
+
+  await page.goto(split(store(parts), storeUrl(server, parts), "spatialdata"));
+  await expect(page.locator(SELECTORS.scCanvas)).toHaveCount(2, {
+    timeout: 120_000,
+  });
+  const button = syncButton(page);
+
+  await expect(button).toBeVisible({ timeout: 120_000 });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  for (const dismiss of await page
+    .getByRole("button", { name: "Dismiss" })
+    .all()) {
+    await dismiss.click();
+  }
+
+  // Cells: the left panel's dot size, on the right too (each panel's link
+  // keeps its own)
+  const dotSize = page.getByRole("slider", { name: "Dot size" }).first();
+
+  await dotSize.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(() => linkState(page, "v").sz).toBeDefined();
+  await expect
+    .poll(() => linkState(page, "rv").sz)
+    .toBe(linkState(page, "v").sz);
+
+  // Shapes: filled and fainter on the left, the same on the right
+  const shapesButtons = page.getByTestId("shapes-button");
+
+  await expect(shapesButtons).toHaveCount(2);
+  await shapesButtons.nth(0).click();
+  const shapesPanel = page.getByTestId("shapes-panel");
+
+  await shapesPanel
+    .getByRole("button", { name: "Filled", exact: true })
+    .click();
+  await shapesPanel.getByLabel("Shape opacity").fill("30");
+  await shapesButtons.nth(1).click();
+  await expect(shapesPanel.getByLabel("Shape opacity")).toHaveValue("30");
+  await expect(
+    shapesPanel.getByRole("button", { name: "Filled", exact: true }),
+  ).toHaveClass(/bg-default-200/);
+  // And back the other way: hidden on the right, hidden on the left
+  await shapesPanel.getByLabel("Show cell shapes").uncheck();
+  await shapesButtons.nth(0).click();
+  await expect(shapesPanel.getByLabel("Show cell shapes")).not.toBeChecked();
+  await shapesButtons.nth(0).click();
+
+  // Image: a channel's colour, by label, on both
+  const imageButtons = page.locator(SELECTORS.imageButton);
+
+  await expect(imageButtons).toHaveCount(2);
+  await imageButtons.nth(0).click();
+  const colour = page.getByLabel(/colour, hex$/).first();
+  const label = (await colour.getAttribute("aria-label"))!;
+
+  await colour.fill("#ff8800");
+  await colour.press("Enter");
+  await imageButtons.nth(1).click();
+  await expect(page.getByLabel(label, { exact: true })).toHaveValue(
+    /#?ff8800/i,
+  );
+});
+
+test("@quick two stores' molecules sync opacity and dot size", async ({
+  page,
+}) => {
+  const parts = { points: true };
+
+  await page.goto(split(store(parts), storeUrl(server, parts), "spatialdata"));
+  await expect(page.locator(SELECTORS.smCanvas)).toHaveCount(2, {
+    timeout: 120_000,
+  });
+  const button = syncButton(page);
+
+  await expect(button).toBeVisible({ timeout: 120_000 });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+
+  // Left first in the page, right second
+  const opacity = page.getByRole("slider", { name: "Molecule opacity" });
+
+  await expect(opacity).toHaveCount(2);
+  await opacity.nth(0).focus();
+  await page.keyboard.press("Home");
+  const left = await opacity.nth(0).inputValue();
+
+  expect(Number(left)).toBeLessThan(1);
+  await expect(opacity.nth(1)).toHaveValue(left);
+
+  const size = page.getByRole("slider", { name: "Dot size" });
+
+  await expect(size).toHaveCount(2);
+  await size.nth(1).focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  const right = await size.nth(1).inputValue();
+
+  await expect(size.nth(0)).toHaveValue(right);
+  expect(Number(right)).not.toBe(1);
+});

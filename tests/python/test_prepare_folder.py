@@ -440,18 +440,23 @@ def test_shapes_parts_become_one_wkb_file(tmp_path):
 
     r = prepare_folder.prepare(folder, log=lambda *_: None)
     assert not r.failed, fails(r)
-    assert (el / "shapes.parquet").is_file() and (el / "shapes.parquet.parts").is_dir()
+    # One file with a tile index (SpatialData RFC 4 draft), the parts kept beside it
+    tiled = el / "spatial" / "shapes.parquet"
+    assert tiled.is_file() and (el / "shapes.parquet.parts").is_dir() and not (el / "shapes.parquet").exists()
+    attrs = json.loads((el / "zarr.json").read_text())["attributes"]
+    assert attrs["spatial_index"]["version"] == "0.1.0-draft+parquet"
+    kept = json.loads(fixture.read_text())["attributes"]["coordinateTransformations"]
+    assert attrs["coordinateTransformations"] == kept
     import pyarrow.parquet as pq
 
-    meta = pq.read_metadata(el / "shapes.parquet")
-    geo = json.loads(meta.metadata[b"geo"])
-    assert geo["columns"]["geometry"]["encoding"] == "WKB" and meta.num_rows == 40
+    meta = pq.read_metadata(tiled)
+    assert meta.num_rows == 40 and set(gpd.read_parquet(tiled).index) == {f"cell-{i}" for i in range(40)}
     assert json.loads(meta.metadata[b"pandas"])["index_columns"] == ["cell_id"]
     assert any(w == "shapes/cell_boundaries" and "GeoParquet" in m for lv, w, m in r.lines if lv == "OK"), r.lines
     # A second run leaves the file alone
-    before = (el / "shapes.parquet").stat().st_mtime_ns
+    before = tiled.stat().st_mtime_ns
     r = prepare_folder.prepare(folder, log=lambda *_: None)
-    assert not r.failed and (el / "shapes.parquet").stat().st_mtime_ns == before
+    assert not r.failed and tiled.stat().st_mtime_ns == before
 
 
 def test_large_image_chunks_are_rewritten(tmp_path):

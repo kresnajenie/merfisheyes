@@ -46,7 +46,8 @@ def test_the_store_holds_what_the_profiles_need(prepared):
     table = nodes["tables/table"]["attributes"]
     assert table["region"] == "cell_boundaries" and table["instance_key"] == "cell_id"
     assert nodes["tables/table/layers/X_csc"]["attributes"]["encoding-type"] == "csc_matrix"
-    assert (store / "shapes" / "cell_boundaries" / "shapes.parquet").is_file()
+    assert "spatial_index" in nodes["shapes/cell_boundaries"]["attributes"]  # tiled (SpatialData RFC 4 draft)
+    assert (store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet").is_file()
     images = [k for k in nodes if k.startswith("images/") and k.count("/") == 1]
     assert images, "no image written"
     for level in (k for k in nodes if k.startswith("images/") and k.count("/") == 2):
@@ -63,6 +64,11 @@ def test_the_store_holds_what_the_profiles_need(prepared):
 def test_spatialdata_reads_the_store_back(prepared):
     spatialdata = pytest.importorskip("spatialdata")
     folder, _ = prepared
-    sdata = spatialdata.read_zarr(folder / "sample.zarr", selection=("tables", "shapes"))
-    assert "table" in sdata.tables and "cell_boundaries" in sdata.shapes
-    assert sdata.tables["table"].n_obs == len(sdata.shapes["cell_boundaries"])
+    gpd = pytest.importorskip("geopandas")
+    # The tiled polygons are not read by released spatialdata: the table by
+    # it, the polygons as GeoParquet
+    sdata = spatialdata.read_zarr(folder / "sample.zarr", selection=("tables",))
+    polys = gpd.read_parquet(folder / "sample.zarr" / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet")
+    assert "table" in sdata.tables
+    assert sdata.tables["table"].n_obs == len(polys)
+    assert set(sdata.tables["table"].obs["cell_id"]) == set(polys.index)

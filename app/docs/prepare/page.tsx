@@ -5,6 +5,7 @@ import {
   CompareTable,
   DocHeader,
   DocSection,
+  Flow,
   Prose,
   Steps,
 } from "@/components/docs/doc-ui";
@@ -51,7 +52,7 @@ export default function PreparePage() {
 │   │                              placed among the cells by its scale and translation
 │   ├── points/molecules/          the molecules, straight from the transcripts table: a tiled
 │   │                              points element (docs/points-zarr-spec.md) streamed by view
-│   └── shapes/cell_boundaries/    the polygons, when you have them: one GeoParquet file
+│   └── shapes/cell_boundaries/    the polygons, when you have them: one GeoParquet file with a tile index
 ├── sources/                      the image folder and the transcripts table the store was made from
 └── mapping.json                   { "cells": "sample.zarr" }`}
         </pre>
@@ -314,7 +315,7 @@ OK   mapping.json: names the store only`}
                     {`sample/
 ├── Xenium.zarr/
 │   ├── tables/table/              counts (+ layers/X_csc), cell metadata, obsm/spatial in microns
-│   ├── shapes/cell_boundaries/    one GeoParquet each
+│   ├── shapes/cell_boundaries/    one GeoParquet each (the cells' with a tile index)
 │   ├── shapes/nucleus_boundaries/
 │   ├── images/morphology_focus/   1024² chunks, 6 levels
 │   └── points/molecules/          transcripts.parquet, tiled, flat on the cells' plane
@@ -398,7 +399,7 @@ OK   mapping.json: names the store only`}
                     {`sample/
 ├── region_R1.zarr/
 │   ├── tables/table/              counts without blanks, CSC; the metadata and categories as columns
-│   ├── shapes/cell_boundaries/    each cell's polygon on one z-plane (--z), one GeoParquet
+│   ├── shapes/cell_boundaries/    each cell's polygon on one z-plane (--z), one GeoParquet with a tile index
 │   └── points/molecules/          detected_transcripts, tiled, flat on the cells' plane
 └── mapping.json                   { "cells": "region_R1.zarr" }`}
                   </pre>
@@ -516,6 +517,127 @@ python scripts/prepare_visium.py outs/ sample/ --bins 8 16           # Visium HD
         />
       </DocSection>
 
+      <DocSection heading="Cell outlines" id="outlines">
+        <Prose>
+          <p>
+            Outlines are optional: without them each cell is a dot. They come
+            from the preparation scripts on this page, or from{" "}
+            <b>Upload &amp; process on server</b>, which runs the same scripts.
+            Whatever you start from, they end up as one element of the store.
+          </p>
+        </Prose>
+        <Flow
+          steps={[
+            {
+              title: "Polygons you have",
+              detail:
+                "A boundaries file in a Xenium or MERSCOPE export, or a shapes element in a SpatialData store",
+            },
+            {
+              title: "The preparation script",
+              detail:
+                "Keeps one polygon per cell, in the cells' coordinates, under the cells' own ids",
+            },
+            {
+              title: "shapes/cell_boundaries",
+              detail:
+                "One file of polygons in the store, sorted by position so the viewer reads only the part in view",
+            },
+            {
+              title: "In the viewer",
+              detail:
+                "Drawn when you zoom in below 2 mm, each in its cell's colour",
+            },
+          ]}
+        />
+        <CompareTable
+          headers={["What is read", "What is kept"]}
+          labelHeader="You start from"
+          rows={[
+            [
+              "Xenium export",
+              <span key="f">
+                <code>cell_boundaries.parquet</code> and{" "}
+                <code>nucleus_boundaries.parquet</code>
+              </span>,
+              "Both are written to the store; the cells' outlines are the ones drawn",
+            ],
+            [
+              "MERSCOPE export",
+              <span key="f">
+                <code>cell_boundaries.parquet</code>, the vpt polygons (
+                <code>EntityID</code>, <code>ZIndex</code>,{" "}
+                <code>Geometry</code>)
+              </span>,
+              <span key="k">
+                Each cell&apos;s polygon on one z-plane (<code>--z</code>, plane
+                3 unless you say otherwise). A cell with no polygon on that
+                plane stays a dot
+              </span>,
+            ],
+            [
+              "SpatialData store",
+              <span key="f">
+                A shapes element of polygons named <code>cell_boundaries</code>,{" "}
+                <code>cell_polygons</code>, <code>cells</code> or{" "}
+                <code>cells_polygons</code> (the first found, in that order)
+              </span>,
+              <span key="k">
+                Every polygon. Each takes its cell&apos;s colour when the table
+                is linked to the element (its <code>instance_key</code> column
+                holds the polygons&apos; ids); otherwise it is drawn grey
+              </span>,
+            ],
+          ]}
+        />
+        <CompareTable
+          headers={["What happens"]}
+          labelHeader="Not read as outlines today"
+          rows={[
+            ["GeoJSON polygons", "Left out; the cells are dots"],
+            [
+              "Boundaries as CSV",
+              <span key="c">
+                Left out, Xenium&apos;s <code>cell_boundaries.csv.gz</code>{" "}
+                included: keep the <code>.parquet</code> files of the export
+              </span>,
+            ],
+            [
+              "MERSCOPE per-field HDF5 boundaries",
+              <span key="h">
+                Left out; only <code>cell_boundaries.parquet</code> is read
+              </span>,
+            ],
+            ["Label masks", "Left out; they are not turned into polygons"],
+            [
+              "A polygons file beside your parts",
+              <span key="p">
+                Left out; <a href="#parts">From parts you already have</a> takes
+                no polygons
+              </span>,
+            ],
+          ]}
+        />
+        <Callout kind="note">
+          To use any of these, write the polygons into a SpatialData store as a
+          shapes element named <code>cell_boundaries</code>, then run{" "}
+          <code>prepare_folder.py</code> on the store as in the next section.
+          Unless the store&apos;s table is linked to that element, the outlines
+          are drawn grey instead of in each cell&apos;s colour.
+        </Callout>
+        <Prose>
+          <p>
+            For developers: the element follows SpatialData RFC 4, a draft,
+            which the released <code>spatialdata</code> library (0.8) does not
+            read yet. The polygons themselves are plain GeoParquet:{" "}
+            <code>
+              geopandas.read_parquet(&quot;sample.zarr/shapes/cell_boundaries/spatial/shapes.parquet&quot;)
+            </code>
+            .
+          </p>
+        </Prose>
+      </DocSection>
+
       <DocSection heading="A store you already have" id="repairs">
         <Prose>
           <p>
@@ -524,6 +646,9 @@ python scripts/prepare_visium.py outs/ sample/ --bins 8 16           # Visium HD
             repairs it in place: a shapes element stored as a directory of
             parquet parts, or in the geoarrow encoding, becomes one WKB file
             (the original stays beside it as <code>shapes.parquet.parts</code>);
+            the cells&apos; outlines get a tile index (SpatialData RFC 4, a
+            draft), so the viewer reads only the part in view — the released{" "}
+            <code>spatialdata</code> library does not read that element yet;
             image levels in chunks over 1024² are rewritten in 1024² chunks; and{" "}
             <code>--molecules-from-points</code> turns the store&apos;s own
             parquet points element into the tiled one the viewer streams. The
