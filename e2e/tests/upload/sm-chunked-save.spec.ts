@@ -25,8 +25,7 @@ test.describe("@upload pre-chunked molecules: Upload & Save", () => {
 
     await signInDev(page, `e2e-sm-chunked-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /single molecule/i }).first().click();
-    await page.locator("#sm-file-input-chunked").setInputFiles(CHUNKED);
+    await page.locator("#sc-file-input-folder").setInputFiles(CHUNKED);
     await page.waitForURL("**/sm-viewer/from-local", { timeout: 60_000 });
     await expect(page.locator(SELECTORS.smCanvas).first()).toBeVisible({ timeout: 60_000 });
 
@@ -48,8 +47,7 @@ test.describe("@upload pre-chunked molecules: Upload & Save", () => {
   test("a failed save keeps its message on screen until it is closed", async ({ page }) => {
     await signInDev(page, `e2e-sm-chunked-fail-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /single molecule/i }).first().click();
-    await page.locator("#sm-file-input-chunked").setInputFiles(CHUNKED);
+    await page.locator("#sc-file-input-folder").setInputFiles(CHUNKED);
     await page.waitForURL("**/sm-viewer/from-local", { timeout: 60_000 });
 
     // The server turns the upload down, as it might for a real reason
@@ -87,8 +85,7 @@ test.describe("@upload pre-chunked molecules: Upload & Save", () => {
   test("a save that fails after its dataset was made marks it FAILED", async ({ page }) => {
     await signInDev(page, `e2e-sm-chunked-late-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /single molecule/i }).first().click();
-    await page.locator("#sm-file-input-chunked").setInputFiles(CHUNKED);
+    await page.locator("#sc-file-input-folder").setInputFiles(CHUNKED);
     await page.waitForURL("**/sm-viewer/from-local", { timeout: 60_000 });
 
     // The files go up; finishing the upload is what fails

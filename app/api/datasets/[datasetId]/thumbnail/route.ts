@@ -16,7 +16,7 @@ function thumbKey(datasetId: string) {
  * the object from the app's S3 bucket so it works regardless of bucket privacy.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ datasetId: string }> },
 ) {
   const { datasetId } = await params;
@@ -29,8 +29,11 @@ export async function GET(
   return new Response(new Uint8Array(obj.body), {
     headers: {
       "Content-Type": obj.contentType || "image/jpeg",
-      // Short cache; the stored thumbnailUrl carries a ?v= cache-buster on change.
-      "Cache-Control": "public, max-age=300",
+      // The stored thumbnailUrl carries a ?v= that changes with the picture,
+      // so a versioned URL never goes stale; a bare one gets a short cache.
+      "Cache-Control": req.nextUrl.searchParams.has("v")
+        ? "public, max-age=31536000, immutable"
+        : "public, max-age=300",
     },
   });
 }

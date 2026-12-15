@@ -101,7 +101,7 @@ export async function loadLocalDataset(
   page: Page,
   ds: DatasetEntry,
 ): Promise<LoadTiming> {
-  const home = ds.dataType === "single_molecule" ? "/?mode=sm" : "/";
+  const home = "/";
   await page.goto(home, { waitUntil: "domcontentloaded" });
 
   const input = page.locator(fileInputSelector(ds.format));
@@ -286,7 +286,7 @@ export async function dragDropFile(page: Page, ds: DatasetEntry): Promise<number
   if (ds.format !== "h5ad" && ds.format !== "single-molecule") {
     throw new Error(`drag/drop only supported for single-file formats, not ${ds.format}`);
   }
-  const home = ds.dataType === "single_molecule" ? "/?mode=sm" : "/";
+  const home = "/";
   await page.goto(home, { waitUntil: "domcontentloaded" });
 
   const selector = fileInputSelector(ds.format);

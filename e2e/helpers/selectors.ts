@@ -9,23 +9,21 @@ import type { DatasetFormat } from "./databank";
 /**
  * File-input id for a given format (see components/file-upload.tsx).
  *
- * The homepage consolidated to two cards per pipeline:
- *  - single cell:    `h5ad` (single .h5ad file) + `folder` (auto-detects
- *    xenium / merscope / chunked / zarr / h5ad-in-folder from the dropped dir)
- *  - single molecule: `file` (parquet/csv, schema sniffed) + `chunked` (folder)
- * So every folder-based single-cell format goes through the one `folder` input,
- * and single-molecule parquet goes through the `file` input.
+ * The homepage has two cards, and each works out what it was given:
+ *  - `File`: an .h5ad (cells) or a .parquet / .csv molecule table
+ *  - `Folder`: xenium / merscope / chunked / zarr / h5ad-in-folder, or a
+ *    processed molecule folder
+ * The ids keep their old names (`sc-file-input-h5ad`, `sc-file-input-folder`).
  */
 export function fileInputSelector(format: DatasetFormat): string {
   switch (format) {
     case "h5ad":
+    case "single-molecule":
       return "#sc-file-input-h5ad";
     case "xenium":
     case "merscope":
     case "chunked":
       return "#sc-file-input-folder";
-    case "single-molecule":
-      return "#sm-file-input-file";
   }
 }
 
