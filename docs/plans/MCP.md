@@ -385,8 +385,9 @@ aliases match their values.
 Where the extension is downloaded (2026-12-14, user: AWS, not GitHub).
 GitHub's `releases/latest` is the site's release (v0.19.0 has no `.mcpb`),
 so the docs link 404'd. The extension now has its own folder,
-`s3://merfisheyes-bil/bil-psc-data2/claude-extension/`, which is public
-read. It holds one `merfisheyes-<v>.mcpb` per version (kept for
+`s3://merfisheyes-bil/bil-psc-zarr/.claude-extension/`, which is public
+read — a dot folder beside the stores and `.index/`, where the sync user
+may write (it may not write in `bil-psc-data2/`, the first choice). It holds one `merfisheyes-<v>.mcpb` per version (kept for
 rollback) and `latest.json` naming the current one.
 `merfisheyes.com/download/claude-extension` (`app/download/claude-extension/route.ts`,
 `lib/extension/download.ts`) redirects to the newest version, or to

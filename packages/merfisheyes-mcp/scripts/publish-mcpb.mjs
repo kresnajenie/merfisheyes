@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const S3 = (process.env.MCPB_S3 || "s3://merfisheyes-bil/bil-psc-data2/claude-extension").replace(/\/$/, "");
+const S3 = (process.env.MCPB_S3 || "s3://merfisheyes-bil/bil-psc-zarr/.claude-extension").replace(/\/$/, "");
 const pkgDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
 const apply = process.argv.includes("--apply");
