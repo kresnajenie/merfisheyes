@@ -24,26 +24,29 @@ import {
 
 /**
  * Explore's filter sidebar (docs/plans/METADATA.md steps 6 and 8): the
- * published index's facets — organism, tissue as a tree, genes measured or
- * expressed, age, technology, disease, sex, where the metadata comes from —
- * each value with how many datasets matching the other filters have it.
- * Counts come from /api/explore/facets; while that answers 404 (the index
- * search is off) nothing renders.
+ * published index's facets — organism, modality, tissue as a tree, genes
+ * measured or expressed, age, technology, images, disease, sex — each value
+ * with how many datasets matching the other filters have it. Counts come
+ * from /api/explore/facets; while that answers 404 (the index search is off)
+ * nothing renders.
  */
 
 type Change = (next: SidebarFilters) => void;
 
 const ACCENT = "accent-[hsl(var(--heroui-primary))]";
+const SECTION = "flex flex-col gap-0.5 border-t border-default-200 py-2";
 const HEADING =
-  "m-0 text-xs font-semibold uppercase tracking-wider text-default-500";
+  "m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-default-500";
+const ROW = "flex items-center gap-2 min-h-7 text-sm cursor-pointer";
 const LINK_BUTTON =
-  "self-start text-sm text-primary hover:underline py-1 cursor-pointer bg-transparent border-0 p-0";
+  "self-start text-xs text-primary hover:underline py-1 cursor-pointer bg-transparent border-0 p-0";
+const INPUT =
+  "h-8 rounded-small bg-default-100 border-0 px-2 text-sm text-foreground";
 
-const METADATA_LABELS: Record<string, string> = {
-  store: "Checked, in the dataset",
-  sddb: "SpatialData-DB's curation",
-  explore: "Site text, not checked",
-};
+/** A list longer than this scrolls inside its own box once expanded. */
+const SCROLL_AFTER = 15;
+/** Body systems shown before "Show all". */
+const TOP_SYSTEMS = 6;
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
@@ -101,15 +104,17 @@ function Count({ n }: { n: number }) {
   );
 }
 
-/** A facet as a checkbox list: the top values, the rest behind "Show more";
- * a chosen value always shows, even at zero. */
+/** A facet as a checkbox list: the top values, the rest behind "Show all",
+ * which opens the whole list in a box of its own that scrolls past
+ * SCROLL_AFTER rows (with a filter box), so the sidebar keeps its length.
+ * A chosen value always shows, even at zero. */
 function Checklist({
   title,
   facet,
   selected,
   onToggle,
   labelOf,
-  top = 6,
+  top = 5,
 }: {
   title: string;
   facet?: Facet;
@@ -119,56 +124,143 @@ function Checklist({
   top?: number;
 }) {
   const [all, setAll] = useState(false);
+  const [find, setFind] = useState("");
   const values = facet?.values ?? [];
   const chosen = new Set(selected ?? []);
   const missing = [...chosen]
     .filter((v) => !values.some((x) => x.value === v))
     .map((value) => ({ value, count: 0, label: undefined }));
   const list = [...missing, ...values];
-  const shown = all ? list : list.slice(0, Math.max(top, chosen.size));
+  const label = (v: { value: string; label?: string }) =>
+    labelOf ? labelOf(v.value, v.label) : (v.label ?? v.value);
+  const needle = find.trim().toLowerCase();
+  const shown = all
+    ? needle
+      ? list.filter((v) => label(v).toLowerCase().includes(needle))
+      : list
+    : [
+        ...list.filter((v) => chosen.has(v.value)),
+        ...list.filter((v) => !chosen.has(v.value)),
+      ].slice(0, Math.max(top, chosen.size));
+  const scrolls = all && list.length > SCROLL_AFTER;
 
   if (list.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-1 border-t border-default-200 py-3">
+    <section className={SECTION}>
       <h3 className={HEADING}>{title}</h3>
-      {shown.map((v) => (
-        <label
-          key={v.value}
-          className="flex items-center gap-2 min-h-8 text-sm cursor-pointer"
-        >
-          <input
-            checked={chosen.has(v.value)}
-            className={`w-4 h-4 ${ACCENT}`}
-            type="checkbox"
-            onChange={() => onToggle(v.value)}
-          />
-          <span
-            className={`flex-1 ${chosen.has(v.value) ? "font-semibold" : ""}`}
-          >
-            {labelOf ? labelOf(v.value, v.label) : (v.label ?? v.value)}
-          </span>
-          <Count n={v.count} />
-        </label>
-      ))}
-      {list.length > shown.length && (
+      {scrolls && (
+        <input
+          aria-label={`Find a ${title.toLowerCase()} value`}
+          className={`${INPUT} mb-1`}
+          placeholder={`Find in ${fmt(list.length)}…`}
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+        />
+      )}
+      <div
+        className={
+          scrolls
+            ? "max-h-[26.25rem] overflow-y-auto overscroll-contain rounded-small border border-default-200 px-2"
+            : ""
+        }
+      >
+        {shown.map((v) => (
+          <label key={v.value} className={ROW}>
+            <input
+              checked={chosen.has(v.value)}
+              className={`w-4 h-4 shrink-0 ${ACCENT}`}
+              type="checkbox"
+              onChange={() => onToggle(v.value)}
+            />
+            <span
+              className={`flex-1 min-w-0 truncate ${chosen.has(v.value) ? "font-semibold" : ""}`}
+              title={label(v)}
+            >
+              {label(v)}
+            </span>
+            <Count n={v.count} />
+          </label>
+        ))}
+        {all && shown.length === 0 && (
+          <p className="m-0 py-1 text-xs text-default-500">No match.</p>
+        )}
+      </div>
+      {!all && list.length > shown.length && (
         <button
           className={LINK_BUTTON}
           type="button"
           onClick={() => setAll(true)}
         >
-          Show {list.length - shown.length} more
+          Show all {fmt(list.length)}
         </button>
       )}
       {all && list.length > top && (
         <button
           className={LINK_BUTTON}
           type="button"
-          onClick={() => setAll(false)}
+          onClick={() => {
+            setAll(false);
+            setFind("");
+          }}
         >
           Show fewer
         </button>
       )}
+    </section>
+  );
+}
+
+/** A facet chosen one value at a time, as a row of chips; the chosen chip
+ * again clears it. */
+function ChipFacet({
+  title,
+  facet,
+  selected,
+  onPick,
+}: {
+  title: string;
+  facet?: Facet;
+  selected?: string;
+  onPick: (v: string | undefined) => void;
+}) {
+  const values = facet?.values ?? [];
+
+  if (values.length === 0 && !selected) return null;
+  const list = [
+    ...(selected && !values.some((v) => v.value === selected)
+      ? [{ value: selected, count: 0 }]
+      : []),
+    ...values,
+  ];
+
+  return (
+    <section className={SECTION}>
+      <h3 className={HEADING}>{title}</h3>
+      <div className="flex flex-wrap gap-1">
+        {list.map((v) => {
+          const on = selected === v.value;
+
+          return (
+            <button
+              key={v.value}
+              aria-pressed={on}
+              className={`inline-flex items-center gap-1 h-7 px-2 rounded-full text-xs border cursor-pointer ${
+                on
+                  ? "bg-primary text-primary-foreground border-primary font-semibold"
+                  : "bg-transparent border-default-300 text-foreground hover:bg-default-100"
+              }`}
+              type="button"
+              onClick={() => onPick(on ? undefined : v.value)}
+            >
+              {v.value}
+              <span className={`tabular-nums ${on ? "" : "text-default-500"}`}>
+                {fmt(v.count)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -198,12 +290,10 @@ function TissueBranch({
   node,
   chosen,
   onToggle,
-  depth,
 }: {
   node: TissueNode;
   chosen: Set<string>;
   onToggle: (v: string) => void;
-  depth: number;
 }) {
   const [open, setOpen] = useState(() =>
     node.children.some((c) => containsChosen(c, chosen)),
@@ -213,29 +303,30 @@ function TissueBranch({
 
   return (
     <li className="list-none">
-      <div className="flex items-center gap-1 min-h-8 text-sm">
+      <div className="flex items-center gap-1 min-h-7 text-sm">
         {node.children.length > 0 ? (
           <button
             aria-expanded={open}
             aria-label={`${open ? "Collapse" : "Expand"} ${node.name}`}
-            className="w-6 h-6 flex items-center justify-center text-default-500 bg-transparent border-0 p-0 cursor-pointer"
+            className="w-5 h-5 shrink-0 flex items-center justify-center text-default-500 bg-transparent border-0 p-0 cursor-pointer"
             type="button"
             onClick={() => setOpen(!open)}
           >
             <Chevron open={open} />
           </button>
         ) : (
-          <span className="w-6" />
+          <span className="w-5 shrink-0" />
         )}
-        <label className="flex flex-1 items-center gap-2 cursor-pointer">
+        <label className="flex flex-1 min-w-0 items-center gap-2 cursor-pointer">
           <input
             checked={chosen.has(node.name)}
-            className={`w-4 h-4 ${ACCENT}`}
+            className={`w-4 h-4 shrink-0 ${ACCENT}`}
             type="checkbox"
             onChange={() => onToggle(node.name)}
           />
           <span
-            className={`flex-1 ${chosen.has(node.name) ? "font-semibold" : ""}`}
+            className={`flex-1 min-w-0 truncate ${chosen.has(node.name) ? "font-semibold" : ""}`}
+            title={node.name}
           >
             {node.name}
           </span>
@@ -243,12 +334,11 @@ function TissueBranch({
         </label>
       </div>
       {open && node.children.length > 0 && (
-        <ul className="m-0 pl-5 border-l border-default-200 ml-3">
+        <ul className="m-0 pl-3 border-l border-default-200 ml-2.5">
           {kids.map((c) => (
             <TissueBranch
               key={c.name}
               chosen={chosen}
-              depth={depth + 1}
               node={c}
               onToggle={onToggle}
             />
@@ -279,33 +369,64 @@ function TissueTree({
   selected?: string[];
   onToggle: (v: string) => void;
 }) {
+  const [all, setAll] = useState(false);
   const chosen = new Set(selected ?? []);
 
   if (tree.length === 0) return null;
+  // The largest systems, and any holding a chosen tissue
+  const shown = all
+    ? tree
+    : tree.filter((n, i) => i < TOP_SYSTEMS || containsChosen(n, chosen));
 
   return (
-    <section className="flex flex-col gap-1 border-t border-default-200 py-3">
-      <h3 className={HEADING}>Tissue</h3>
-      <p className="m-0 text-xs text-default-500">
-        Choosing a tissue includes everything inside it.
-      </p>
+    <section className={SECTION}>
+      <h3
+        className={HEADING}
+        title="Choosing a tissue includes everything inside it"
+      >
+        Tissue
+      </h3>
       <ul className="m-0 p-0">
-        {tree.map((n) => (
+        {shown.map((n) => (
           <TissueBranch
             key={n.name}
             chosen={chosen}
-            depth={0}
             node={n}
             onToggle={onToggle}
           />
         ))}
       </ul>
+      {tree.length > shown.length && (
+        <button
+          className={LINK_BUTTON}
+          type="button"
+          onClick={() => setAll(true)}
+        >
+          Show all {tree.length} systems
+        </button>
+      )}
+      {all && tree.length > TOP_SYSTEMS && (
+        <button
+          className={LINK_BUTTON}
+          type="button"
+          onClick={() => setAll(false)}
+        >
+          Show fewer
+        </button>
+      )}
     </section>
   );
 }
 
-/** Genes: typed by prefix with suggestions, each measured, or detected in at
- * least a share of cells (one share for all the genes). */
+type Suggest =
+  | { state: "idle" }
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "done"; genes: { symbol: string; count: number }[] };
+
+/** Genes: a box that suggests symbols as you type (a dropdown under it,
+ * arrow keys and Enter to pick), each gene measured, or detected in at least
+ * a share of cells (one share for all the genes). */
 function GeneFilter({
   value,
   onChange,
@@ -318,22 +439,22 @@ function GeneFilter({
   const [expressed, setExpressed] = useState(pct > 0);
   const [share, setShare] = useState(pct > 0 ? pct : 5);
   const [text, setText] = useState("");
-  const [suggest, setSuggest] = useState<{ symbol: string; count: number }[]>(
-    [],
-  );
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [suggest, setSuggest] = useState<Suggest>({ state: "idle" });
   const scope = useMemo(
     () => sidebarParams({ ...value, genes: undefined }).toString(),
     [value],
   );
+  const prefix = text.trim();
 
   useEffect(() => {
-    const prefix = text.trim();
-
     if (prefix.length < 2) {
-      setSuggest([]);
+      setSuggest({ state: "idle" });
 
       return;
     }
+    setSuggest({ state: "loading" });
     const controller = new AbortController();
     const t = setTimeout(async () => {
       try {
@@ -342,9 +463,21 @@ function GeneFilter({
           { signal: controller.signal },
         );
 
-        if (res.ok) setSuggest(((await res.json()).genes ?? []).slice(0, 8));
-      } catch {
-        // superseded
+        if (!res.ok) throw new Error(String(res.status));
+        const taken = new Set(genes.map((g) => g.gene.toLowerCase()));
+        const list = (
+          ((await res.json()).genes ?? []) as {
+            symbol: string;
+            count: number;
+          }[]
+        )
+          .filter((g) => !taken.has(g.symbol.toLowerCase()))
+          .slice(0, 10);
+
+        setSuggest({ state: "done", genes: list });
+        setActive(0);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setSuggest({ state: "error" });
       }
     }, 150);
 
@@ -352,7 +485,8 @@ function GeneFilter({
       clearTimeout(t);
       controller.abort();
     };
-  }, [text, scope]);
+    // genes is read for "taken" only; a pick clears the text anyway
+  }, [prefix, scope]);
 
   const fraction = expressed ? share / 100 : 0;
   const set = (list: GeneCondition[]) =>
@@ -363,7 +497,7 @@ function GeneFilter({
     if (s && !genes.some((g) => g.gene.toLowerCase() === s.toLowerCase()))
       set([...genes, { gene: s, minFraction: fraction }]);
     setText("");
-    setSuggest([]);
+    setSuggest({ state: "idle" });
   };
   const setMode = (on: boolean, nextShare = share) => {
     setExpressed(on);
@@ -371,96 +505,152 @@ function GeneFilter({
     if (genes.length)
       set(genes.map((g) => ({ ...g, minFraction: on ? nextShare / 100 : 0 })));
   };
+  const options = suggest.state === "done" ? suggest.genes : [];
+  const showMenu = open && prefix.length >= 2 && suggest.state !== "idle";
 
   return (
-    <section className="flex flex-col gap-2 border-t border-default-200 py-3">
+    <section className={SECTION}>
       <h3 className={HEADING}>Genes</h3>
-      <label className="text-xs text-default-500" htmlFor="sidebar-gene">
-        Type the start of a gene symbol
-      </label>
-      <div className="flex flex-wrap items-center gap-1 rounded-medium bg-default-100 px-2 py-1 min-h-10">
-        {genes.map((g) => (
-          <span
-            key={g.gene}
-            className="inline-flex items-center gap-1 rounded-small bg-primary text-primary-foreground text-xs font-semibold pl-2"
-          >
-            {g.gene}
-            <button
-              aria-label={`Remove ${g.gene}`}
-              className="w-6 h-6 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer text-primary-foreground"
-              type="button"
-              onClick={() => set(genes.filter((x) => x !== g))}
+      <div className="relative">
+        <div className="flex flex-wrap items-center gap-1 rounded-small bg-default-100 px-2 py-0.5 min-h-8">
+          {genes.map((g) => (
+            <span
+              key={g.gene}
+              className="inline-flex items-center rounded-small bg-primary text-primary-foreground text-xs font-semibold pl-2"
             >
-              ×
-            </button>
-          </span>
-        ))}
-        <input
-          autoComplete="off"
-          className="flex-1 min-w-16 bg-transparent border-0 outline-none text-sm py-1"
-          id="sidebar-gene"
-          placeholder={genes.length ? "" : "e.g. gad"}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              add(text);
-            }
-          }}
-        />
-      </div>
-      {suggest.length > 0 && (
-        <ul
-          aria-label={`Genes starting with ${text.trim()}`}
-          className="m-0 p-1 rounded-medium border border-default-200 bg-content1"
-        >
-          {suggest.map((s) => (
-            <li key={s.symbol} className="list-none">
+              {g.gene}
               <button
-                className="w-full flex items-center gap-2 px-2 min-h-8 text-sm rounded-small hover:bg-default-100 bg-transparent border-0 cursor-pointer text-left"
+                aria-label={`Remove ${g.gene}`}
+                className="w-5 h-5 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer text-primary-foreground"
                 type="button"
-                onClick={() => add(s.symbol)}
+                onClick={() => set(genes.filter((x) => x !== g))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <input
+            aria-activedescendant={
+              showMenu && options[active]
+                ? `sidebar-gene-${options[active].symbol}`
+                : undefined
+            }
+            aria-autocomplete="list"
+            aria-controls="sidebar-gene-menu"
+            aria-expanded={showMenu}
+            aria-label="Gene symbol"
+            autoComplete="off"
+            className="flex-1 min-w-16 bg-transparent border-0 outline-none text-sm py-1"
+            id="sidebar-gene"
+            placeholder={genes.length ? "" : "Type a gene, e.g. Gad2"}
+            role="combobox"
+            value={text}
+            onBlur={() => setOpen(false)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && options.length) {
+                e.preventDefault();
+                setOpen(true);
+                setActive((a) => (a + 1) % options.length);
+              } else if (e.key === "ArrowUp" && options.length) {
+                e.preventDefault();
+                setActive((a) => (a - 1 + options.length) % options.length);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                add(
+                  showMenu && options[active] ? options[active].symbol : text,
+                );
+              } else if (e.key === "Escape") {
+                setOpen(false);
+              } else if (e.key === "Backspace" && !text && genes.length) {
+                set(genes.slice(0, -1));
+              }
+            }}
+          />
+        </div>
+        {showMenu && (
+          <ul
+            className="absolute left-0 right-0 top-full z-30 mt-1 m-0 p-1 max-h-72 overflow-y-auto rounded-medium border border-default-200 bg-content1 shadow-medium"
+            id="sidebar-gene-menu"
+            role="listbox"
+          >
+            {suggest.state === "loading" && (
+              <li className="list-none px-2 py-1.5 text-xs text-default-500">
+                Looking up genes…
+              </li>
+            )}
+            {suggest.state === "error" && (
+              <li className="list-none px-2 py-1.5 text-xs text-default-500">
+                Suggestions could not load. Press Enter to filter by &ldquo;
+                {prefix}&rdquo; as typed.
+              </li>
+            )}
+            {suggest.state === "done" && options.length === 0 && (
+              <li className="list-none px-2 py-1.5 text-xs text-default-500">
+                No measured gene starts with &ldquo;{prefix}&rdquo;.
+              </li>
+            )}
+            {options.map((s, i) => (
+              <li
+                key={s.symbol}
+                aria-selected={i === active}
+                className={`list-none flex items-center gap-2 px-2 min-h-7 text-sm rounded-small cursor-pointer ${
+                  i === active ? "bg-default-100" : ""
+                }`}
+                id={`sidebar-gene-${s.symbol}`}
+                role="option"
+                // mousedown, not click: the input's blur would close the menu
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  add(s.symbol);
+                }}
+                onMouseEnter={() => setActive(i)}
               >
                 <span className="flex-1 font-semibold">{s.symbol}</span>
                 <Count n={s.count} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div
-        aria-label="Gene filter"
-        className="grid grid-cols-2 gap-1 rounded-medium bg-default-100 p-1"
-        role="radiogroup"
-      >
-        {[
-          ["Measured", false],
-          ["Expressed", true],
-        ].map(([label, on]) => (
-          <button
-            key={String(label)}
-            aria-checked={expressed === on}
-            className={`h-8 rounded-small text-sm border-0 cursor-pointer ${
-              expressed === on
-                ? "bg-primary text-primary-foreground font-semibold"
-                : "bg-transparent"
-            }`}
-            role="radio"
-            type="button"
-            onClick={() => setMode(on as boolean)}
-          >
-            {label}
-          </button>
-        ))}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      {expressed && (
-        <>
-          <div className="flex items-center gap-2 text-sm">
-            <label htmlFor="sidebar-share">in at least</label>
+      <div className="mt-1 flex items-center gap-2 text-sm">
+        <div
+          aria-label="Gene filter"
+          className="inline-grid grid-cols-2 gap-0.5 rounded-small bg-default-100 p-0.5"
+          role="radiogroup"
+        >
+          {[
+            ["Measured", false],
+            ["Expressed", true],
+          ].map(([label, on]) => (
+            <button
+              key={String(label)}
+              aria-checked={expressed === on}
+              className={`h-7 px-2 rounded-small text-xs border-0 cursor-pointer ${
+                expressed === on
+                  ? "bg-primary text-primary-foreground font-semibold"
+                  : "bg-transparent"
+              }`}
+              role="radio"
+              type="button"
+              onClick={() => setMode(on as boolean)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {expressed && (
+          <label
+            className="flex items-center gap-1 text-xs"
+            title="Known for about 7,100 datasets; the results say how many could not be checked"
+          >
+            ≥
             <input
-              className="w-16 h-8 rounded-small bg-default-100 border-0 px-2 text-sm tabular-nums"
-              id="sidebar-share"
+              className="w-12 h-7 rounded-small bg-default-100 border-0 px-1 text-xs tabular-nums"
               max={100}
               min={1}
               type="number"
@@ -474,14 +664,10 @@ function GeneFilter({
                 setMode(true, n);
               }}
             />
-            <span>% of cells</span>
-          </div>
-          <p className="m-0 text-xs text-default-500">
-            Known for about 7,100 datasets; ones that measure a gene but have no
-            per-cell counts are left out, and the results say how many.
-          </p>
-        </>
-      )}
+            % of cells
+          </label>
+        )}
+      </div>
     </section>
   );
 }
@@ -493,11 +679,9 @@ type Unit = keyof typeof UNITS;
 function AgeFilter({
   value,
   onChange,
-  recorded,
 }: {
   value: SidebarFilters;
   onChange: Change;
-  recorded?: number;
 }) {
   const [unit, setUnit] = useState<Unit>("weeks");
   const show = (d?: number) =>
@@ -526,101 +710,38 @@ function AgeFilter({
   }, [from, to, unit]);
 
   return (
-    <section className="flex flex-col gap-2 border-t border-default-200 py-3">
+    <section className={SECTION}>
       <h3 className={HEADING}>Age</h3>
-      <div className="grid grid-cols-3 gap-2 items-end">
-        <label className="flex flex-col gap-1 text-xs text-default-500">
-          From
-          <input
-            className="h-9 rounded-small bg-default-100 border-0 px-2 text-sm text-foreground"
-            inputMode="decimal"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-default-500">
-          To
-          <input
-            className="h-9 rounded-small bg-default-100 border-0 px-2 text-sm text-foreground"
-            inputMode="decimal"
-            placeholder="any"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-default-500">
-          Unit
-          <select
-            className="h-9 rounded-small bg-default-100 border-0 px-1 text-sm text-foreground"
-            value={unit}
-            onChange={(e) => setUnit(e.target.value as Unit)}
-          >
-            {Object.keys(UNITS).map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {recorded !== undefined && (
-        <p className="m-0 text-xs text-default-500">
-          {fmt(recorded)} matching datasets record an age; the others are left
-          out while an age is set.
-        </p>
-      )}
-    </section>
-  );
-}
-
-/** A facet chosen one value at a time ("any" or one), with counts. */
-function RadioFacet({
-  title,
-  name,
-  facet,
-  selected,
-  onPick,
-}: {
-  title: string;
-  name: string;
-  facet?: Facet;
-  selected?: string;
-  onPick: (v: string | undefined) => void;
-}) {
-  const values = facet?.values ?? [];
-
-  if (values.length === 0 && !selected) return null;
-  const list = [
-    { value: "", count: undefined as number | undefined },
-    ...(selected && !values.some((v) => v.value === selected)
-      ? [{ value: selected, count: 0 }]
-      : []),
-    ...values,
-  ];
-
-  return (
-    <section className="flex flex-col gap-1 border-t border-default-200 py-3">
-      <h3 className={HEADING}>{title}</h3>
-      {list.map((v) => (
-        <label
-          key={v.value || "any"}
-          className="flex items-center gap-2 min-h-8 text-sm cursor-pointer"
+      <div className="grid grid-cols-[1fr_1fr_auto] gap-1">
+        <input
+          aria-label="Age from"
+          className={`${INPUT} min-w-0`}
+          inputMode="decimal"
+          placeholder="from"
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+        />
+        <input
+          aria-label="Age to"
+          className={`${INPUT} min-w-0`}
+          inputMode="decimal"
+          placeholder="to"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+        />
+        <select
+          aria-label="Age unit"
+          className={`${INPUT} px-1`}
+          value={unit}
+          onChange={(e) => setUnit(e.target.value as Unit)}
         >
-          <input
-            checked={(selected ?? "") === v.value}
-            className={`w-4 h-4 ${ACCENT}`}
-            name={name}
-            type="radio"
-            onChange={() => onPick(v.value || undefined)}
-          />
-          <span
-            className={`flex-1 ${(selected ?? "") === v.value && v.value ? "font-semibold" : ""}`}
-          >
-            {v.value || "any"}
-          </span>
-          {v.count !== undefined && <Count n={v.count} />}
-        </label>
-      ))}
+          {Object.keys(UNITS).map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
+      </div>
     </section>
   );
 }
@@ -641,7 +762,7 @@ function SidebarPanel({
       aria-busy={loading}
       className={`flex flex-col ${loading ? "opacity-70" : ""}`}
     >
-      <div className="flex items-center justify-between pb-2">
+      <div className="flex items-center justify-between pb-1">
         <h2 className="m-0 text-base font-semibold">Filters</h2>
         {hasSidebar(value) && (
           <button
@@ -664,9 +785,8 @@ function SidebarPanel({
           onChange({ ...value, organism: toggle(value.organism, v) })
         }
       />
-      <RadioFacet
+      <ChipFacet
         facet={facets?.modality}
-        name="sidebar-modality"
         selected={value.modality}
         title="Modality"
         onPick={(v) => onChange({ ...value, modality: v })}
@@ -679,11 +799,7 @@ function SidebarPanel({
         }
       />
       <GeneFilter value={value} onChange={onChange} />
-      <AgeFilter
-        recorded={facets?.age.recorded}
-        value={value}
-        onChange={onChange}
-      />
+      <AgeFilter value={value} onChange={onChange} />
       <Checklist
         facet={facets?.technology}
         selected={value.technology}
@@ -711,21 +827,11 @@ function SidebarPanel({
           onChange({ ...value, disease: toggle(value.disease, v) })
         }
       />
-      <RadioFacet
+      <ChipFacet
         facet={facets?.sex}
-        name="sidebar-sex"
         selected={value.sex}
         title="Sex"
         onPick={(v) => onChange({ ...value, sex: v as SidebarFilters["sex"] })}
-      />
-      <Checklist
-        facet={facets?.metadataFrom}
-        labelOf={(v) => METADATA_LABELS[v] ?? v}
-        selected={value.metadataFrom}
-        title="Where the metadata comes from"
-        onToggle={(v) =>
-          onChange({ ...value, metadataFrom: toggle(value.metadataFrom, v) })
-        }
       />
     </div>
   );
@@ -767,7 +873,7 @@ export function IndexSidebar({
     <>
       <aside
         aria-label="Filters"
-        className="hidden lg:block w-72 shrink-0 self-start sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2"
+        className="hidden lg:block w-64 shrink-0 self-start sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2"
       >
         {panel}
       </aside>
