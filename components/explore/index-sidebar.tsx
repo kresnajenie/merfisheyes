@@ -6,7 +6,7 @@ import type {
   TissueNode,
 } from "@/lib/explore/index-facets";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@heroui/button";
 import {
   Drawer,
@@ -15,6 +15,7 @@ import {
   DrawerHeader,
 } from "@heroui/drawer";
 
+import { glassPanel } from "@/components/primitives";
 import {
   type GeneCondition,
   type SidebarFilters,
@@ -28,7 +29,7 @@ import {
  * expressed, age, technology, disease, sex, where the metadata comes from —
  * each value with how many datasets matching the other filters have it.
  * Counts come from /api/explore/facets; while that answers 404 (the index
- * search is off) nothing renders.
+ * search is off) only what the page passes in (`top`, `fallback`) renders.
  */
 
 type Change = (next: SidebarFilters) => void;
@@ -46,6 +47,15 @@ const METADATA_LABELS: Record<string, string> = {
 };
 
 const fmt = (n: number) => n.toLocaleString("en-US");
+
+/** A label over a run of facets ("Biology", "Data"). */
+export function SidebarGroup({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 mt-4 text-[11px] font-medium uppercase tracking-[0.12em] text-default-400">
+      {children}
+    </p>
+  );
+}
 
 /** Facet counts for `value`, refetched (debounced, the stale one aborted)
  * as it changes; `enabled` false when the index search is off. */
@@ -630,11 +640,21 @@ function SidebarPanel({
   onChange,
   facets,
   loading,
+  enabled,
+  top,
+  fallback,
+  otherActive,
+  onClearOther,
 }: {
   value: SidebarFilters;
   onChange: Change;
   facets: SidebarFacets | null;
   loading: boolean;
+  enabled: boolean | null;
+  top?: ReactNode;
+  fallback?: ReactNode;
+  otherActive?: boolean;
+  onClearOther?: () => void;
 }) {
   return (
     <div
@@ -643,108 +663,134 @@ function SidebarPanel({
     >
       <div className="flex items-center justify-between pb-2">
         <h2 className="m-0 text-base font-semibold">Filters</h2>
-        {hasSidebar(value) && (
+        {(hasSidebar(value) || otherActive) && (
           <button
             className={LINK_BUTTON}
             type="button"
-            onClick={() => onChange({})}
+            onClick={() => {
+              onChange({});
+              onClearOther?.();
+            }}
           >
             Clear all
           </button>
         )}
       </div>
-      {facets?.unknown && (
-        <p className="m-0 mb-2 text-xs text-warning">{facets.unknown}</p>
+      {top}
+      {enabled === false && fallback}
+      {enabled && (
+        <>
+          {facets?.unknown && (
+            <p className="m-0 mb-2 text-xs text-warning">{facets.unknown}</p>
+          )}
+          <GeneFilter value={value} onChange={onChange} />
+          <SidebarGroup>Biology</SidebarGroup>
+          <Checklist
+            facet={facets?.organism}
+            selected={value.organism}
+            title="Organism"
+            onToggle={(v) =>
+              onChange({ ...value, organism: toggle(value.organism, v) })
+            }
+          />
+          <TissueTree
+            selected={value.tissue}
+            tree={facets?.tissue.tree ?? []}
+            onToggle={(v) =>
+              onChange({ ...value, tissue: toggle(value.tissue, v) })
+            }
+          />
+          <Checklist
+            facet={facets?.disease}
+            selected={value.disease}
+            title="Disease"
+            onToggle={(v) =>
+              onChange({ ...value, disease: toggle(value.disease, v) })
+            }
+          />
+          <RadioFacet
+            facet={facets?.sex}
+            name="sidebar-sex"
+            selected={value.sex}
+            title="Sex"
+            onPick={(v) =>
+              onChange({ ...value, sex: v as SidebarFilters["sex"] })
+            }
+          />
+          <AgeFilter
+            recorded={facets?.age.recorded}
+            value={value}
+            onChange={onChange}
+          />
+          <SidebarGroup>Data</SidebarGroup>
+          <Checklist
+            facet={facets?.technology}
+            selected={value.technology}
+            title="Technology"
+            onToggle={(v) =>
+              onChange({ ...value, technology: toggle(value.technology, v) })
+            }
+          />
+          <RadioFacet
+            facet={facets?.modality}
+            name="sidebar-modality"
+            selected={value.modality}
+            title="Modality"
+            onPick={(v) => onChange({ ...value, modality: v })}
+          />
+          <Checklist
+            facet={facets?.image}
+            selected={value.images}
+            title="Images"
+            onToggle={(v) =>
+              onChange({
+                ...value,
+                images: toggle(value.images, v) as SidebarFilters["images"],
+              })
+            }
+          />
+          <Checklist
+            facet={facets?.metadataFrom}
+            labelOf={(v) => METADATA_LABELS[v] ?? v}
+            selected={value.metadataFrom}
+            title="Where the metadata comes from"
+            onToggle={(v) =>
+              onChange({
+                ...value,
+                metadataFrom: toggle(value.metadataFrom, v),
+              })
+            }
+          />
+        </>
       )}
-      <Checklist
-        facet={facets?.organism}
-        selected={value.organism}
-        title="Organism"
-        onToggle={(v) =>
-          onChange({ ...value, organism: toggle(value.organism, v) })
-        }
-      />
-      <RadioFacet
-        facet={facets?.modality}
-        name="sidebar-modality"
-        selected={value.modality}
-        title="Modality"
-        onPick={(v) => onChange({ ...value, modality: v })}
-      />
-      <TissueTree
-        selected={value.tissue}
-        tree={facets?.tissue.tree ?? []}
-        onToggle={(v) =>
-          onChange({ ...value, tissue: toggle(value.tissue, v) })
-        }
-      />
-      <GeneFilter value={value} onChange={onChange} />
-      <AgeFilter
-        recorded={facets?.age.recorded}
-        value={value}
-        onChange={onChange}
-      />
-      <Checklist
-        facet={facets?.technology}
-        selected={value.technology}
-        title="Technology"
-        onToggle={(v) =>
-          onChange({ ...value, technology: toggle(value.technology, v) })
-        }
-      />
-      <Checklist
-        facet={facets?.image}
-        selected={value.images}
-        title="Images"
-        onToggle={(v) =>
-          onChange({
-            ...value,
-            images: toggle(value.images, v) as SidebarFilters["images"],
-          })
-        }
-      />
-      <Checklist
-        facet={facets?.disease}
-        selected={value.disease}
-        title="Disease"
-        onToggle={(v) =>
-          onChange({ ...value, disease: toggle(value.disease, v) })
-        }
-      />
-      <RadioFacet
-        facet={facets?.sex}
-        name="sidebar-sex"
-        selected={value.sex}
-        title="Sex"
-        onPick={(v) => onChange({ ...value, sex: v as SidebarFilters["sex"] })}
-      />
-      <Checklist
-        facet={facets?.metadataFrom}
-        labelOf={(v) => METADATA_LABELS[v] ?? v}
-        selected={value.metadataFrom}
-        title="Where the metadata comes from"
-        onToggle={(v) =>
-          onChange({ ...value, metadataFrom: toggle(value.metadataFrom, v) })
-        }
-      />
     </div>
   );
 }
 
 /**
- * The sidebar beside Explore's grid on wide screens, and a "Filters" button
- * opening the same panel in a drawer on narrow ones. Renders nothing while
- * the index search is off.
+ * Explore's filter panel: beside the grid on wide screens, and a "Filters"
+ * button opening the same panel in a drawer on narrow ones. `top` is drawn
+ * first in either case (the source, the gene search); the index's facets
+ * follow when the index search is on, `fallback` when it is off.
  */
 export function IndexSidebar({
   value,
   onChange,
   onEnabled,
+  top,
+  fallback,
+  otherActive = false,
+  onClearOther,
 }: {
   value: SidebarFilters;
   onChange: Change;
   /** Told once whether the index search is on (the page lays out for it). */
   onEnabled?: (on: boolean) => void;
+  top?: ReactNode;
+  fallback?: ReactNode;
+  /** A filter outside the index's own is set: "Clear all" shows for it too. */
+  otherActive?: boolean;
+  onClearOther?: () => void;
 }) {
   const { facets, enabled, loading } = useFacets(value);
   const [drawer, setDrawer] = useState(false);
@@ -753,13 +799,17 @@ export function IndexSidebar({
     if (enabled !== null) onEnabled?.(enabled);
   }, [enabled, onEnabled]);
 
-  if (!enabled) return null;
   const panel = (
     <SidebarPanel
+      enabled={enabled}
       facets={facets}
+      fallback={fallback}
       loading={loading}
+      otherActive={otherActive}
+      top={top}
       value={value}
       onChange={onChange}
+      onClearOther={onClearOther}
     />
   );
 
@@ -767,13 +817,13 @@ export function IndexSidebar({
     <>
       <aside
         aria-label="Filters"
-        className="hidden lg:block w-72 shrink-0 self-start sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2"
+        className={`${glassPanel()} hidden lg:block w-72 shrink-0 self-start sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto p-4`}
       >
         {panel}
       </aside>
       <div className="lg:hidden mb-4">
         <Button size="sm" variant="flat" onPress={() => setDrawer(true)}>
-          Filters{hasSidebar(value) ? " (on)" : ""}
+          Filters{hasSidebar(value) || otherActive ? " (on)" : ""}
         </Button>
         <Drawer
           isOpen={drawer}

@@ -3,32 +3,28 @@
 import type { CatalogDatasetItem, CatalogDatasetEntry } from "./types";
 
 import { Button } from "@heroui/button";
-import { Card, CardBody } from "@heroui/card";
-import { Chip } from "@heroui/chip";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { METADATA_LABELS } from "./metadata-labels";
 
-import { datasetKind, type DatasetKind } from "@/lib/datasets/kind";
+import { glassPanel, title } from "@/components/primitives";
+import { KIND_LABEL, datasetKind, type DatasetKind } from "@/lib/datasets/kind";
 import { entryHref } from "@/lib/explore/links";
+import { cardThumbnailUrl } from "@/lib/sddb/thumbnail";
 
-const COLOR_STYLES = {
-  blue: {
-    border: "border-blue-500/30 hover:border-blue-400",
-    bg: "hover:bg-blue-500/10",
-    accent: "bg-blue-500",
-    text: "text-blue-400",
-    arrow: "text-blue-400/50 group-hover:text-blue-400",
-  },
-  purple: {
-    border: "border-purple-500/30 hover:border-purple-400",
-    bg: "hover:bg-purple-500/10",
-    accent: "bg-purple-500",
-    text: "text-purple-400",
-    arrow: "text-purple-400/50 group-hover:text-purple-400",
-  },
+const PANEL = `${glassPanel()} p-5`;
+const PANEL_HEADING =
+  "m-0 mb-3 text-[11px] font-medium uppercase tracking-[0.12em] text-default-400";
+const KIND_DOT: Record<DatasetKind, string> = {
+  single_cell: "bg-blue-500",
+  single_molecule: "bg-purple-500",
+  image: "bg-default-400",
 };
+/** Shown in the header's byline or tags, so not repeated under Details. */
+const IN_HEADER = new Set(["cardUrl"]);
+
+const fmt = (n: number) => n.toLocaleString("en-US");
 
 /**
  * Label for the external-source button. This used to read "View on BIL"
@@ -64,88 +60,135 @@ function entryThumbnailSrc(entry: CatalogDatasetEntry): string | null {
   return entry.thumbnailUrl;
 }
 
-function EntryCard({
+/** What scripts/prepare.py records beside a store it wrote. */
+interface StoreStats {
+  cells?: number;
+  genes?: number;
+  molecules?: number;
+  molecule_genes?: number;
+  dims?: number;
+  images?: string[];
+  de_stats?: string[];
+}
+
+/** The `stats.json` beside a store (`<folder>/<name>.zarr`), when there is
+ * one: our own pipeline writes it, other stores do not have it. */
+function useStoreStats(entry: CatalogDatasetEntry | undefined) {
+  const [stats, setStats] = useState<StoreStats | null>(null);
+  const url =
+    entry?.datasetType === "spatialdata" && entry.s3BaseUrl
+      ? entry.s3BaseUrl.replace(/\/+$/, "").replace(/[^/]+$/, "stats.json")
+      : null;
+
+  useEffect(() => {
+    setStats(null);
+    if (!url) return;
+    let live = true;
+
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => live && setStats(j))
+      .catch(() => {});
+
+    return () => {
+      live = false;
+    };
+  }, [url]);
+
+  return stats;
+}
+
+function HoldsRow({
+  dot,
+  name,
+  detail,
+  value,
+}: {
+  dot: string;
+  name: string;
+  detail?: string;
+  value?: string;
+}) {
+  return (
+    <div className="flex items-center gap-3 border-t border-white/10 py-2.5 first:border-t-0">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-sm font-medium">{name}</p>
+        {detail && <p className="m-0 text-xs text-default-500">{detail}</p>}
+      </div>
+      {value && (
+        <span className="text-sm font-medium tabular-nums">{value}</span>
+      )}
+    </div>
+  );
+}
+
+/** One part of a dataset with several: picture, name, what it is, Open. */
+function EntryRow({
   entry,
-  color,
-  large,
+  showKind,
   onSelect,
   actions,
 }: {
   entry: CatalogDatasetEntry;
-  color: "blue" | "purple";
-  large?: boolean;
+  /** Say what the part is: only where a dataset's parts differ in kind. */
+  showKind: boolean;
   onSelect?: (entry: CatalogDatasetEntry) => void;
-  /** Overlay controls (e.g. an owner's Remove button), top-right of the card. */
+  /** Controls beside the row (e.g. an owner's Remove button). */
   actions?: React.ReactNode;
 }) {
-  const s = COLOR_STYLES[color];
-  const className = `group rounded-xl border ${s.border} ${s.bg} overflow-hidden transition-all block w-full text-left`;
+  const kind = datasetKind(entry.datasetType);
   const thumbSrc = entryThumbnailSrc(entry);
+  const className =
+    "glass group flex w-full min-w-0 flex-1 items-center gap-4 rounded-2xl p-2 pr-4 text-left transition-colors hover:border-white/50";
   const body = (
     <>
-      {thumbSrc ? (
-        <div
-          className={`relative w-full ${large ? "aspect-[4/3]" : "aspect-[16/10]"} bg-default-100`}
-        >
+      <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-xl bg-default-200/30">
+        {thumbSrc && (
           <img
-            alt={entry.label}
-            className="w-full h-full object-cover"
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+            loading="lazy"
             src={thumbSrc}
             onError={(e) => {
-              // Dataset has no thumbnail (proxy 404s) — collapse to the
-              // accent strip instead of a broken-image icon.
-              e.currentTarget.parentElement!.style.display = "none";
+              e.currentTarget.style.display = "none";
             }}
           />
-          <div
-            className={`absolute top-2 left-2 w-2 h-2 rounded-full ${s.accent}`}
-          />
-        </div>
-      ) : (
-        <div className={`w-full ${large ? "h-2" : "h-1"} ${s.accent}`} />
-      )}
-      <div
-        className={`flex items-center justify-between gap-2 ${large ? "px-4 py-3" : "px-3 py-2.5"}`}
-      >
-        <span
-          className={`${large ? "text-base font-medium" : "text-sm"} truncate`}
-        >
-          {entry.label}
-        </span>
-        <svg
-          className={`w-3.5 h-3.5 shrink-0 transition-colors ${s.arrow}`}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          viewBox="0 0 24 24"
-        >
-          <path
-            d="M13 7l5 5-5 5M6 12h12"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        )}
       </div>
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-sm font-semibold">{entry.label}</p>
+        {showKind && (
+          <p className="m-0 mt-0.5 flex items-center gap-2 text-xs text-default-500">
+            <span className={`h-2 w-2 rounded-full ${KIND_DOT[kind]}`} />
+            {entry.datasetType === "spatialdata"
+              ? "SpatialData store"
+              : KIND_LABEL[kind]}
+          </p>
+        )}
+      </div>
+      <span className="shrink-0 text-sm text-default-500 group-hover:text-foreground">
+        Open →
+      </span>
     </>
   );
 
-  const card = onSelect ? (
-    <button className={className} type="button" onClick={() => onSelect(entry)}>
-      {body}
-    </button>
-  ) : (
-    <a className={className} href={getEntryHref(entry)}>
-      {body}
-    </a>
-  );
-
-  if (!actions) return card;
-
-  // Overlay is a sibling of the link/button so clicking it doesn't navigate.
   return (
-    <div className="relative">
-      {card}
-      <div className="absolute top-2 right-2 z-10">{actions}</div>
+    <div className="flex items-center gap-2">
+      {onSelect ? (
+        <button
+          className={`${className} cursor-pointer`}
+          type="button"
+          onClick={() => onSelect(entry)}
+        >
+          {body}
+        </button>
+      ) : (
+        <a className={className} href={getEntryHref(entry)}>
+          {body}
+        </a>
+      )}
+      {actions}
     </div>
   );
 }
@@ -174,201 +217,344 @@ export function DatasetDetailPage({
 }: Props) {
   const router = useRouter();
   const [showAllGenes, setShowAllGenes] = useState(false);
+  const [geneFind, setGeneFind] = useState("");
+  const [partFind, setPartFind] = useState("");
+  const [copied, setCopied] = useState(false);
 
   const metadata = (dataset.metadata ?? {}) as Record<string, unknown>;
   const genes = dataset.genes ?? [];
-  // Grouped by kind, so a SpatialData store sits with the cells and an image
-  // gets its own row instead of being dropped.
-  const byKind = (kind: DatasetKind) =>
-    dataset.entries.filter((e) => datasetKind(e.datasetType) === kind);
-  const scEntries = byKind("single_cell");
-  const smEntries = byKind("single_molecule");
-  const imageEntries = byKind("image");
+  const entries = dataset.entries;
+  const only = entries.length === 1 ? entries[0] : undefined;
+  const stats = useStoreStats(only);
+  const picture =
+    cardThumbnailUrl(dataset) ?? (only ? entryThumbnailSrc(only) : null);
 
-  const displayGenes = showAllGenes ? genes : genes.slice(0, 50);
+  const byline = [
+    metadata.investigator,
+    metadata.institution,
+    metadata.publicationYear,
+  ]
+    .filter(Boolean)
+    .map(String);
+  const tags = [
+    dataset.species,
+    dataset.tissue,
+    metadata.sex,
+    metadata.age,
+    dataset.source === "sddb" && "SpatialData-DB",
+    dataset.bilCode && "Brain Image Library",
+  ]
+    .filter(Boolean)
+    .map(String);
+
+  const kinds = (["single_cell", "single_molecule", "image"] as const)
+    .map((kind) => ({
+      kind,
+      n: entries.filter((e) => datasetKind(e.datasetType) === kind).length,
+    }))
+    .filter((k) => k.n > 0);
+
+  const needle = geneFind.trim().toLowerCase();
+  const foundGenes = needle
+    ? genes.filter((g) => g.toLowerCase().includes(needle))
+    : genes;
+  const displayGenes =
+    showAllGenes || needle ? foundGenes : foundGenes.slice(0, 50);
+  const parts = partFind.trim()
+    ? entries.filter((e) =>
+        e.label.toLowerCase().includes(partFind.trim().toLowerCase()),
+      )
+    : entries;
+  const details = Object.entries(metadata).filter(
+    ([key, value]) => value && !IN_HEADER.has(key),
+  );
 
   return (
-    <div className="space-y-4">
-      {/* Back button */}
-      <Button
-        className="text-default-500"
-        size="sm"
-        variant="light"
-        onPress={() => (onBack ? onBack() : router.push("/explore"))}
-      >
-        {backLabel}
-      </Button>
-
-      {/* Header */}
-      <div className="space-y-2">
-        {headerActions && (
-          <div className="flex flex-wrap justify-end gap-2">
-            {headerActions}
-          </div>
-        )}
-        <div className="flex items-start gap-2 flex-wrap">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button
+          className="text-default-500"
+          size="sm"
+          variant="light"
+          onPress={() => (onBack ? onBack() : router.push("/explore"))}
+        >
+          {backLabel}
+        </Button>
+        <div className="flex flex-wrap items-center gap-2">
           {dataset.bilCode && (
-            <Chip color="secondary" size="sm" variant="flat">
-              {dataset.bilCode}
-            </Chip>
-          )}
-          {dataset.species && (
-            <Chip color="primary" size="sm" variant="flat">
-              {dataset.species}
-            </Chip>
-          )}
-          {dataset.tissue && (
-            <Chip size="sm" variant="flat">
-              {dataset.tissue}
-            </Chip>
-          )}
-          {dataset.platform && (
-            <Chip size="sm" variant="flat">
-              {dataset.platform}
-            </Chip>
-          )}
-          {dataset.license && (
-            <Chip
-              color={dataset.licenseNoncommercial ? "warning" : "default"}
-              size="sm"
-              title="Licence"
-              variant="bordered"
+            <button
+              className="glass cursor-pointer rounded-full px-3 py-1 font-mono text-xs"
+              title="Copy the Brain Image Library code"
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(dataset.bilCode!);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
             >
-              {dataset.license}
-            </Chip>
+              {copied ? "Copied" : dataset.bilCode}
+            </button>
           )}
+          {headerActions}
         </div>
-        <h1 className="text-2xl font-bold">{dataset.title}</h1>
-        {metadata.investigator ? (
-          <p className="text-default-500 text-lg">
-            {String(metadata.investigator)}
-            {metadata.institution ? (
-              <span className="text-default-400">
-                {" "}
-                — {String(metadata.institution)}
+      </div>
+
+      <div>
+        {dataset.platform && (
+          <p className="m-0 mb-1 text-sm font-medium">
+            <span className={title({ color: "violet", size: "sm" })}>
+              <span className="text-sm">{dataset.platform}</span>
+            </span>
+          </p>
+        )}
+        <h1 className="m-0 text-3xl font-semibold leading-tight">
+          {dataset.title}
+        </h1>
+        {byline.length > 0 && (
+          <p className="m-0 mt-2 text-default-500">{byline.join(" · ")}</p>
+        )}
+        {(tags.length > 0 || dataset.license) && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {tags.map((t) => (
+              <span
+                key={t}
+                className="glass rounded-full px-3 py-0.5 text-xs text-default-600"
+              >
+                {t}
               </span>
-            ) : null}
-          </p>
-        ) : null}
-        {dataset.description && (
-          <p className="text-default-400 leading-relaxed">
-            {dataset.description}
-          </p>
+            ))}
+            {dataset.license && (
+              <span
+                className={`glass rounded-full px-3 py-0.5 text-xs ${
+                  dataset.licenseNoncommercial
+                    ? "text-warning"
+                    : "text-default-600"
+                }`}
+                title="Licence"
+              >
+                {dataset.license}
+              </span>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Entries — full-width horizontal sections: SC rows first, SM below.
-          Each section flows its cards in responsive rows so projects with
-          many datasets of one type use the whole page width instead of a
-          single narrow column. */}
-      {scEntries.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-medium text-default-500 uppercase tracking-wider">
-            Single Cell{scEntries.length > 1 ? ` (${scEntries.length})` : ""}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {scEntries.map((entry) => (
-              <EntryCard
-                key={entry.id}
-                large
-                actions={entryActions?.(entry)}
-                color="blue"
-                entry={entry}
-                onSelect={onSelectEntry}
+      <div
+        className={`grid grid-cols-1 gap-5 ${picture || only ? "lg:grid-cols-[1.15fr_1fr]" : ""}`}
+      >
+        {(picture || only) && (
+          <div className="relative min-h-72 overflow-hidden rounded-3xl border border-white/10 bg-default-200/20">
+            {picture && (
+              <img
+                alt={dataset.title}
+                className="absolute inset-0 h-full w-full object-cover"
+                src={picture}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
               />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {smEntries.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-medium text-default-500 uppercase tracking-wider">
-            Single Molecule ({smEntries.length})
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
-            {smEntries.map((entry) => (
-              <EntryCard
-                key={entry.id}
-                actions={entryActions?.(entry)}
-                color="purple"
-                entry={entry}
-                onSelect={onSelectEntry}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {imageEntries.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-medium text-default-500 uppercase tracking-wider">
-            Image{imageEntries.length > 1 ? ` (${imageEntries.length})` : ""}
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
-            {imageEntries.map((entry) => (
-              <EntryCard
-                key={entry.id}
-                actions={entryActions?.(entry)}
-                color="blue"
-                entry={entry}
-                onSelect={onSelectEntry}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Metadata */}
-      {Object.keys(metadata).length > 0 && (
-        <Card>
-          <CardBody className="space-y-3">
-            <h2 className="text-lg font-semibold">Details</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2">
-              {Object.entries(metadata).map(([key, value]) => {
-                if (!value) return null;
-                const label = METADATA_LABELS[key] || key;
-                const display = Array.isArray(value)
-                  ? value.join(", ")
-                  : String(value);
-
-                return (
-                  <div key={key} className="flex gap-2 py-1">
-                    <span className="text-default-400 text-sm min-w-[120px] shrink-0">
-                      {label}
-                    </span>
-                    <span className="text-sm">{display}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </CardBody>
-        </Card>
-      )}
-
-      {/* Genes */}
-      {genes.length > 0 && (
-        <Card>
-          <CardBody className="space-y-3">
-            <h2 className="text-lg font-semibold">Genes ({genes.length})</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {displayGenes.map((gene) => (
-                <Chip key={gene} size="sm" variant="flat">
-                  {gene}
-                </Chip>
-              ))}
-            </div>
-            {genes.length > 50 && (
-              <Button
-                size="sm"
-                variant="light"
-                onPress={() => setShowAllGenes(!showAllGenes)}
-              >
-                {showAllGenes ? "Show less" : `Show all ${genes.length} genes`}
-              </Button>
             )}
-          </CardBody>
-        </Card>
+            {only &&
+              (onSelectEntry ? (
+                <Button
+                  className="absolute bottom-4 left-4"
+                  color="primary"
+                  radius="full"
+                  onPress={() => onSelectEntry(only)}
+                >
+                  Open in viewer
+                </Button>
+              ) : (
+                <Button
+                  as="a"
+                  className="absolute bottom-4 left-4"
+                  color="primary"
+                  href={getEntryHref(only)}
+                  radius="full"
+                >
+                  Open in viewer
+                </Button>
+              ))}
+            {only && entryActions && (
+              <div className="absolute right-3 top-3">{entryActions(only)}</div>
+            )}
+          </div>
+        )}
+
+        <div className={PANEL}>
+          <h2 className={PANEL_HEADING}>What this dataset holds</h2>
+          {stats ? (
+            <>
+              {!!stats.cells && (
+                <HoldsRow
+                  detail={[
+                    stats.genes && `${fmt(stats.genes)} genes`,
+                    stats.de_stats?.length &&
+                      "clusters with differential expression",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  dot={KIND_DOT.single_cell}
+                  name="Cells"
+                  value={fmt(stats.cells)}
+                />
+              )}
+              {!!stats.molecules && (
+                <HoldsRow
+                  detail={
+                    stats.molecule_genes
+                      ? `${fmt(stats.molecule_genes)} genes`
+                      : undefined
+                  }
+                  dot={KIND_DOT.single_molecule}
+                  name="Molecules"
+                  value={fmt(stats.molecules)}
+                />
+              )}
+              {!!stats.images?.length && (
+                <HoldsRow
+                  detail={stats.images.join(", ")}
+                  dot={KIND_DOT.image}
+                  name={stats.images.length > 1 ? "Images" : "Image"}
+                  value={fmt(stats.images.length)}
+                />
+              )}
+              <HoldsRow
+                detail={`SpatialData store, ${stats.dims === 3 ? "3D" : "2D"}, read in place from S3`}
+                dot="border border-default-400"
+                name="Format"
+              />
+            </>
+          ) : (
+            <>
+              {(only || kinds.length > 1) &&
+                kinds.map(({ kind, n }) => (
+                  <HoldsRow
+                    key={kind}
+                    dot={KIND_DOT[kind]}
+                    name={
+                      only?.datasetType === "spatialdata"
+                        ? "SpatialData store"
+                        : KIND_LABEL[kind]
+                    }
+                    value={n > 1 ? `${fmt(n)} datasets` : undefined}
+                  />
+                ))}
+              {dataset.numCells != null && (
+                <HoldsRow
+                  dot="border border-default-400"
+                  name="Cells / molecules"
+                  value={fmt(dataset.numCells)}
+                />
+              )}
+              {dataset.numGenes != null && (
+                <HoldsRow
+                  dot="border border-default-400"
+                  name="Genes"
+                  value={fmt(dataset.numGenes)}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {dataset.description && (
+        <p className="m-0 max-w-4xl leading-relaxed text-default-500">
+          {dataset.description}
+        </p>
+      )}
+
+      {/* The parts of a dataset with several (a project's members, a BIL
+          row's sections), each opening on its own. */}
+      {entries.length > 1 && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="m-0 text-lg font-semibold">
+              {fmt(entries.length)} datasets in this project
+            </h2>
+            {entries.length > 8 && (
+              <input
+                aria-label="Find a dataset"
+                className="glass w-64 rounded-full px-4 py-1.5 text-sm outline-none placeholder:text-default-400"
+                placeholder="Find a dataset"
+                value={partFind}
+                onChange={(e) => setPartFind(e.target.value)}
+              />
+            )}
+          </div>
+          {parts.map((entry) => (
+            <EntryRow
+              key={entry.id}
+              actions={entryActions?.(entry)}
+              entry={entry}
+              showKind={kinds.length > 1}
+              onSelect={onSelectEntry}
+            />
+          ))}
+        </div>
+      )}
+
+      {details.length > 0 && (
+        <div className={PANEL}>
+          <h2 className={PANEL_HEADING}>Details</h2>
+          <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+            {details.map(([key, value]) => (
+              <div key={key} className="border-t border-white/10 py-2.5">
+                <p className="m-0 text-xs text-default-400">
+                  {METADATA_LABELS[key] || key}
+                </p>
+                <p className="m-0 text-sm [overflow-wrap:anywhere]">
+                  {Array.isArray(value) ? value.join(", ") : String(value)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {genes.length > 0 && (
+        <div className={PANEL}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className={`${PANEL_HEADING} mb-0`}>
+              Genes ({fmt(genes.length)})
+            </h2>
+            <input
+              aria-label="Find a gene"
+              className="w-56 rounded-full border border-white/15 bg-black/40 px-4 py-1.5 text-sm outline-none placeholder:text-default-400 focus:border-primary"
+              placeholder="Find a gene"
+              value={geneFind}
+              onChange={(e) => setGeneFind(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {displayGenes.map((gene) => (
+              <span
+                key={gene}
+                className="rounded-full bg-purple-500/15 px-2.5 py-0.5 text-xs text-purple-200"
+              >
+                {gene}
+              </span>
+            ))}
+            {needle && foundGenes.length === 0 && (
+              <span className="text-sm text-default-500">
+                No gene here matches “{geneFind.trim()}”.
+              </span>
+            )}
+          </div>
+          {!needle && genes.length > 50 && (
+            <Button
+              className="mt-3"
+              size="sm"
+              variant="light"
+              onPress={() => setShowAllGenes(!showAllGenes)}
+            >
+              {showAllGenes
+                ? "Show less"
+                : `Show all ${fmt(genes.length)} genes`}
+            </Button>
+          )}
+        </div>
       )}
 
       {/* External links */}

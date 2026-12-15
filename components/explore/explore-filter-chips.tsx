@@ -2,7 +2,7 @@
 
 import { Chip } from "@heroui/chip";
 
-interface ActiveFilter {
+export interface ActiveFilter {
   key: string;
   label: string;
   value: string;
