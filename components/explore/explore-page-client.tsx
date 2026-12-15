@@ -12,7 +12,7 @@ import { useSession } from "next-auth/react";
 
 import { ExploreSearchBar } from "./explore-search-bar";
 import { ExploreDatasetGrid } from "./explore-dataset-grid";
-import { IndexSidebar } from "./index-sidebar";
+import { GeneFilter, IndexSidebar } from "./index-sidebar";
 
 import {
   type SidebarFilters,
@@ -58,6 +58,9 @@ interface ExplorePageClientProps {
    * instead of trusting the empty SSR snapshot.
    */
   ssrFailed?: boolean;
+  /** The index search is on (read on the server), so the filter sidebar and
+   * the index's gene filter are laid out with the first paint. */
+  indexOn?: boolean;
 }
 
 export function ExplorePageClient({
@@ -67,6 +70,7 @@ export function ExplorePageClient({
   onCardClick,
   disableUrlSync = false,
   ssrFailed = false,
+  indexOn = false,
 }: ExplorePageClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -123,7 +127,7 @@ export function ExplorePageClient({
   const [sidebar, setSidebar] = useState<SidebarFilters>(() =>
     parseSidebar(sp),
   );
-  const [sidebarOn, setSidebarOn] = useState(false);
+  const [sidebarOn, setSidebarOn] = useState(indexOn);
   // What the index's filters left out ("1,328 datasets record no age …")
   const [notes, setNotes] = useState<string[]>([]);
 
@@ -337,6 +341,7 @@ export function ExplorePageClient({
       <div className="flex flex-col lg:flex-row lg:gap-6">
         {!disableUrlSync && (
           <IndexSidebar
+            initialEnabled={indexOn}
             value={sidebar}
             onChange={setSidebar}
             onEnabled={setSidebarOn}
@@ -348,6 +353,11 @@ export function ExplorePageClient({
             categoryOptions={categoryOptions}
             filters={filters}
             geneChips={geneChips}
+            geneFilter={
+              sidebarOn && !disableUrlSync ? (
+                <GeneFilter value={sidebar} onChange={setSidebar} />
+              ) : undefined
+            }
             geneSearch={geneSearch}
             hideFacetPills={sidebarOn && !disableUrlSync}
             platform={platform}
