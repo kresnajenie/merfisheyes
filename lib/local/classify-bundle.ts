@@ -12,7 +12,8 @@ import { isNotDatasetPath } from "@/lib/utils/not-dataset";
  *   cells      a SpatialData zarr store (tables/ or images/ inside it), the
  *              table of one on its own (an AnnData zarr v3: obs/, var/), or
  *              a merfisheyes cell folder (manifest.json, expr/, coords/)
- *   molecules  a merfisheyes molecule folder (manifest.json[.gz] + genes/)
+ *   molecules  a merfisheyes molecule folder (manifest.json[.gz] + genes/),
+ *              or a store's points dropped without it (`layPointsAsStore`)
  *   image      an OME-Zarr multiscale image (zarr.json naming axes c, y, x)
  *
  * Each is a folder directly inside the dropped one, or the dropped folder
@@ -76,6 +77,45 @@ const hasSpatialDataElements = (keys: Set<string>, p: string) =>
       ) && k.startsWith(p),
   );
 
+/**
+ * A store's molecules dropped without the store — one points element, or the
+ * `points/` folder holding them — are put where a store keeps them, so they
+ * open as a store with nothing but molecules. Only the keys change.
+ */
+async function layPointsAsStore(
+  all: Map<string, File>,
+  name: string,
+): Promise<void> {
+  const isPoints = async (prefix: string) =>
+    (
+      await all
+        .get(`${prefix}zarr.json`)
+        ?.text()
+        .then(JSON.parse)
+        .catch(() => null)
+    )?.attributes?.["encoding-type"] === "ngff:points";
+  let under: string;
+
+  if (await isPoints("")) under = `points/${name}/`;
+  else {
+    const folders = new Set<string>();
+
+    for (const key of all.keys()) {
+      const [folder, file, ...rest] = key.split("/");
+
+      if (file === "zarr.json" && rest.length === 0) folders.add(folder);
+    }
+    if (folders.size === 0) return;
+    for (const folder of folders) if (!(await isPoints(`${folder}/`))) return;
+    under = "points/";
+  }
+
+  for (const [key, file] of Array.from(all)) {
+    all.delete(key);
+    all.set(under + key, file);
+  }
+}
+
 export async function classifyBundle(files: File[]): Promise<LocalBundle> {
   const first = files[0]?.webkitRelativePath || files[0]?.name || "";
   const name = first.includes("/") ? first.split("/")[0] : "dataset";
@@ -87,6 +127,8 @@ export async function classifyBundle(files: File[]): Promise<LocalBundle> {
 
     if (!isJunk(key)) all.set(key, file);
   }
+
+  await layPointsAsStore(all, name);
 
   const keys = new Set(all.keys());
   const bundle: LocalBundle = { name, files: all, skipped: [], joins: [] };

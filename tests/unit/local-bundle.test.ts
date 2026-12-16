@@ -182,6 +182,47 @@ describe("classifyBundle", () => {
     expect(files.get("zarr.json")).toBe(bundle.files.get("zarr.json"));
   });
 
+  it("lays a store's molecules dropped alone out as a store", async () => {
+    const points = JSON.stringify({
+      attributes: { "encoding-type": "ngff:points" },
+    });
+    // The points/ folder of a store...
+    const group = await classifyBundle([
+      picked("points/zarr.json", JSON.stringify({ attributes: {} })),
+      picked("points/molecules/zarr.json", points),
+      picked("points/molecules/0/index/zarr.json", "{}"),
+    ]);
+
+    expect(group.cells).toEqual({ kind: "spatialdata", root: "" });
+    expect(Array.from(group.files.keys()).sort()).toEqual([
+      "points/molecules/0/index/zarr.json",
+      "points/molecules/zarr.json",
+      "points/zarr.json",
+    ]);
+
+    // ...and one element of it
+    const element = await classifyBundle([
+      picked("molecules/zarr.json", points),
+      picked("molecules/0/index/zarr.json", "{}"),
+    ]);
+
+    expect(element.cells).toEqual({ kind: "spatialdata", root: "" });
+    expect(Array.from(element.files.keys()).sort()).toEqual([
+      "points/molecules/0/index/zarr.json",
+      "points/molecules/zarr.json",
+    ]);
+
+    // A folder of other zarr groups is left alone
+    const other = await classifyBundle([
+      picked("shapes/zarr.json", JSON.stringify({ attributes: {} })),
+      picked("shapes/cells/zarr.json", "{}"),
+    ]);
+
+    expect(hasParts(other)).toBe(false);
+    expect(other.files.has("shapes/zarr.json")).toBe(false);
+    expect(other.files.has("zarr.json")).toBe(true);
+  });
+
   it("accepts any subset of the parts", async () => {
     const bundle = await classifyBundle([
       ...molecules("s/m"),
