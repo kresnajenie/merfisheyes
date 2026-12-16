@@ -52,6 +52,15 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
   `read_zarr(store, selection=("tables", "points", "images"))`, and the
   outlines as GeoParquet from `shapes/<name>/spatial/shapes.parquet`.
 
+### Fixed
+
+- **Metadata for tables whose genes differ only by case.** A store whose
+  table holds genes such as Drosophila's `Dl` and `dl` got no metadata: the
+  step that writes it stopped with an error. The matrix hash now keeps those
+  genes' case in the cells that count both, so such stores get their
+  metadata and a hash. Every other table's hash is unchanged
+  (`docs/specs/metadata.md` §7.7).
+
 ## [0.19.0] - 2026-12-07
 
 ### Added
