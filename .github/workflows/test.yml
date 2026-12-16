@@ -76,13 +76,15 @@ jobs:
 
   # The detached runner and the package on every desktop the extension ships to:
   # signals, process groups, priorities and stop files differ (RAW-MERFISH 4c).
+  # macOS runs only on pushes to develop and main: GitHub's macOS runners are
+  # often short, and a job no runner picks up fails the whole run.
   mcp-platforms:
     name: MCP package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && '["macos-latest", "windows-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 
