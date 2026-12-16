@@ -22,7 +22,7 @@ export default function LoadingPage() {
     <>
       <DocHeader
         heading="Loading data"
-        lead="On the homepage, pick single cell or single molecule, then choose how to load: in your browser, on our servers, or straight from a public bucket."
+        lead="On the homepage, drop a file on the File card or a folder on the Folder card — cells, molecules and images all go to the same two cards. What is left to choose is how to load: in your browser, on our servers, or straight from a public bucket."
       />
 
       <DocSection heading="Which way should I load my data?" id="choose">
@@ -186,7 +186,7 @@ export default function LoadingPage() {
         <Prose>
           <p>
             If your data is already in a format the viewer reads, nothing is
-            converted. Drop the folder on the single cell <b>Folder</b> card in{" "}
+            converted. Drop the folder on the <b>Folder</b> card in{" "}
             <b>Preview in browser</b> and it opens at once, whatever its size:
             each part is read from disk a piece at a time, as you look at it.
             Cells, molecules and an image in the same folder are overlaid.

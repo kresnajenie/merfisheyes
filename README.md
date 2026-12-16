@@ -125,7 +125,7 @@ dapi.zarr/
 
 **Where an image can come from:**
 
-- **A folder on your computer** — drop it on the single-cell **Folder** card ("Preview in browser"). Tiles are read from disk as you zoom; nothing is uploaded.
+- **A folder on your computer** — drop it on the **Folder** card ("Preview in browser"). Tiles are read from disk as you zoom; nothing is uploaded.
 - **A public URL** — paste it into **Load from S3** on the homepage, or open `/image-viewer/from-s3?url=<the .zarr folder's URL>`. The bucket must allow the site in CORS.
 - **Beside your cells**, in a [combined upload](#combined-single-cell--single-molecule--image-raw-data) or an [already-processed folder](#already-processed-data-opens-as-it-is).
 
@@ -150,7 +150,7 @@ In **Preview in browser**, raw cells are shown on their own: overlaying needs th
 
 ### Already-processed data (opens as it is)
 
-If your data is already in a format the viewer reads, nothing needs converting. Drop the folder on the single-cell **Folder** card in **Preview in browser** and it opens at once, whatever its size — each part is read from disk a piece at a time, as you look at it. Cells, molecules and an image in the same folder are overlaid.
+If your data is already in a format the viewer reads, nothing needs converting. Drop the folder on the **Folder** card in **Preview in browser** and it opens at once, whatever its size — each part is read from disk a piece at a time, as you look at it. Cells, molecules and an image in the same folder are overlaid.
 
 Two layouts are accepted. **Folder names don't matter**: each part is recognised by what is inside it.
 
@@ -232,7 +232,7 @@ What is and isn't converted:
 
 ## Ways to load a dataset
 
-On the homepage, pick **Single Cell** or **Single Molecule**, then choose one of:
+The homepage has two cards for every kind of data: **File** (`.h5ad`, `.parquet`, `.csv`) and **Folder** (Xenium, MERSCOPE, a SpatialData store, an OME-Zarr image, a merfisheyes folder). Cells, molecules and images are told apart by what is inside, so there is no mode to pick. Beside the cards are four example datasets and a link to Explore. Then choose one of:
 
 ### 1. Preview in browser
 The file is parsed **entirely in your browser** (h5wasm / hyparquet in web workers) and opens instantly — nothing leaves your computer. Best for quick looks and datasets that fit in browser memory (roughly < 500K cells / tens of millions of molecules).
@@ -247,7 +247,7 @@ For large datasets, upload the **raw bytes** and let a background worker do the 
 3. A full-screen progress bar tracks the upload; you can leave once it says "Uploaded — we'll email you."
 4. An AWS worker runs the same Python processors used for pre-chunking, writes the result to S3, and **emails you a link** to the viewer when it's done.
 
-[Already-processed data](#already-processed-data-opens-as-it-is) dropped on the single-cell card here needs no worker: it is uploaded as it is, the same as **Upload & Save** from a preview, without being opened in the browser first, so its size is not limited by your browser's memory.
+[Already-processed data](#already-processed-data-opens-as-it-is) dropped on the **Folder** card here needs no worker: it is uploaded as it is, the same as **Upload & Save** from a preview, without being opened in the browser first, so its size is not limited by your browser's memory.
 
 This path has no browser memory limits and produces the exact same chunked format as everything else. See **[docs/server-side-ingestion/](docs/server-side-ingestion/README.md)** for the full architecture.
 

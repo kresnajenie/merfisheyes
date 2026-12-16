@@ -55,7 +55,7 @@ const FORMATS: Format[] = [
     key: "h5ad",
     group: "cell",
     title: "H5AD",
-    drop: "One .h5ad file → H5AD File",
+    drop: "One .h5ad file → File",
     summary:
       "An AnnData file. Cells need coordinates; everything else is optional.",
     tree: {
@@ -528,7 +528,7 @@ df.to_parquet("transcripts.parquet", index=False)   # needs pyarrow
     key: "molecules-chunked",
     group: "molecule",
     title: "Pre-chunked",
-    drop: "The output folder of our Python script → Chunked Folder",
+    drop: "The output folder of our Python script → Folder",
     summary:
       "For very large molecule files: convert once in Python, then upload the result as it is.",
     tree: {
@@ -717,8 +717,8 @@ export function FormatGuide({
   );
 }
 
-/** Homepage button that opens the guide for the active upload mode. */
-export function FormatGuideButton({ group }: { group: Format["group"] }) {
+/** Homepage button that opens the guide, every format in it. */
+export function FormatGuideButton() {
   const [open, setOpen] = useState(false);
 
   return (
@@ -748,13 +748,9 @@ export function FormatGuideButton({ group }: { group: Format["group"] }) {
         onClose={() => setOpen(false)}
       >
         <ModalContent>
-          <ModalHeader>
-            {group === "molecule"
-              ? "Single molecule formats"
-              : "Single cell formats"}
-          </ModalHeader>
+          <ModalHeader>What can I upload?</ModalHeader>
           <ModalBody>
-            <FormatGuide group={group} />
+            <FormatGuide />
           </ModalBody>
           <ModalFooter>
             <Button as={NextLink} href="/docs/formats" variant="light">
