@@ -10,12 +10,14 @@ block of meyes_provenance.matrix_hash and, with --by, one hash per section.
 
 The algorithm, version mh1:
 
-  1. Genes: the table's feature names, stripped and lower-cased; they must be unique.
+  1. Genes: the table's feature names, stripped; they must be unique. They are written
+     lower-cased, except in a cell that counts two genes differing only by case
+     (Drosophila's Dl and dl): that cell's genes are written as they are.
   2. Values: each entry rounded half-even to 6 decimals; an integer is written without a
      fraction ("3"), anything else as Python's shortest repr ("0.25"); zeros are left out.
-  3. Each cell: its non-zero (gene, value) pairs sorted by gene, written "gene\\tvalue\\n",
-     UTF-8; the cell's digest is the first 16 bytes of their SHA-256. A cell with no
-     counts hashes the empty string.
+  3. Each cell: its non-zero (gene, value) pairs sorted by the gene as written,
+     written "gene\\tvalue\\n", UTF-8; the cell's digest is the first 16 bytes of their
+     SHA-256. A cell with no counts hashes the empty string.
   4. The matrix: the cell digests sorted, concatenated after the bytes "mh1\\n", SHA-256.
      The hash is "mh1:" + its hex.
   5. The sketch: the 64 smallest cell digests' first 8 bytes, hex, sorted.
@@ -43,23 +45,38 @@ def _token(v: float) -> str:
 
 def cell_digests(matrix, genes) -> list[bytes]:
     """One 16-byte digest per row of `matrix` (cells × genes)."""
-    names = [str(g).strip().lower() for g in genes]
-    if len(set(names)) != len(names):
-        raise ValueError("gene names are not unique once stripped and lower-cased")
+    kept = [str(g).strip() for g in genes]
+    if len(set(kept)) != len(kept):
+        raise ValueError("gene names are not unique once stripped")
+    names = [g.lower() for g in kept]
     m = sp.csr_matrix(matrix, dtype=np.float64)
     order = np.argsort(np.asarray(names, dtype=object), kind="stable")   # columns by name
     m = m[:, order]
     m.sort_indices()
     names = [names[i] for i in order]
+    kept = [kept[i] for i in order]
+    # genes that differ only by case (Drosophila's Dl and dl) now sit side by side
+    clash = [False] * len(names)
+    for j in range(1, len(names)):
+        if names[j] == names[j - 1]:
+            clash[j] = clash[j - 1] = True
+    any_clash = any(clash)
     out = []
     for r in range(m.shape[0]):
         lo, hi = m.indptr[r], m.indptr[r + 1]
-        parts = []
+        cell = []
         for j, v in zip(m.indices[lo:hi], m.data[lo:hi]):
             tok = _token(v)
             if tok != "0":
-                parts.append(f"{names[j]}\t{tok}\n")
-        out.append(hashlib.sha256("".join(parts).encode()).digest()[:16])
+                cell.append((j, tok))
+        use = names
+        if any_clash and any(clash[j] for j, _ in cell):
+            lowered = [names[j] for j, _ in cell]
+            if len(set(lowered)) != len(lowered):   # this cell counts two genes that differ only by case
+                use = kept
+                cell.sort(key=lambda p: kept[p[0]])
+        parts = "".join(f"{use[j]}\t{tok}\n" for j, tok in cell)
+        out.append(hashlib.sha256(parts.encode()).digest()[:16])
     return out
 
 

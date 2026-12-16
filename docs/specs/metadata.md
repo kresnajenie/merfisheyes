@@ -526,19 +526,26 @@ the same matrix whatever their bytes (decided 2026-11-16, M12). Reference:
 **mh1**, over the default table's counts (`X`, or a counts layer when `X` is
 normalised — recorded in `meyes_provenance.matrix_hash.matrix`):
 
-1. Gene names stripped and lower-cased; they must be unique.
+1. Gene names stripped; they must be unique. They are written lower-cased,
+   except in a cell that counts two genes differing only by case
+   (Drosophila's `Dl` and `dl`): that cell's genes are written as they are.
 2. Each value rounded half-even to 6 decimals; integers written without a
    fraction (`3`), others as Python's shortest repr (`0.25`); zeros left out.
-3. Each cell: its non-zero `gene\tvalue\n` lines sorted by gene; the cell's
-   digest is the first 16 bytes of their SHA-256 (a cell with no counts hashes
-   the empty string).
+3. Each cell: its non-zero `gene\tvalue\n` lines sorted by the gene as
+   written; the cell's digest is the first 16 bytes of their SHA-256 (a cell
+   with no counts hashes the empty string).
 4. The digests sorted, after the bytes `mh1\n`, SHA-256 → `mh1:<hex>`.
 
 So storage (CSR, CSC, dense, chunks, compression), dtype width, cell order,
 gene order and genes with no counts do not change it; any count does. Cell
-names, annotations and coordinates are not in it. Each section gets its own
-(`meyes_sections[].meyes_matrix_hash`), so a section re-released alone is
-found too. Measured on `ace-dip-van` (243,224 cells, 39.9 M non-zeros, 3
+names, annotations and coordinates are not in it. Lower-casing lets a
+re-release that changed its genes' case match; a cell counting two genes that
+differ only by case keeps their case, as lower-cased they would be one gene.
+Each cell decides for itself, so a section holding only one of the two still
+matches. A table without such genes hashes as it did before this exception
+(2026-12-15: until then, tables with such genes had no hash). Each section
+gets its own (`meyes_sections[].meyes_matrix_hash`), so a section re-released
+alone is found too. Measured on `ace-dip-van` (243,224 cells, 39.9 M non-zeros, 3
 sections): 38 s and 1.7 GB in plain Python — a few minutes for a 4 M-cell
 store; the pipeline computes it while the matrix is in memory.
 
