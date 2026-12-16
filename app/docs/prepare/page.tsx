@@ -184,10 +184,10 @@ OK   mapping.json: names the store only`}
               title: "Open it",
               children: (
                 <p>
-                  Drop <code>sample/</code> on the single cell <b>Folder</b>{" "}
-                  card in <b>Preview in browser</b>: the cells open with the
-                  image under them and the molecules streamed over them, gene by
-                  gene. <b>Upload &amp; Save</b> keeps it in your account.
+                  Drop <code>sample/</code> on the <b>Folder</b> card in{" "}
+                  <b>Preview in browser</b>: the cells open with the image under
+                  them and the molecules streamed over them, gene by gene.{" "}
+                  <b>Upload &amp; Save</b> keeps it in your account.
                 </p>
               ),
             },

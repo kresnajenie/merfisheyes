@@ -151,8 +151,8 @@ export default function FormatsPage() {
             (or any tool) yourself, then choose{" "}
             <b>Upload &amp; process on server</b> and add the resulting
             one-row-per-cell CSV in the{" "}
-            <b>MapMyCells celltype CSV (optional)</b> box on the homepage. Its
-            columns become columns to colour by, with their own palettes and
+            <b>MapMyCells cell type CSV (optional)</b> box under the two cards.
+            Its columns become columns to colour by, with their own palettes and
             differential expression. There is no cell typing on our side, so the
             labels stay yours.
           </p>

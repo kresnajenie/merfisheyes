@@ -300,7 +300,7 @@ export function HomeContent({ featured }: { featured: CatalogDatasetItem[] }) {
 
             <div className="flex flex-wrap items-center gap-3">
               <LoadFromS3Button onClick={() => setIsS3ModalOpen(true)} />
-              <FormatGuideButton group="cell" />
+              <FormatGuideButton />
             </div>
           </div>
 
