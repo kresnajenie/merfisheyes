@@ -4,7 +4,7 @@ import type { CatalogDatasetItem, CatalogDatasetEntry } from "./types";
 
 import { Button } from "@heroui/button";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { METADATA_LABELS } from "./metadata-labels";
 
@@ -123,6 +123,10 @@ function HoldsRow({
   );
 }
 
+/** What opens the viewer looks the same everywhere on the page. */
+const OPEN_PILL =
+  "shrink-0 rounded-full bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground";
+
 /** One part of a dataset with several: picture, name, what it is, Open. */
 function EntryRow({
   entry,
@@ -167,9 +171,7 @@ function EntryRow({
           </p>
         )}
       </div>
-      <span className="shrink-0 text-sm text-default-500 group-hover:text-foreground">
-        Open →
-      </span>
+      <span className={OPEN_PILL}>Open →</span>
     </>
   );
 
@@ -220,6 +222,7 @@ export function DatasetDetailPage({
   const [geneFind, setGeneFind] = useState("");
   const [partFind, setPartFind] = useState("");
   const [copied, setCopied] = useState(false);
+  const partsRef = useRef<HTMLDivElement>(null);
 
   const metadata = (dataset.metadata ?? {}) as Record<string, unknown>;
   const genes = dataset.genes ?? [];
@@ -269,6 +272,14 @@ export function DatasetDetailPage({
     ([key, value]) => value && !IN_HEADER.has(key),
   );
 
+  const pictureOpen = (
+    <span
+      className={`${OPEN_PILL} absolute bottom-4 left-4 transition-transform group-hover:scale-105`}
+    >
+      Open in viewer →
+    </span>
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -299,43 +310,83 @@ export function DatasetDetailPage({
         </div>
       </div>
 
-      <div>
-        {dataset.platform && (
-          <p className="m-0 mb-1 text-sm font-medium">
-            <span className={title({ color: "violet", size: "sm" })}>
-              <span className="text-sm">{dataset.platform}</span>
-            </span>
-          </p>
-        )}
-        <h1 className="m-0 text-3xl font-semibold leading-tight">
-          {dataset.title}
-        </h1>
-        {byline.length > 0 && (
-          <p className="m-0 mt-2 text-default-500">{byline.join(" · ")}</p>
-        )}
-        {(tags.length > 0 || dataset.license) && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {tags.map((t) => (
-              <span
-                key={t}
-                className="glass rounded-full px-3 py-0.5 text-xs text-default-600"
-              >
-                {t}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-80">
+          {dataset.platform && (
+            <p className="m-0 mb-1 text-sm font-medium">
+              <span className={title({ color: "violet", size: "sm" })}>
+                <span className="text-sm">{dataset.platform}</span>
               </span>
-            ))}
-            {dataset.license && (
-              <span
-                className={`glass rounded-full px-3 py-0.5 text-xs ${
-                  dataset.licenseNoncommercial
-                    ? "text-warning"
-                    : "text-default-600"
-                }`}
-                title="Licence"
-              >
-                {dataset.license}
-              </span>
-            )}
-          </div>
+            </p>
+          )}
+          <h1 className="m-0 text-3xl font-semibold leading-tight">
+            {dataset.title}
+          </h1>
+          {byline.length > 0 && (
+            <p className="m-0 mt-2 text-default-500">{byline.join(" · ")}</p>
+          )}
+          {(tags.length > 0 || dataset.license) && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {tags.map((t) => (
+                <span
+                  key={t}
+                  className="glass rounded-full px-3 py-0.5 text-xs text-default-600"
+                >
+                  {t}
+                </span>
+              ))}
+              {dataset.license && (
+                <span
+                  className={`glass rounded-full px-3 py-0.5 text-xs ${
+                    dataset.licenseNoncommercial
+                      ? "text-warning"
+                      : "text-default-600"
+                  }`}
+                  title="Licence"
+                >
+                  {dataset.license}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {only ? (
+          onSelectEntry ? (
+            <Button
+              color="primary"
+              radius="full"
+              size="lg"
+              onPress={() => onSelectEntry(only)}
+            >
+              Open in viewer →
+            </Button>
+          ) : (
+            <Button
+              as="a"
+              color="primary"
+              href={getEntryHref(only)}
+              radius="full"
+              size="lg"
+            >
+              Open in viewer →
+            </Button>
+          )
+        ) : (
+          entries.length > 1 && (
+            <Button
+              color="primary"
+              radius="full"
+              size="lg"
+              onPress={() =>
+                partsRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                })
+              }
+            >
+              Choose one of {fmt(entries.length)} datasets ↓
+            </Button>
+          )
         )}
       </div>
 
@@ -356,24 +407,22 @@ export function DatasetDetailPage({
             )}
             {only &&
               (onSelectEntry ? (
-                <Button
-                  className="absolute bottom-4 left-4"
-                  color="primary"
-                  radius="full"
-                  onPress={() => onSelectEntry(only)}
+                <button
+                  aria-label="Open in viewer"
+                  className="group absolute inset-0 cursor-pointer"
+                  type="button"
+                  onClick={() => onSelectEntry(only)}
                 >
-                  Open in viewer
-                </Button>
+                  {pictureOpen}
+                </button>
               ) : (
-                <Button
-                  as="a"
-                  className="absolute bottom-4 left-4"
-                  color="primary"
+                <a
+                  aria-label="Open in viewer"
+                  className="group absolute inset-0"
                   href={getEntryHref(only)}
-                  radius="full"
                 >
-                  Open in viewer
-                </Button>
+                  {pictureOpen}
+                </a>
               ))}
             {only && entryActions && (
               <div className="absolute right-3 top-3">{entryActions(only)}</div>
@@ -459,16 +508,10 @@ export function DatasetDetailPage({
         </div>
       </div>
 
-      {dataset.description && (
-        <p className="m-0 max-w-4xl leading-relaxed text-default-500">
-          {dataset.description}
-        </p>
-      )}
-
       {/* The parts of a dataset with several (a project's members, a BIL
           row's sections), each opening on its own. */}
       {entries.length > 1 && (
-        <div className="space-y-2">
+        <div ref={partsRef} className="scroll-mt-28 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="m-0 text-lg font-semibold">
               {fmt(entries.length)} datasets in this project
@@ -493,6 +536,12 @@ export function DatasetDetailPage({
             />
           ))}
         </div>
+      )}
+
+      {dataset.description && (
+        <p className="m-0 max-w-4xl leading-relaxed text-default-500">
+          {dataset.description}
+        </p>
       )}
 
       {details.length > 0 && (

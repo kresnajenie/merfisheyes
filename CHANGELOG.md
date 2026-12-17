@@ -8,6 +8,13 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Changed
+
+- **Opening a dataset from its Explore page is obvious.** A large button sits
+  beside the title (**Open in viewer**, or **Choose one of N datasets** on a
+  project), the picture of a single dataset opens it, each row of a project
+  has a blue **Open** button, and the list comes before the description.
+
 ## [0.20.0] - 2026-12-16
 
 ### Added
