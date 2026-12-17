@@ -8,6 +8,8 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-17
+
 ### Changed
 
 - **Opening a dataset from its Explore page is obvious.** A large button sits
@@ -1385,7 +1387,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...v0.18.1
