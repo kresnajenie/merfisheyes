@@ -37,7 +37,8 @@ export type Step =
   | "raw_check"
   | "convert"
   | "metadata"
-  | "mapmycells";
+  | "mapmycells"
+  | "reference";
 
 export interface Job {
   id: string;

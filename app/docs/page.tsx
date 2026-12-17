@@ -104,9 +104,9 @@ export default function DocsPage() {
             ],
             [
               "On the homepage",
-              "Single cell",
-              "Single molecule",
-              "Single cell → Folder",
+              "File or Folder card",
+              "File or Folder card",
+              "Folder card",
             ],
           ]}
         />

@@ -253,9 +253,11 @@ needed.
   `StandardizedDataset` reads both (`normalized` flag). **An image can only be
   drawn under cells with raw coordinates.**
 - **`chunk_size` is 1** — one gene per expression chunk, both pipelines.
-- **Sparse h5ad `X` (CSR/CSC) is supported** by the server pipeline and the
-  worker path. The *local browser* `H5adAdapter` still reads only a dense `X` —
-  keep local h5ad test fixtures dense (see TESTING.md).
+- **Sparse h5ad `X` (CSR/CSC) is supported** by the server pipeline, the
+  worker path and the *local browser* `H5adAdapter`, which expands it to dense
+  in memory (`denseFromSparseGroup`; checked 2026-12-14 on a 139k-cell CSR
+  h5ad, gene colouring included). The browser preview reads the whole file,
+  so its memory bounds the size (see TESTING.md).
 - **A missing categorical label is `""`**, not `"Unknown"`.
 - **Column type detection**: `lib/utils/column-type-detection.ts` ≡ Python
   `is_categorical`. Name lists, ≥80 % unique → numerical, >50 % floats →

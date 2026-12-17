@@ -32,6 +32,10 @@ interface ExploreSearchBarProps {
    * pills it replaces, except one already holding a value (an old link), so
    * nothing filters out of sight. */
   hideFacetPills?: boolean;
+  /** The index's gene filter (suggestions, measured or expressed). Takes the
+   * place of the plain gene box, unless that box holds text from an old
+   * link, so nothing filters out of sight. */
+  geneFilter?: React.ReactNode;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -60,6 +64,7 @@ export function ExploreSearchBar({
   onCategoryChange,
   categoryOptions,
   hideFacetPills = false,
+  geneFilter,
 }: ExploreSearchBarProps) {
   return (
     <div className="flex flex-col gap-3 mb-6">
@@ -75,36 +80,40 @@ export function ExploreSearchBar({
           onValueChange={onSearchChange}
         />
 
-        <Input
-          className="flex-1 sm:max-w-xs"
-          classNames={{ inputWrapper: "bg-default-100" }}
-          placeholder="Genes: ntrk, bdnf (Enter = exact)"
-          value={geneSearch}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              // Each comma/space-separated term becomes its own exact chip
-              // ("ntrk2, bdnf" ⏎ → [Ntrk2] [Bdnf]) — chips are AND'd.
-              const terms = geneSearch
-                .split(/[,\s]+/)
-                .map((t) => t.trim())
-                .filter(Boolean);
-              const fresh = terms.filter(
-                (t, i) =>
-                  terms.findIndex(
-                    (x) => x.toLowerCase() === t.toLowerCase(),
-                  ) === i &&
-                  !geneChips.some((g) => g.toLowerCase() === t.toLowerCase()),
-              );
+        {geneFilter && !geneSearch ? (
+          <div className="flex-1">{geneFilter}</div>
+        ) : (
+          <Input
+            className="flex-1 sm:max-w-xs"
+            classNames={{ inputWrapper: "bg-default-100" }}
+            placeholder="Genes: ntrk, bdnf (Enter = exact)"
+            value={geneSearch}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                // Each comma/space-separated term becomes its own exact chip
+                // ("ntrk2, bdnf" ⏎ → [Ntrk2] [Bdnf]) — chips are AND'd.
+                const terms = geneSearch
+                  .split(/[,\s]+/)
+                  .map((t) => t.trim())
+                  .filter(Boolean);
+                const fresh = terms.filter(
+                  (t, i) =>
+                    terms.findIndex(
+                      (x) => x.toLowerCase() === t.toLowerCase(),
+                    ) === i &&
+                    !geneChips.some((g) => g.toLowerCase() === t.toLowerCase()),
+                );
 
-              if (fresh.length > 0) {
-                onGeneChipsChange([...geneChips, ...fresh]);
+                if (fresh.length > 0) {
+                  onGeneChipsChange([...geneChips, ...fresh]);
+                }
+                onGeneSearchChange("");
               }
-              onGeneSearchChange("");
-            }
-          }}
-          onValueChange={onGeneSearchChange}
-        />
+            }}
+            onValueChange={onGeneSearchChange}
+          />
+        )}
       </div>
 
       {/* LinkedIn-style filter pill bar — wraps when it runs out of room. */}

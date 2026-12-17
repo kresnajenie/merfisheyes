@@ -2,6 +2,8 @@
  * Cell polygons of a SpatialData store, read from a shapes element's
  * GeoParquet as written: the file is fetched once, decoded in a worker, and
  * each polygon linked to its row of the table by the table's instance id.
+ * An element with a tile index (RFC 4) is read by tile instead, for the
+ * cells' own outlines: tiledShapes.ts.
  */
 import type { SpatialDataStore } from "./store";
 import type {
@@ -13,6 +15,7 @@ import * as Comlink from "comlink";
 
 import { CONVENTIONS } from "./conventions";
 import { elementNames } from "./store";
+import { shapesFileKey } from "./shapesFile";
 
 import { hinted } from "@/lib/storage/ElementStore";
 import { attachLoadMeter } from "@/lib/net/load-meter";
@@ -24,6 +27,23 @@ export interface CellPolygons {
   starts: Uint32Array;
   /** The table row each polygon belongs to; -1 when none. */
   cell: Int32Array;
+}
+
+/**
+ * Where a shapes layer gets its polygons: in one part (a whole file), or in
+ * the parts of a tiled element (tiledShapes.ts), read as the view needs them.
+ */
+export interface ShapesSource {
+  /** Read what says which part is where; before `partsIn`. */
+  open(): Promise<void>;
+  /** The parts holding the shapes in a rectangle of the cells' frame. */
+  partsIn(rect: {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  }): number[];
+  loadPart(part: number): Promise<CellPolygons>;
 }
 
 /** Shapes elements that hold cell outlines, best first (conventions.json). */
@@ -41,7 +61,7 @@ export async function loadCellPolygons(
   name: string,
   instanceIds: string[],
 ): Promise<CellPolygons> {
-  const bytes = await sd.store.get(`/shapes/${name}/shapes.parquet`, {
+  const bytes = await sd.store.get(await shapesFileKey(sd, `shapes/${name}`), {
     signal: hinted({ tag: "shapes" }),
   });
 

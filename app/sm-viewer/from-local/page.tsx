@@ -47,7 +47,7 @@ function ViewerFromLocalContent() {
 
   useEffect(() => {
     if (!dataset) {
-      router.replace("/?mode=sm");
+      router.replace("/");
     }
   }, [dataset, router]);
 

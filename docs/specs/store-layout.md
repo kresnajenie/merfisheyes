@@ -20,7 +20,25 @@ checks all of this is `scripts/validate_store.py`.
     labels/<image>/       (read by nothing yet)
   mapping.json            optional: molecules linked by cell, an image (mapping.md)
   annotations/            optional: cell annotations sidecar
+  stats.json              optional: what the store holds (MCP-PROTOCOL)
+  <name>.work/            not the dataset: a raw run's work folder (below)
+  .merfisheyes/           not the dataset: a conversion's bookkeeping (below)
 ```
+
+### Beside the store
+
+A folder MERFISHEYES converted may hold two more things. Neither is part of
+the dataset. A dropped folder, an upload and the server's classifier skip
+them, and so does `prepare.py` reading an output folder. The rule is one
+function, `lib/utils/not-dataset.ts` ≡ `meyes_common.not_dataset`.
+
+| Name | What | Why there |
+|---|---|---|
+| `<name>.work/` | A raw run's work folder: the run rebuilt per set, every molecule (blanks too) with its score, uncompressed for reading in place. It is often larger than the store (Sonia's run: 92 GB beside a 37 GB store). | It is in sight so the person sees it and can delete it once done reprocessing. Converting again (more sets, other answers, images afterwards) reads it instead of the run. |
+| `.merfisheyes/` | Bookkeeping: `partial/` (the store while it is written), `job/` (status, log), `source.json` (what it was converted from), `analysis/`. | It is hidden because no one opens it, and because a half-written store must never look finished. |
+
+Any other dot-folder, and `__MACOSX`, is skipped too. A file's own name is
+not judged that way: a Zarr v2 `.zattrs` is data.
 
 A folder opened by URL is not listable, so its store is found by name: the
 `cells` entry of `mapping.json`, else `<folder>/<folder>.zarr`

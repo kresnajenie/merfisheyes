@@ -2,9 +2,9 @@
 
 import type { ReactNode } from "react";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { getSession, useSession } from "next-auth/react";
 import { toast } from "react-toastify";
 import * as Comlink from "comlink";
 import {
@@ -17,6 +17,8 @@ import {
 import { Input } from "@heroui/input";
 import { Button } from "@heroui/button";
 import { Checkbox } from "@heroui/checkbox";
+import { createPortal } from "react-dom";
+import { Spinner } from "@heroui/react";
 
 import { StandardizedDataset } from "@/lib/StandardizedDataset";
 import { SingleMoleculeDataset } from "@/lib/SingleMoleculeDataset";
@@ -25,8 +27,6 @@ import {
   MoleculeColumnMapping,
   MOLECULE_COLUMN_MAPPINGS,
 } from "@/lib/config/moleculeColumnMappings";
-import { createPortal } from "react-dom";
-import { Spinner } from "@heroui/react";
 import {
   readMoleculeColumns,
   readMoleculePreview,
@@ -55,6 +55,12 @@ import {
   type LocalBundle,
 } from "@/lib/local/classify-bundle";
 import { openLocalBundle } from "@/lib/local/open-bundle";
+import { showPreview } from "@/lib/local/open-preview";
+import {
+  findH5adFile,
+  isMerscopeFolder,
+  isXeniumFolder,
+} from "@/lib/local/raw-preview";
 import {
   isOmeZarrImage,
   type ImageUploadFile,
@@ -65,6 +71,7 @@ import {
   UploadAdvancedOptions,
   uploadViewerConfig,
 } from "@/components/upload-advanced-options";
+import { inNotDatasetFolder, isNotDatasetName } from "@/lib/utils/not-dataset";
 
 type RawFile = { key: string; file: File; contentType: string };
 
@@ -140,6 +147,12 @@ interface FileUploadProps {
   description: string;
   singleMolecule?: boolean;
   /**
+   * The one File card: takes an .h5ad (cells) or a .parquet / .csv molecule
+   * table and handles each as its own card used to, decided per drop by the
+   * file's extension. `type` and `singleMolecule` are then ignored.
+   */
+  anyFile?: boolean;
+  /**
    * When true, this card uploads the raw bytes to the server-side ingestion
    * pipeline (no browser parsing) instead of parsing locally and navigating to
    * the viewer. Requires an authenticated session.
@@ -159,19 +172,32 @@ interface FileUploadProps {
 }
 
 export function FileUpload({
-  type,
+  type: typeProp,
   title,
   description,
-  singleMolecule = false,
+  singleMolecule: singleMoleculeProp = false,
+  anyFile = false,
   serverUpload = false,
   annotationCsv,
   icons,
 }: FileUploadProps) {
+  // anyFile: what the last dropped file was. A drop of the other kind flips
+  // this and is handed back to handleFiles once the card has re-rendered as
+  // that kind (`rerouted`), so every branch below sees one consistent kind.
+  const [moleculeFile, setMoleculeFile] = useState(false);
+  const [rerouted, setRerouted] = useState<File[] | null>(null);
+  const singleMolecule = anyFile ? moleculeFile : singleMoleculeProp;
+  const type: UploadType = anyFile
+    ? moleculeFile
+      ? "file"
+      : "h5ad"
+    : typeProp;
+
   const [isDragging, setIsDragging] = useState(false);
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState("");
 
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
 
   // Server-side raw upload runs in a global store so the transfer survives the
   // navigation to /explore, where the top bar shows its progress.
@@ -202,7 +228,9 @@ export function FileUpload({
   const [columnPreviewLoading, setColumnPreviewLoading] = useState(false);
   // Files whose in-browser processing failed — offer to process them on the
   // server instead (same flow as Upload & Save), reusing the dropped file.
-  const [serverFallbackFiles, setServerFallbackFiles] = useState<File[] | null>(null);
+  const [serverFallbackFiles, setServerFallbackFiles] = useState<File[] | null>(
+    null,
+  );
 
   // Read a preview, open the confirm modal, and resolve with the user's chosen
   // mapping (or null if they cancel).
@@ -258,7 +286,9 @@ export function FileUpload({
   const { setLoading, setError } = singleMolecule ? smStore : cellStore;
   const router = useRouter();
 
-  const inputId = `${singleMolecule ? "sm" : "sc"}-file-input-${type}`;
+  const inputId = anyFile
+    ? "sc-file-input-h5ad"
+    : `${singleMolecule ? "sm" : "sc"}-file-input-${type}`;
 
   const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -360,36 +390,6 @@ export function FileUpload({
     });
   };
 
-  /** Detect Xenium folder by canonical files (cells.csv[.gz]). */
-  const isXeniumFolder = (files: File[]): boolean => {
-    return files.some((f) => {
-      const name = (f.name || "").toLowerCase();
-
-      return name === "cells.csv" || name === "cells.csv.gz";
-    });
-  };
-
-  /** Detect MERSCOPE folder by canonical files (cell_metadata.csv). */
-  const isMerscopeFolder = (files: File[]): boolean => {
-    return files.some((f) => {
-      const name = (f.name || "").toLowerCase();
-
-      return name === "cell_metadata.csv";
-    });
-  };
-
-  /** Detect a single .h5ad file living inside a dropped folder. */
-  const findH5adFile = (files: File[]): File | null => {
-    return (
-      files.find((f) => {
-        const name = (f.name || "").toLowerCase();
-        const rel = (f.webkitRelativePath || "").toLowerCase();
-
-        return name.endsWith(".h5ad") || rel.endsWith(".h5ad");
-      }) ?? null
-    );
-  };
-
   /**
    * Auto-detect the format of a dropped folder. Order matters — zarr's
    * .zgroup is unambiguous; chunked's manifest cluster is unambiguous;
@@ -439,7 +439,14 @@ export function FileUpload({
   const handleServerUpload = async (files: File[]) => {
     if (files.length === 0) return;
 
-    if (!session?.user) {
+    // A drop that lands before the session has loaded is not a signed-out
+    // drop: ask, rather than putting the sign-in dialog in front of someone
+    // who is signed in.
+    const user =
+      session?.user ??
+      (sessionStatus === "loading" ? (await getSession())?.user : undefined);
+
+    if (!user) {
       pendingFilesRef.current = files;
       setAuthModalOpen(true);
 
@@ -902,8 +909,24 @@ export function FileUpload({
     setLoading(false);
   };
 
-  const handleFiles = async (files: File[]) => {
+  const handleFiles = async (picked: File[]) => {
+    // a picked folder's .merfisheyes/ and <name>.work are never the dataset
+    const files = picked.filter(
+      (f) => !inNotDatasetFolder(f.webkitRelativePath || f.name),
+    );
+
     if (files.length === 0) return;
+
+    if (anyFile) {
+      const isMolecules = !/\.h5ad$/i.test(files[0].name);
+
+      if (isMolecules !== moleculeFile) {
+        setMoleculeFile(isMolecules);
+        setRerouted(files);
+
+        return;
+      }
+    }
 
     if (serverUpload) {
       await handleServerUpload(files);
@@ -931,12 +954,19 @@ export function FileUpload({
       // any combination) opens as it is, each part read lazily. The dropped
       // folder being nothing but a merfisheyes cell folder is the pre-chunked
       // path further down, unchanged.
+      // …and nothing but a merfisheyes molecule folder is the pre-chunked
+      // molecule path (the old Chunked Folder card), so it saves as it did.
+      let moleculeFolder = false;
+
       if (!singleMolecule && type === "folder") {
         const bundle = await classifyBundle(files);
         const onlyChunkedCells =
           bundle.cells?.kind === "chunked" && bundle.cells.root === "";
 
-        if (hasParts(bundle) && !onlyChunkedCells) {
+        moleculeFolder =
+          bundle.molecules === "" && isChunkedSingleMoleculeFolder(files);
+
+        if (hasParts(bundle) && !onlyChunkedCells && !moleculeFolder) {
           const rawCells =
             isXeniumFolder(files) ||
             isMerscopeFolder(files) ||
@@ -958,9 +988,9 @@ export function FileUpload({
 
       let dataset: StandardizedDataset | SingleMoleculeDataset;
 
-      if (singleMolecule) {
+      if (singleMolecule || moleculeFolder) {
         // Single molecule mode
-        if (type === "chunked") {
+        if (type === "chunked" || moleculeFolder) {
           // Chunked folder upload - verify it's a valid chunked single molecule dataset
           if (!isChunkedSingleMoleculeFolder(files)) {
             throw new Error(
@@ -1218,40 +1248,15 @@ export function FileUpload({
       setProgress(100);
       setProgressMessage("Complete!");
 
-      if (singleMolecule) {
-        const sm = dataset as SingleMoleculeDataset;
-
-        smStore.addDataset(sm);
-        markDatasetLoaded({
-          geneCount: sm.uniqueGenes.length,
-          dimensions: sm.dimensions,
-          dataType: "single_molecule",
-        });
-      } else {
-        const sc = dataset as StandardizedDataset;
-
-        cellStore.addDataset(sc);
-        // These cells are the preview's anchor, so molecules can be drawn
-        // over them to check they line up (the overlay dialog's local mode).
-        // No `bundle`: nothing here was processed, so there is nothing to
-        // save as it is — only the dropped file, as before.
-        useLocalBundleStore.getState().reset();
-        useLocalBundleStore.getState().set({ anchorId: sc.id });
-        markDatasetLoaded({
-          pointCount: sc.getPointCount(),
-          geneCount: sc.genes.length,
-          dimensions: sc.spatial.dimensions,
-          dataType: "single_cell",
-        });
-      }
+      // Into the store its viewer reads (lib/local/open-preview.ts: the
+      // same step as a preview served by the MCP package)
+      const viewerPath = showPreview(dataset);
 
       toast.success(`Dataset loaded successfully!`);
       setLoading(false);
 
       // Navigate to from-local viewer (not /{id} which is for already-uploaded datasets)
-      router.push(
-        singleMolecule ? `/sm-viewer/from-local` : `/viewer/from-local`,
-      );
+      router.push(viewerPath);
     } catch (error) {
       console.error(`Error processing ${type} data:`, error);
       const errorMessage =
@@ -1268,6 +1273,14 @@ export function FileUpload({
       setServerFallbackFiles(files);
     }
   };
+
+  // The drop that flipped the card's kind, now that it has re-rendered
+  useEffect(() => {
+    if (!rerouted) return;
+    setRerouted(null);
+    void handleFiles(rerouted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerouted]);
 
   const handleClick = () => {
     document.getElementById(inputId)?.click();
@@ -1288,6 +1301,9 @@ export function FileUpload({
 
   // Determine accepted file types
   const getAcceptedFileTypes = () => {
+    if (anyFile) {
+      return ".h5ad,.parquet,.csv";
+    }
     if (singleMolecule) {
       return ".parquet,.csv";
     }
@@ -1299,17 +1315,17 @@ export function FileUpload({
   };
 
   return (
-    <div className="w-full">
+    <div className="h-full w-full">
       <div
         aria-label={`${title} — ${description}. Click or drop files to upload.`}
         className={`
-          relative border-2 border-dashed rounded-lg p-3 text-center cursor-pointer
+          group relative border-2 border-dashed rounded-2xl p-4 text-center cursor-pointer
           transition-all duration-200 ease-in-out flex items-center justify-center
-          min-h-[6rem]
+          h-full min-h-[6rem]
           ${
             isDragging
-              ? "border-primary bg-primary/10 scale-[1.02]"
-              : "border-default-300 hover:border-primary/50 hover:bg-default-100/50"
+              ? "border-primary bg-primary/20 scale-[1.02] shadow-[0_0_48px_rgba(59,130,246,0.45)]"
+              : "border-primary/50 bg-primary/5 shadow-[0_0_32px_rgba(59,130,246,0.12)] hover:border-primary hover:bg-primary/10 hover:shadow-[0_0_40px_rgba(59,130,246,0.3)]"
           }
           ${isLoading ? "pointer-events-none opacity-60" : ""}
         `}
@@ -1336,9 +1352,26 @@ export function FileUpload({
           {...(isFolder ? { webkitdirectory: "", directory: "" } : {})}
         />
 
-        <div className="flex flex-col items-center gap-1.5 w-full">
-          <p className="text-lg font-semibold text-foreground">{title}</p>
+        <div className="flex flex-col items-center gap-2 w-full">
+          <svg
+            aria-hidden
+            className="h-8 w-8 text-primary transition-transform duration-200 group-hover:-translate-y-0.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            viewBox="0 0 24 24"
+          >
+            <path
+              d="M12 16.5V6m0 0-3.5 3.5M12 6l3.5 3.5M4.5 15.75v1.5A2.25 2.25 0 0 0 6.75 19.5h10.5a2.25 2.25 0 0 0 2.25-2.25v-1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <p className="text-xl font-semibold text-foreground">{title}</p>
           <p className="text-sm text-default-500">{description}</p>
+          <p className="drop-hint text-xs text-default-400">
+            Drop here, or click to browse
+          </p>
 
           {icons ? (
             <div className="flex items-center justify-center gap-2 text-default-500">
@@ -1371,14 +1404,18 @@ export function FileUpload({
               if (e.target === e.currentTarget) setServerFallbackFiles(null);
             }}
           >
-            <div className="glass-panel w-full max-w-md rounded-2xl p-7" role="dialog">
+            <div
+              className="glass-panel w-full max-w-md rounded-2xl p-7"
+              role="dialog"
+            >
               <h2 className="text-xl font-semibold text-foreground">
                 Process on our server instead?
               </h2>
               <p className="mt-2 text-sm text-default-500">
                 This dataset could not be processed in your browser. Our server
-                handles larger datasets and formats the browser can\u2019t \u2014 same
-                zero-setup flow, and you\u2019ll get a shareable link when it\u2019s ready.
+                handles larger datasets and formats the browser can\u2019t
+                \u2014 same zero-setup flow, and you\u2019ll get a shareable
+                link when it\u2019s ready.
               </p>
               <div className="mt-6 flex justify-end gap-2">
                 <Button
@@ -1488,8 +1525,7 @@ export function FileUpload({
               <div className="rounded-xl border border-default-200 bg-default-100/50 p-3 text-xs text-default-500">
                 <p>
                   Processed on the server into one SpatialData store, the same
-                  one <code>scripts/prepare.py</code> makes on your own
-                  machine:
+                  one <code>scripts/prepare.py</code> makes on your own machine:
                 </p>
                 <ul className="mt-1 ml-4 list-disc">
                   {pendingUpload.prepared.cells > 0 && (
@@ -1593,10 +1629,7 @@ export function FileUpload({
               </div>
             )}
 
-            <UploadAdvancedOptions
-              open3D={open3D}
-              onOpen3DChange={setOpen3D}
-            />
+            <UploadAdvancedOptions open3D={open3D} onOpen3DChange={setOpen3D} />
           </ModalBody>
           <ModalFooter>
             <Button variant="light" onPress={() => setPendingUpload(null)}>
@@ -1707,6 +1740,10 @@ async function walkEntry(
 
     return;
   }
+
+  // a dot-folder (.merfisheyes/) or a raw run's <name>.work is never part of
+  // the dataset: not even walked (it can hold ~100 GB in thousands of files)
+  if (entry.isDirectory && isNotDatasetName(entry.name)) return;
 
   if (entry.isDirectory) {
     const reader = entry.createReader();

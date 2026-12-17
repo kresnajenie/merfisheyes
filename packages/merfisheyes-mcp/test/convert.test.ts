@@ -17,6 +17,8 @@ import { basename, dirname, join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { workStarted } from "../src/tools/local.ts";
+
 /**
  * D1b: what the viewer cannot read is converted once by the pipeline into
  * the cache, reused while the input is unchanged. A stand-in "Python" (node
@@ -42,6 +44,7 @@ if (input.endsWith("failsrun") && !process.argv.includes("--resume")) {
   console.log("error: MapMyCells failed (1): no reference"); process.exit(3);
 }
 if (process.argv.includes("--resume")) console.log("resumed with " + fs.readdirSync(path.join(out, "s.zarr")).join(","));
+if (input.endsWith("rawrun")) console.log("rawrun: sets 1 → the baseline shape in " + process.argv[process.argv.indexOf("--work") + 1]);
 fs.mkdirSync(path.join(out, "s.zarr"), { recursive: true });
 fs.writeFileSync(path.join(out, "s.zarr", "zarr.json"), "{}");
 fs.writeFileSync(path.join(out, "mapping.json"), '{"cells":"s.zarr"}');
@@ -125,6 +128,26 @@ describe("opening what the viewer cannot read yet", () => {
     await expect(convert(join(root, "nope.h5ad"))).rejects.toThrow(
       /does not exist/,
     );
+  });
+
+  it("keeps a raw run's work folder in sight, beside the store", async () => {
+    const input = join(root, "rawrun");
+    const out = join(root, "rawrun-out");
+    const lines: string[] = [];
+
+    mkdirSync(input);
+    writeFileSync(join(input, "x"), "x");
+    // a work folder left from an earlier conversion does not make the output "not empty"
+    mkdirSync(join(out, "old.work"), { recursive: true });
+    await convert(input, { out, onLine: (l) => lines.push(l) });
+    // prepare.py names it for the store: {name} is filled in there
+    expect(lines).toContain(`rawrun: sets 1 → the baseline shape in ${join(out, "{name}.work")}`);
+    // a plain prefix, not a RegExp: a Windows path's backslashes would be read as escapes
+    expect(
+      workStarted([`rawrun: sets 1 → the baseline shape in ${join(out, "run.work")}`])[0]
+        .startsWith(`Its work folder is ${join(out, "run.work")}. Tell the person`),
+    ).toBe(true);
+    expect(workStarted(["starting"])).toEqual([]);
   });
 
   it("a conversion outlives its server: finished or resumed by a later call", async () => {
@@ -212,20 +235,17 @@ describe("opening what the viewer cannot read yet", () => {
 
   it("bundles every script prepare.py needs", () => {
     const repo = join(__dirname, "..", "..", "..", "scripts");
-    const src = readFileSync(join(repo, "prepare.py"), "utf8");
-    const imported = [...src.matchAll(/^(?:from|import) (\w+)/gm)]
-      .map((m) => `${m[1]}.py`)
-      .filter((f) => {
-        try {
-          readFileSync(join(repo, f));
+    // every local import of every bundled script, inside functions too
+    // (prepare.py imports a raw run's readers only when it meets one)
+    for (const script of SCRIPTS as string[]) {
+      if (!script.endsWith(".py") || !existsSync(join(repo, script))) continue;
+      const src = readFileSync(join(repo, script), "utf8");
+      const imported = [...src.matchAll(/^\s*(?:from|import) (\w+)/gm)]
+        .map((m) => `${m[1]}.py`)
+        .filter((f) => existsSync(join(repo, f)));
 
-          return true;
-        } catch {
-          return false;
-        }
-      });
-
-    for (const f of imported) expect(SCRIPTS).toContain(f);
+      for (const f of imported) expect(SCRIPTS, `${script} imports ${f}`).toContain(f);
+    }
   });
 
   it("bundles the metadata writer and what it imports", () => {

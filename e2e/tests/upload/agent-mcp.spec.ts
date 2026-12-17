@@ -100,6 +100,7 @@ test.describe("@upload agent via MCP", () => {
         "meyes_get_dataset",
         "meyes_get_processing_status",
         "meyes_get_project",
+        "meyes_get_reference",
         "meyes_guide",
         "meyes_index_values",
         "meyes_job",

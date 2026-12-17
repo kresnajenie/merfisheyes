@@ -42,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import meyes_common  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -548,7 +549,7 @@ def mapmycells(table: Table, ws: Workspace, a: dict) -> dict:
     out = work / "out"
     cmd = [python, "-I", str(Path(map_my_cell.__file__)), str(query), str(out), "--reference_dir", str(ref),
            "--species", species, "--method", a.get("method", "hierarchical"),
-           "--n_processors", str(int(a.get("workers") or max(1, (os.cpu_count() or 2) // 2)))]
+           "--n_processors", str(meyes_common.resolve_workers(a.get("workers") or "auto"))]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     tail, overlap = [], None
     for line in proc.stdout:

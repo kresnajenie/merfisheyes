@@ -121,6 +121,22 @@ export default function FormatsPage() {
         />
       </DocSection>
 
+      <DocSection heading="Cell outlines" id="outlines">
+        <Prose>
+          <p>
+            Cells are drawn as dots unless the data carries their polygons.
+            Outlines are read from a Xenium export&apos;s{" "}
+            <code>cell_boundaries.parquet</code>, a MERSCOPE export&apos;s{" "}
+            <code>cell_boundaries.parquet</code>, or a SpatialData store&apos;s
+            shapes element, when the data is processed on the server or prepared
+            with the scripts; a folder processed in the browser shows dots.
+            GeoJSON, CSV and HDF5 boundaries and label masks are not read. The
+            details, format by format, are in{" "}
+            <a href="/docs/prepare#outlines">Preparing data</a>.
+          </p>
+        </Prose>
+      </DocSection>
+
       <DocSection heading="Cell types you assigned yourself" id="annotations">
         <Prose>
           <p>
@@ -135,8 +151,8 @@ export default function FormatsPage() {
             (or any tool) yourself, then choose{" "}
             <b>Upload &amp; process on server</b> and add the resulting
             one-row-per-cell CSV in the{" "}
-            <b>MapMyCells celltype CSV (optional)</b> box on the homepage. Its
-            columns become columns to colour by, with their own palettes and
+            <b>MapMyCells cell type CSV (optional)</b> box under the two cards.
+            Its columns become columns to colour by, with their own palettes and
             differential expression. There is no cell typing on our side, so the
             labels stay yours.
           </p>

@@ -61,14 +61,14 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
   await expect(page.getByTestId("celltype-chip")).toHaveCount(1);
   await expect.poll(state).toContain('"os":{"celltype":["microglia"]}');
 
-  // Union by default; the intersection is in the link when chosen
+  // The intersection by default, and in the link; the union when chosen
   const all = page.getByRole("button", { name: "All", exact: true });
+  const any = page.getByRole("button", { name: "Any", exact: true });
 
-  await expect(
-    page.getByRole("button", { name: "Any", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await all.click();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect.poll(state).toContain('"sc":"all"');
+  await any.click();
+  await expect.poll(state).toContain('"sc":"any"');
 
   // The link opens with it
   await page.reload();
@@ -76,7 +76,7 @@ test("@quick A selection spans columns, as a union or an intersection", async ({
     timeout: 120_000,
   });
   await expect(kept).toHaveText("microglia");
-  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(any).toHaveAttribute("aria-pressed", "true");
 
   // Its chip opens the column it belongs to, selection and all
   await kept.click();

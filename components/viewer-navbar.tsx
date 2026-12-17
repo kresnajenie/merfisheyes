@@ -8,12 +8,7 @@ import clsx from "clsx";
 import { usePathname } from "next/navigation";
 
 import { siteConfig } from "@/config/site";
-import {
-  TwitterIcon,
-  GithubIcon,
-  DiscordIcon,
-  HeartFilledIcon,
-} from "@/components/icons";
+import { TwitterIcon, GithubIcon, DiscordIcon } from "@/components/icons";
 import { glassButton } from "@/components/primitives";
 import { UserMenu } from "@/components/auth/user-menu";
 
@@ -24,7 +19,7 @@ interface ViewerNavbarProps {
 /**
  * Compact top-left brand pill for the viewers. Collapsed it shows only
  * "MERFISHEYES" (which links home, same as the logo elsewhere); on hover it
- * expands horizontally to reveal the full nav — links, socials, Sponsor, and
+ * expands horizontally to reveal the full nav — links, socials, and
  * the Upload & Save action on from-local viewers.
  */
 export const ViewerNavbar = ({ onUploadClick }: ViewerNavbarProps) => {
@@ -91,18 +86,6 @@ export const ViewerNavbar = ({ onUploadClick }: ViewerNavbarProps) => {
                   <GithubIcon className="text-default-500" />
                 </Link>
               </div>
-
-              <Button
-                isExternal
-                as={Link}
-                className="text-sm font-normal text-default-600 bg-default-100 shrink-0"
-                href={siteConfig.links.sponsor}
-                size="sm"
-                startContent={<HeartFilledIcon className="text-danger" />}
-                variant="flat"
-              >
-                Sponsor
-              </Button>
 
               <UserMenu />
             </div>

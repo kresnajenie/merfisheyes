@@ -143,8 +143,10 @@ def test_keep_z_writes_3d_molecules_beside_cells_and_alone(tmp_path, monkeypatch
 
     run(raw, tmp_path / "flat")
     assert points_axes(tmp_path / "flat", "s") == ["x", "y"]
+    assert json.loads((tmp_path / "flat" / "stats.json").read_text())["dims"] == 2
     run(raw, tmp_path / "deep", "--keep-z")
     assert points_axes(tmp_path / "deep", "s") == ["x", "y", "z"]
+    assert json.loads((tmp_path / "deep" / "stats.json").read_text())["dims"] == 3   # 3-D molecules, flat cells
     run(raw / "transcripts.parquet", tmp_path / "alone", "--keep-z")
     assert points_axes(tmp_path / "alone", "s") == ["x", "y", "z"]
 

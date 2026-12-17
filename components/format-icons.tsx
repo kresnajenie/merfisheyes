@@ -72,6 +72,17 @@ export function ZarrIcon(props: { className?: string }) {
 }
 
 /** Xenium — uses /logos/10x.png (transparent PNG, sits on the dark glass). */
+/** A SpatialData store. The symbol alone, cut from the project's banner. */
+export function SpatialDataIcon(props: { className?: string }) {
+  return (
+    <LogoTile
+      alt="SpatialData"
+      className={props.className}
+      src="/logos/spatialdata.svg"
+    />
+  );
+}
+
 export function XeniumIcon(props: { className?: string }) {
   return (
     <LogoTile

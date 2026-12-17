@@ -56,6 +56,7 @@ sys.path.insert(0, str(HERE))
 import points_zarr as pz  # noqa: E402
 import prepare_folder  # noqa: E402
 import raw_merfish as rm  # noqa: E402
+import meyes_common  # noqa: E402
 from meyes_common import should_filter_gene  # noqa: E402
 
 PADDING_UM = 250.0  # between sections on the grid
@@ -150,7 +151,7 @@ def build_table(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, labels_from: 
     adata.uns["merfisheyes_sections"] = json.dumps(list(shifts.values()))
     adata.uns["merfisheyes_source"] = json.dumps({
         # the run as the person knows it (a run saved field by field: its folder, not the
-        # baseline shape built from it, which is kept in the output's .merfisheyes/work)
+        # baseline shape built from it, which is kept in the output's NAME.work)
         "kind": "merfish_run", "run": str(source or run.root),
         **({"baseline": str(run.root)} if source else {}),
         "cells_in_mats": int(sum(len(f.cells) for f in fields)),
@@ -268,19 +269,42 @@ def _outline_field(task: dict) -> tuple[list[str], list[np.ndarray]]:
     """One field's outlines (a worker process): names and rings, set frame."""
     segm, resc = rm.read_mask(task["mask"])
     rings = rm.cell_outlines(segm, resc, task["labels"], task["corner"], task["xy_um"])
-    names = [f"{task['field']}--{lab}" for lab in task["labels"] if lab in rings]
-    return names, [rings[lab] for lab in task["labels"] if lab in rings]
+    names = task.get("names") or [f"{task['field']}--{lab}" for lab in task["labels"]]
+    return ([n for n, lab in zip(names, task["labels"]) if lab in rings],
+            [rings[lab] for lab in task["labels"] if lab in rings])
 
 
-def build_outlines(run: rm.Run, sets: list[rm.SpotSet], obs, shifts: dict, workers: int, log):
+def build_outlines(run: rm.Run, sets: list[rm.SpotSet], obs, shifts: dict, workers: int, log,
+                   cell_masks: dict | None = None):
     """Every cell's outline from its field's mask (Segmentation2d), placed
     as the cells are: a GeoDataFrame indexed by cell name, or None when the
-    run has no masks."""
+    run has no masks. `cell_masks` ({cell name: (mask file, label, field)}):
+    each cell's own mask, where its name does not say it (final spots: the
+    field the id names, not the one the cell was placed in)."""
     import geopandas as gpd
     import shapely
 
     by_field = obs.groupby("field", observed=True).groups
     tasks, no_mask = [], 0
+    if cell_masks is not None:
+        corner = {(s.id, f): (s, s.pos_px[i]) for s in sets for i, f in enumerate(s.fovs)}
+        groups: dict[tuple, list] = {}
+        for name in obs.index:
+            hit = cell_masks.get(name)
+            if hit is None:
+                no_mask += 1
+                continue
+            mask, label, field = hit
+            sid = name.split("--", 1)[0].removeprefix("set")
+            if (sid, field) in corner:
+                groups.setdefault((sid, field, mask), []).append((name, int(label)))
+            else:
+                no_mask += 1
+        for (sid, field, mask), cells in groups.items():
+            s, c = corner[(sid, field)]
+            tasks.append({"mask": mask, "field": field, "set": sid, "corner": c, "xy_um": s.xy_um,
+                          "labels": [lab for _, lab in cells], "names": [n for n, _ in cells]})
+        by_field = {}
     for s in sets:
         for i, f in enumerate(s.fovs):
             if f not in by_field:
@@ -465,11 +489,20 @@ def write_molecules(store: Path, sets: list[rm.SpotSet], shifts: dict, panel: li
 
 def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
                         sets: list[str] | None = None, labels_from: Path | None = None,
-                        keep_z: bool = False, workers: int = 4, cluster: bool = False,
+                        keep_z: bool = False, workers: int | str = 4, cap: int | None = None,
+                        cluster: bool = False,
                         label_csv=None, resume: bool = False, outlines: bool = True, images: bool = True,
                         mosaics: list[str] | None = None, min_molecules: int = 0,
                         mapmycells: Path | None = None, species: str = "mouse", run_folder: Path | None = None,
-                        scratch: Path | None = None, notes: dict | None = None, log=print):
+                        scratch: Path | None = None, notes: dict | None = None, cell_masks: dict | None = None,
+                        image_roots: list[Path] | None = None, log=print):
+    # "auto" is worked out now and again before MapMyCells, hours later (meyes_common.idle_workers);
+    # `cap` bounds writing the store (memory), not MapMyCells
+    asked_workers = workers
+    workers = meyes_common.resolve_workers(workers)
+    workers = min(workers, cap) if cap else workers
+    if str(asked_workers).lower() == "auto":
+        log(f"workers: {workers} (half the idle cores now, {meyes_common.MIN_WORKERS}–{meyes_common.MAX_WORKERS})")
     try:
         run = rm.detect(source)
     except rm.NotARun as e:
@@ -492,7 +525,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
     if images and mosaics:   # a folder named wrong: say so now, not after the molecules
         import raw_merfish_images
 
-        have = {m.name for m in raw_merfish_images.find_mosaics(run)}
+        have = {m.name for m in raw_merfish_images.find_mosaics(run, image_roots)}
         if set(mosaics) - have:
             raise SystemExit(f"no mosaics folder {', '.join(sorted(set(mosaics) - have))} in {run.root.name}"
                              f" (it has: {', '.join(sorted(have)) or 'none'})")
@@ -507,7 +540,7 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
         if adata is None:
             raise SystemExit(f"{run.root.name}: no cell mats for these sets — molecules alone are"
                              " not converted yet")
-        shapes = build_outlines(run, chosen, adata.obs, shifts, workers, log) if outlines else None
+        shapes = build_outlines(run, chosen, adata.obs, shifts, workers, log, cell_masks) if outlines else None
         if shapes is not None:
             import pandas as pd
 
@@ -541,7 +574,8 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
 
         import zarr
 
-        if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers, log=log):
+        if raw_merfish_images.write_images(run, chosen, shifts, store, folders=mosaics, workers=workers,
+                                             roots=image_roots, log=log):
             zarr.consolidate_metadata(str(store))
     if not mapmycells:
         return prepare_folder.prepare(folder, cells=store, cluster=cluster, labels=label_csv, log=log)
@@ -553,7 +587,10 @@ def prepare_merfish_run(source: Path, folder: Path, *, name: str | None = None,
 
     with tempfile.TemporaryDirectory(prefix="meyes-mapmycells-", dir=scratch) as tmp:
         try:
-            label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), Path(tmp), workers, log,
+            mmc_workers = meyes_common.resolve_workers(asked_workers)
+            if str(asked_workers).lower() == "auto":
+                log(f"MapMyCells: {mmc_workers} workers (half the idle cores now)")
+            label_csv = list(label_csv or []) + [map_my_cells(store, Path(mapmycells), Path(tmp), mmc_workers, log,
                                                               species)]
         except SystemExit as e:
             why = str(e).splitlines()[0] if str(e) else "failed"
@@ -573,7 +610,7 @@ def main(argv=None) -> int:
     ap.add_argument("--sets", help="only these sets, e.g. 1,2,9")
     ap.add_argument("--labels-from", type=Path, help="an .h5ad of the same run: its labels and embeddings")
     ap.add_argument("--keep-z", action="store_true", help="keep the molecules' z (3-D)")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=meyes_common.workers_arg, default="auto")
     ap.add_argument("--resume", action="store_true", help="keep what an interrupted run wrote")
     ap.add_argument("--no-outlines", action="store_true", help="leave the cells' outlines (Segmentation2d) out")
     ap.add_argument("--no-images", action="store_true", help="leave the run's mosaics out")

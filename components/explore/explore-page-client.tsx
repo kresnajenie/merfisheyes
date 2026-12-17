@@ -10,10 +10,9 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 
-import { FeaturedDatasets } from "./featured-datasets";
 import { ExploreSearchBar } from "./explore-search-bar";
 import { ExploreDatasetGrid } from "./explore-dataset-grid";
-import { IndexSidebar } from "./index-sidebar";
+import { GeneFilter, IndexSidebar } from "./index-sidebar";
 
 import {
   type SidebarFilters,
@@ -21,6 +20,7 @@ import {
   parseSidebar,
   sidebarParams,
 } from "@/lib/explore/index-query";
+import { sourceHidden } from "@/lib/explore/visibility";
 
 // One page of the explore grid. Exported so other entry points that seed
 // ExplorePageClient (e.g. the in-viewer explore modal) fetch exactly one
@@ -28,12 +28,14 @@ import {
 export const PAGE_LIMIT = 20;
 
 // Category filter values (empty string = "All"). Replaces the old tab bar.
-const CATEGORY_OPTIONS = ["featured", "bil", "sddb", "community"];
+// A hidden source's tab is not offered (lib/explore/visibility.ts)
+const CATEGORY_OPTIONS = ["featured", "bil", "sddb", "community"].filter(
+  (c) => !sourceHidden(c),
+);
 
 interface ExplorePageClientProps {
   initialItems: CatalogDatasetItem[];
   initialTotal: number;
-  initialFeatured: CatalogDatasetItem[];
   initialFilters: ExploreFilters;
   /**
    * When provided, intercepts dataset card clicks instead of letting the
@@ -56,16 +58,19 @@ interface ExplorePageClientProps {
    * instead of trusting the empty SSR snapshot.
    */
   ssrFailed?: boolean;
+  /** The index search is on (read on the server), so the filter sidebar and
+   * the index's gene filter are laid out with the first paint. */
+  indexOn?: boolean;
 }
 
 export function ExplorePageClient({
   initialItems,
   initialTotal,
-  initialFeatured,
   initialFilters,
   onCardClick,
   disableUrlSync = false,
   ssrFailed = false,
+  indexOn = false,
 }: ExplorePageClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -122,7 +127,7 @@ export function ExplorePageClient({
   const [sidebar, setSidebar] = useState<SidebarFilters>(() =>
     parseSidebar(sp),
   );
-  const [sidebarOn, setSidebarOn] = useState(false);
+  const [sidebarOn, setSidebarOn] = useState(indexOn);
   // What the index's filters left out ("1,328 datasets record no age …")
   const [notes, setNotes] = useState<string[]>([]);
 
@@ -146,7 +151,6 @@ export function ExplorePageClient({
   const [items, setItems] = useState(initialIsDefault ? initialItems : []);
   const [total, setTotal] = useState(initialIsDefault ? initialTotal : 0);
   // Featured carousel (shown only on the default "All" view).
-  const [featuredItems, setFeaturedItems] = useState(initialFeatured);
 
   const [filters, setFilters] = useState(initialFilters);
   const [loading, setLoading] = useState(!initialIsDefault);
@@ -271,7 +275,6 @@ export function ExplorePageClient({
 
       setItems(data.items);
       setTotal(data.total);
-      setFeaturedItems(data.featured ?? []);
       if (data.filters) setFilters(data.filters);
     } finally {
       setLoading(false);
@@ -333,21 +336,12 @@ export function ExplorePageClient({
 
   return (
     <>
-      {/* Featured carousel — persistently on top of the "All" view (any
-          filters/page), hidden once a specific category is selected. */}
-      {category === "" && featuredItems.length > 0 && (
-        <div className="mb-8">
-          <FeaturedDatasets
-            datasets={featuredItems}
-            onCardClick={onCardClick}
-            onViewAll={() => setCategory("featured")}
-          />
-        </div>
-      )}
-
+      {/* No featured row: the unfiltered "All" view lists the featured
+          datasets first (FEATURED_FIRST_ORDER_BY) */}
       <div className="flex flex-col lg:flex-row lg:gap-6">
         {!disableUrlSync && (
           <IndexSidebar
+            initialEnabled={indexOn}
             value={sidebar}
             onChange={setSidebar}
             onEnabled={setSidebarOn}
@@ -359,6 +353,11 @@ export function ExplorePageClient({
             categoryOptions={categoryOptions}
             filters={filters}
             geneChips={geneChips}
+            geneFilter={
+              sidebarOn && !disableUrlSync ? (
+                <GeneFilter value={sidebar} onChange={setSidebar} />
+              ) : undefined
+            }
             geneSearch={geneSearch}
             hideFacetPills={sidebarOn && !disableUrlSync}
             platform={platform}

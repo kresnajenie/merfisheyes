@@ -203,7 +203,7 @@ export default function AboutPage() {
             Funding
           </p>
           <p className="text-2xl font-semibold md:text-3xl">
-            Funded by Don W. Cleveland
+            Funded by Don W. Cleveland and Bogdan Bintu
           </p>
           <p className="text-default-600">UC San Diego</p>
         </section>

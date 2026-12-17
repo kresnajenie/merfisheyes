@@ -18,7 +18,8 @@ import {
   readMetadata,
   writeMetadata,
 } from "../local/metadata.ts";
-import { local, openLink } from "../local/serve.ts";
+import { downloadReference, referenceGb } from "../local/reference.ts";
+import { ConversionNeeded, local, openLink, type Share } from "../local/serve.ts";
 
 /** The person's answers about their data (local/metadata.ts FIELDS). */
 const metadataFields = Object.fromEntries(
@@ -40,11 +41,16 @@ const metadataFields = Object.fromEntries(
 type OpenArgs = {
   path: string;
   open?: boolean;
+  convert?: boolean;
   output?: string;
   sets?: string[];
   labels_from?: string;
   mosaics?: string[];
   score?: number;
+  final_spots?: string;
+  also?: string[];
+  keep_z?: boolean;
+  add_images?: boolean;
   decoded?: Record<string, string>;
   masks?: string;
   library?: string;
@@ -56,21 +62,30 @@ type OpenArgs = {
   metadata?: Record<string, string>;
 };
 
-/** meyes_open_local's work: convert if needed (following, finishing or
- * resuming a conversion already under way), share, describe. Also how a
+/** meyes_open_local's work: show the data as it is (a browser preview of
+ * raw data), or convert it when asked (following, finishing or resuming a
+ * conversion already under way); share, describe. Also how a
  * later session picks a conversion job up again (resumeWith). */
 async function openAndDescribe(
   a: OpenArgs,
   onLine: (l: string) => void,
   onRunner: (dir: string) => void,
 ): Promise<Record<string, unknown>> {
-  const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined;
+  const raw = a.score !== undefined || a.sets !== undefined || a.min_molecules !== undefined || a.final_spots !== undefined;
+  // converting is asked for, or implied by what only a conversion takes:
+  // a raw run's answers, an output folder, MapMyCells
+  const convert = a.convert ?? (raw || a.output !== undefined || a.mapmycells !== undefined);
   const options = {
+    convert,
     out: a.output,
     sets: a.sets,
     labelsFrom: a.labels_from,
     mosaics: a.mosaics,
     score: a.score,
+    finalSpots: a.final_spots,
+    also: a.also,
+    keepZ: a.keep_z,
+    addImages: a.add_images,
     decoded: a.decoded,
     masks: a.masks,
     library: a.library,
@@ -90,10 +105,11 @@ async function openAndDescribe(
     if (a.open) openBrowser(link);
 
     return {
-      text: [openedText(a.path, share.path, link, converted, Boolean(a.open)), ...about].join("\n"),
+      text: [openedText(a.path, share, link, converted, Boolean(a.open)), ...about].join("\n"),
     };
   } catch (e) {
     if (e instanceof SetupNeeded) return { setup: e.message };
+    if (e instanceof ConversionNeeded) return { needs: e.message };
     throw e;
   }
 }
@@ -107,7 +123,7 @@ export function registerLocalTools(server: McpServer) {
     "meyes_open_local",
     {
       title: "Open a folder from this computer in the viewer",
-      description: "Open data on this computer in the MERFISHEYES viewer, without uploading it. Data the viewer cannot read yet (.h5ad, Xenium, MERSCOPE, Visium, molecule tables, raw MERFISH runs) is converted once into a store; the input is never changed.",
+      description: "Open data on this computer in the MERFISHEYES viewer, without uploading or converting it. A store or MERFISHEYES folder opens as it is; an .h5ad, a Xenium export, a MERSCOPE region or a molecule table is previewed as it is, read by the browser as a file dropped on the site. Converting into a store (convert=true) happens only when the person asks: it adds what a preview lacks (molecules streamed by view, images, outlines, the analysis tools, a dataset to save), and Visium and raw MERFISH runs need it to be shown at all. The input is never changed.",
       inputSchema: z.strictObject({
         path: z
           .string()
@@ -120,6 +136,12 @@ export function registerLocalTools(server: McpServer) {
           .boolean()
           .default(false)
           .describe("Open a browser tab now (only when asked)"),
+        convert: z
+          .boolean()
+          .optional()
+          .describe(
+            "Convert into a store with MERFISHEYES's pipeline: only when the person asked (a raw run's answers, output or mapmycells imply it)",
+          ),
         output: z
           .string()
           .max(4096)
@@ -154,8 +176,29 @@ export function registerLocalTools(server: McpServer) {
           .max(50)
           .optional()
           .describe(
-            "Field run: the score cutoff (scoreA) chosen",
+            "Field run: the score cutoff (scoreA) chosen; final spots: a stricter cutoff, only if asked",
           ),
+        final_spots: z
+          .string()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe("Final spots: the version (folder) chosen, when the run holds several"),
+        keep_z: z
+          .boolean()
+          .optional()
+          .describe("Raw run: keep each molecule's z (3-D; suggested); default flat"),
+        add_images: z
+          .boolean()
+          .optional()
+          .describe(
+            "A store converted from a raw run without images (output = its folder): place the run's mosaics into it (mosaics=[…] for only some); nothing else is rewritten",
+          ),
+        also: z
+          .array(z.string().min(1).max(4096))
+          .max(20)
+          .optional()
+          .describe("Raw run spread over several folders (shares): its other folders. The same folder on the shares beside path's is found without this"),
         decoded: z
           .record(z.string().max(20), z.string().min(1).max(1000))
           .optional()
@@ -166,7 +209,7 @@ export function registerLocalTools(server: McpServer) {
           .string()
           .max(1000)
           .optional()
-          .describe("Field run: the masks folder, or \"none\""),
+          .describe("Raw run's outlines: a field run's masks folder, a final-spots run's segmentation (the check names them), or \"none\""),
         library: z.string().max(200).optional().describe("Field run: the library, when several"),
         raw_images: z
           .array(z.number().int().min(-20).max(20))
@@ -228,6 +271,7 @@ export function registerLocalTools(server: McpServer) {
           [
             `Converting ${args.path} (job ${job.id}, ${Math.round((Date.now() - job.started) / 1000)} s so far).${job.progress ? ` Progress: ${job.progress}.` : ""} Last: ${job.lines.at(-1) ?? "starting"}.`,
             `It runs apart from this conversation and this app: closing them does not stop it, and any later session picks it up with meyes_job(id="${job.id}"). Tell the person it is converting and roughly how long it takes; then check with meyes_job for progress (a client that can wait in the background should do so and report each set as it finishes) — the link comes at the end.`,
+            ...workStarted(job.lines),
           ].join("\n"),
         );
       if (job.status === "failed")
@@ -319,6 +363,50 @@ export function registerLocalTools(server: McpServer) {
   );
 
   server.registerTool(
+    "meyes_get_reference",
+    {
+      title: "Download MapMyCells' reference (Allen Brain Cell Atlas)",
+      description: `Download the Allen Institute's MapMyCells reference into a folder the person names (files land in <folder>/<species>/): mouse ${referenceGb("mouse")} GB, human ${referenceGb("human")} GB. Only when they have no reference of their own and said yes to the size; a download that stopped resumes.`,
+      inputSchema: z.strictObject({
+        species: z.array(z.enum(["mouse", "human"])).min(1).describe("Which taxonomies"),
+        folder: z.string().min(1).max(4096).describe("Where it goes (absolute path the person chose)"),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ species, folder }) => {
+      const where = resolve(folder);
+      const job = trackJob(
+        "reference",
+        JSON.stringify([where, [...species].sort()]),
+        async (onLine) => {
+          const got = await downloadReference(where, species, onLine);
+
+          return {
+            ...got,
+            next: `The reference is in ${got.folder}. MapMyCells takes it as mapmycells={reference: "${got.folder}", species} (meyes_open_local, meyes_mapmycells).`,
+          };
+        },
+        { path: where, species },
+      );
+
+      await waitFor(job);
+      if (job.status === "running")
+        return text(
+          `Downloading ${species.join(" and ")} into ${where} (job ${job.id}). Last: ${job.lines.at(-1) ?? "starting"}. It runs on while this conversation goes on; check with meyes_job(id="${job.id}").`,
+        );
+      if (job.status === "failed")
+        return { isError: true, content: [{ type: "text" as const, text: job.error ?? "The download failed." }] };
+
+      return text(String((job.result as { next?: string } | undefined)?.next ?? `Downloaded into ${where}.`));
+    },
+  );
+
+  server.registerTool(
     "meyes_setup_converter",
     {
       title: "Set up MERFISHEYES's converter (one-time download)",
@@ -388,9 +476,37 @@ async function metadataLines(
   }
 }
 
+/** A raw run's conversion has started: where its work folder is being built
+ * (prepare.py says "… the baseline shape in <work>"), and the short
+ * explanation the person gets. Nothing until that line is out. */
+export function workStarted(lines: string[]): string[] {
+  const work = lines.map((l) => /the baseline shape in (\S.*)$/.exec(l)?.[1]).find(Boolean);
+
+  return work
+    ? [
+        `Its work folder is ${work}. Tell the person, in a sentence or two: it holds the run rebuilt per set, so converting again (more sets, other answers, adding images) does not read the whole run again; it ends up larger than the store (every molecule, blanks too, uncompressed so it can be read in place); it is not part of the dataset (opening or uploading the output folder skips it); and once they are done reprocessing the run, you can delete it for them.`,
+      ]
+    : [];
+}
+
 /** What meyes_open_local (or meyes_job, for a conversion that ran long)
  * answers once the folder is served. */
+const PREVIEW_NAMES = {
+  h5ad: "an .h5ad",
+  xenium: "a Xenium export: its cells",
+  merscope: "a MERSCOPE region: its cells",
+  molecules: "a molecule table",
+} as const;
+
 export function openedResult(result: Record<string, unknown>) {
+  if (typeof result.needs === "string")
+    return text(
+      [
+        `Not opened. ${result.needs}`,
+        "",
+        "Tell the person, and ask whether to convert it: MERFISHEYES's pipeline runs on this computer, the input is never changed, and it can take a while for a large dataset (a raw MERFISH run: meyes_raw_check first, for the questions to ask). Only if they agree, call meyes_open_local again with convert=true.",
+      ].join("\n"),
+    );
   if (typeof result.setup === "string")
     return text(
       [
@@ -405,7 +521,7 @@ export function openedResult(result: Record<string, unknown>) {
 
 function openedText(
   path: string,
-  served: string,
+  share: Share,
   link: string,
   converted: {
     reused: boolean;
@@ -458,7 +574,12 @@ function openedText(
             : []),
         ]
       : []),
-    `Serving ${served} from this computer (nothing is uploaded; only while this MCP server runs).`,
+    ...(share.preview
+      ? [
+          `Previewing ${path} as it is (${PREVIEW_NAMES[share.preview]}): the viewer reads it in the browser, as a file dropped on the site; nothing was converted. A large file takes a while to read, and the browser's memory bounds how large, as for a file dropped on the site. If the tab shows an error or the view never opens (meyes_view_state says it is not open), it was too large to preview: offer to convert it. Otherwise drive the view as usual. If the person wants what only a converted store gives (molecules streamed by view, images, cell outlines, the analysis tools: markers, niches, reclustering, MapMyCells; a dataset ready to save), offer to convert it, and only on their yes call meyes_open_local again with convert=true.`,
+        ]
+      : []),
+    `Serving ${share.path} from this computer (nothing is uploaded; only while this MCP server runs).`,
     "",
     link,
     "",

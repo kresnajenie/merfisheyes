@@ -125,7 +125,7 @@ dapi.zarr/
 
 **Where an image can come from:**
 
-- **A folder on your computer** — drop it on the single-cell **Folder** card ("Preview in browser"). Tiles are read from disk as you zoom; nothing is uploaded.
+- **A folder on your computer** — drop it on the **Folder** card ("Preview in browser"). Tiles are read from disk as you zoom; nothing is uploaded.
 - **A public URL** — paste it into **Load from S3** on the homepage, or open `/image-viewer/from-s3?url=<the .zarr folder's URL>`. The bucket must allow the site in CORS.
 - **Beside your cells**, in a [combined upload](#combined-single-cell--single-molecule--image-raw-data) or an [already-processed folder](#already-processed-data-opens-as-it-is).
 
@@ -150,7 +150,7 @@ In **Preview in browser**, raw cells are shown on their own: overlaying needs th
 
 ### Already-processed data (opens as it is)
 
-If your data is already in a format the viewer reads, nothing needs converting. Drop the folder on the single-cell **Folder** card in **Preview in browser** and it opens at once, whatever its size — each part is read from disk a piece at a time, as you look at it. Cells, molecules and an image in the same folder are overlaid.
+If your data is already in a format the viewer reads, nothing needs converting. Drop the folder on the **Folder** card in **Preview in browser** and it opens at once, whatever its size — each part is read from disk a piece at a time, as you look at it. Cells, molecules and an image in the same folder are overlaid.
 
 Two layouts are accepted. **Folder names don't matter**: each part is recognised by what is inside it.
 
@@ -216,7 +216,7 @@ sample/
 └── mapping.json                 { "cells": "sample.zarr" }
 ```
 
-The script finds the parts by what is in them, wraps the table (Zarr v2, v3 or h5ad) into the store, adds a CSC copy of `X` when `X` is not CSC (the viewer reads one gene as one slice; a CSR `X` cannot be read per gene), writes the image into the store with the `spatialdata` library and the transcripts table straight into the tiled points element (`docs/points-zarr-spec.md`; a per-gene `bin.gz` folder is accepted too), and ends by running `scripts/validate_store.py`. With `--expanded` the image and molecule folders stay beside the store and `mapping.json` names them (relative names, resolved against the folder; `--url` for absolute ones); that layout opens the same way, and the script then checks that each part sits where the cells are (a `WARN` otherwise). A SpatialData store you already have is repaired where the viewer cannot read it as written: a shapes element stored as a directory of parquet parts (or in the geoarrow encoding) becomes one WKB file, image levels in chunks over 1024² are rewritten in 1024² chunks, and `--molecules-from-points` turns the store's parquet points element into the tiled one. The folder then opens by drag and drop, saves with **Upload & Save**, or goes to a bucket as it is. Full guide: [/docs/prepare](https://merfisheyes.com/docs/prepare). Layout rules: [docs/specs/](docs/specs/).
+The script finds the parts by what is in them, wraps the table (Zarr v2, v3 or h5ad) into the store, adds a CSC copy of `X` when `X` is not CSC (the viewer reads one gene as one slice; a CSR `X` cannot be read per gene), writes the image into the store with the `spatialdata` library and the transcripts table straight into the tiled points element (`docs/points-zarr-spec.md`; a per-gene `bin.gz` folder is accepted too), and ends by running `scripts/validate_store.py`. With `--expanded` the image and molecule folders stay beside the store and `mapping.json` names them (relative names, resolved against the folder; `--url` for absolute ones); that layout opens the same way, and the script then checks that each part sits where the cells are (a `WARN` otherwise). A SpatialData store you already have is repaired where the viewer cannot read it as written: a shapes element stored as a directory of parquet parts (or in the geoarrow encoding) becomes one WKB file, the cells' outlines get a tile index (SpatialData RFC 4 draft, so the viewer reads only the part in view; the released `spatialdata` 0.8 does not read that element), image levels in chunks over 1024² are rewritten in 1024² chunks, and `--molecules-from-points` turns the store's parquet points element into the tiled one. The folder then opens by drag and drop, saves with **Upload & Save**, or goes to a bucket as it is. Full guide: [/docs/prepare](https://merfisheyes.com/docs/prepare). Layout rules: [docs/specs/](docs/specs/).
 
 What is and isn't converted:
 
@@ -232,7 +232,7 @@ What is and isn't converted:
 
 ## Ways to load a dataset
 
-On the homepage, pick **Single Cell** or **Single Molecule**, then choose one of:
+The homepage has two cards for every kind of data: **File** (`.h5ad`, `.parquet`, `.csv`) and **Folder** (Xenium, MERSCOPE, a SpatialData store, an OME-Zarr image, a merfisheyes folder). Cells, molecules and images are told apart by what is inside, so there is no mode to pick. Beside the cards are four example datasets and a link to Explore. Then choose one of:
 
 ### 1. Preview in browser
 The file is parsed **entirely in your browser** (h5wasm / hyparquet in web workers) and opens instantly — nothing leaves your computer. Best for quick looks and datasets that fit in browser memory (roughly < 500K cells / tens of millions of molecules).
@@ -247,7 +247,7 @@ For large datasets, upload the **raw bytes** and let a background worker do the 
 3. A full-screen progress bar tracks the upload; you can leave once it says "Uploaded — we'll email you."
 4. An AWS worker runs the same Python processors used for pre-chunking, writes the result to S3, and **emails you a link** to the viewer when it's done.
 
-[Already-processed data](#already-processed-data-opens-as-it-is) dropped on the single-cell card here needs no worker: it is uploaded as it is, the same as **Upload & Save** from a preview, without being opened in the browser first, so its size is not limited by your browser's memory.
+[Already-processed data](#already-processed-data-opens-as-it-is) dropped on the **Folder** card here needs no worker: it is uploaded as it is, the same as **Upload & Save** from a preview, without being opened in the browser first, so its size is not limited by your browser's memory.
 
 This path has no browser memory limits and produces the exact same chunked format as everything else. See **[docs/server-side-ingestion/](docs/server-side-ingestion/README.md)** for the full architecture.
 
@@ -280,7 +280,7 @@ Datasets open at `/viewer/[id]` (single cell) or `/sm-viewer/[id]` (single molec
 - **Color by gene** (coolwarm gradient, auto-scaled to the 95th percentile) or by a **cluster column**:
   - *Categorical* (≤100 unique values): discrete palette + checkbox filtering.
   - *Numerical* (>100 unique values): coolwarm gradient, no filtering.
-- **Selection across columns** (off until **Keep selection** is switched on in the Celltype panel): what is ticked in one cluster column is kept when another is opened; the legend lists it and switches between **Any** (union) and **All** (intersection). Cells are filled in the open column's colours with a border in the other column's; cell outlines (shapes) follow, and "Unselected shapes alpha" in Advanced settings fades or hides the outlines of cells outside the selection.
+- **Selection across columns** (off until **Keep selection** is switched on in the Celltype panel): what is ticked in one cluster column is kept when another is opened; the legend lists it and switches between **All** (intersection, the default) and **Any** (union). Cells are filled in the open column's colours with a border in the other column's; cell outlines (shapes) follow, and "Unselected shapes alpha" in Advanced settings fades or hides the outlines of cells outside the selection.
 - **Combined mode**: select a gene **and** toggle celltypes to show the gene gradient only on those populations (others greyed).
 - **Gene / numerical scalebar**: draggable min/max scrubbers, auto-scaled per selection.
 - **Legends panel** (top-right): active gene + celltype badges, embedded scalebar, one-click removal, "Clear All".
@@ -295,7 +295,7 @@ Datasets open at `/viewer/[id]` (single cell) or `/sm-viewer/[id]` (single molec
 
 ### Split screen
 
-Compare two datasets side by side (single-cell or single-molecule, in any combination), with camera and selection kept in sync between the panels.
+Compare two datasets side by side (single-cell or single-molecule, in any combination), with **sync** on the divider: selections and how each layer is drawn (cells, molecules, cell outlines, image channels, colours and bounds) follow between the panels; each keeps its own camera.
 
 ---
 

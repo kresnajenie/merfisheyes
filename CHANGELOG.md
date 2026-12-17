@@ -8,6 +8,88 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-16
+
+### Added
+
+- **One upload page.** The homepage no longer asks "single cell or single
+  molecule" first. There are two cards, **File** (`.h5ad`, `.parquet`,
+  `.csv`) and **Folder** (Xenium, MERSCOPE, `.zarr`, or an already-processed
+  folder), and each drop is routed by what it holds. Four example datasets
+  sit beside the cards with a button to Explore. In server mode the optional
+  MapMyCells cell type CSV is a strip under the cards.
+- **A rebuilt page for one dataset or project** on Explore (`/explore/[id]`).
+- **Cell outlines in the docs** (`/docs/prepare#outlines`): which outline
+  inputs are read, what is kept, and what is not read.
+- **See your own data with Claude before converting it.** The MERFISHEYES
+  extension for Claude (0.5.11) opens an `.h5ad`, a Xenium export, a MERSCOPE
+  region or a molecule table in the viewer as it is, served from your computer
+  and read by the same code as drag-and-drop. Nothing is converted unless you
+  ask; a Visium output or a raw MERFISH run is converted after Claude asks.
+- **A "With Claude" page in the docs** (`/docs/claude`): what the extension
+  does, installing it, and seeing your data first. The extension downloads
+  from `/download/claude-extension`, which always points at the newest
+  version.
+- **Raw MERFISH runs through Claude**: a decoder's final spots, field by
+  field; cell outlines from the run's own segmentation; mosaics found in the
+  run's other locations and added to a converted store; molecules kept in 3-D.
+- **Expression levels in the library search**: Claude can find datasets where
+  a gene is expressed above a level, not only measured.
+
+- **Tiled cell shapes (SpatialData RFC 4, draft).** A store whose cell
+  outlines carry a tile index — `spatial/shapes.parquet` sorted by tile, with
+  `tile_offsets` and `tile_bounds`, as the `spatialdata` reference
+  implementation writes it — is read by tile: only the row groups holding the
+  view are fetched, by byte range, as you pan and zoom, instead of the whole
+  file. Its GeoArrow geometry is read as written. Stores without the index
+  are read as before.
+
+### Changed
+
+- **Split screen syncs every layer's settings**, not only genes and cell
+  types: the cells' dot size, opacity, colormap and scale; the molecules'
+  size, opacity and per-gene colour, size and shape; the image channels'
+  colour and contrast; the shapes' style. The camera, 2D/3D, rotation and
+  flips stay per panel. "Keep selection across columns", when turned on,
+  now matches cells on **All** by default; links carry the choice.
+- **SpatialData-DB datasets are hidden from Explore for now**, because their
+  hosting is down and the stores cannot be read. Nothing is deleted.
+- **Explore's filters** (where the index search is on): one gene search at
+  the top with suggestions and Measured / Expressed, a condensed sidebar
+  that appears with the page and lists every value, and no SC / SM / IMG
+  badges on the cards.
+- **"What can I upload?", the Load from S3 dialog, the README and the docs**
+  describe the one upload page.
+- **The Sponsor button is gone from the navbars**; the card on the About
+  page stays.
+
+- **One name per catalog value.** Spellings that differ only by case,
+  spacing, hyphens or a known synonym are one value in Explore's filters, the
+  library search and the public index (Mice → Mouse, WT → Wild type,
+  C57Bl6 → C57BL/6; db/db stays lowercase). The names live in
+  `docs/specs/conventions.json`.
+- **The upload page and the extension share one reader** for dropped raw
+  data, so what opens in one opens in the other.
+
+- **Prepared stores carry tiled cell shapes.** `scripts/prepare.py` and the
+  scripts it runs (Xenium, MERSCOPE, a raw MERFISH run, a folder or an
+  existing store) now write the cells' outlines with the RFC 4 tile index, so
+  the viewer reads only the part in view. Cells without an outline stay in
+  the table. The released `spatialdata` library (0.8) does not read this
+  draft layout: open such a store there with
+  `read_zarr(store, selection=("tables", "points", "images"))`, and the
+  outlines as GeoParquet from `shapes/<name>/spatial/shapes.parquet`.
+
+### Fixed
+
+- **A store's molecules dropped on their own open.** Dropping a SpatialData
+  store's `points/` folder, or one points element, opens it in the molecule
+  viewer instead of offering to process it on the server.
+- **A drop right after the page loads** no longer asks a signed-in person to
+  sign in.
+- **A lone processed molecule folder** on the Folder card keeps its own save
+  dialog.
+
 ## [0.19.0] - 2026-12-07
 
 ### Added
@@ -1296,7 +1378,8 @@ history is in the git log; changes from here on are recorded per release.
 - **Python preprocessing** (`process_spatial_data.py`, `process_single_molecule.py`)
   and BIL HPC / SLURM pipelines for very large datasets.
 
-[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/kresnajenie/merfisheyes/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/kresnajenie/merfisheyes/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/kresnajenie/merfisheyes/compare/v0.17.2...v0.18.0

@@ -68,6 +68,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import meyes_common  # noqa: E402
 import prepare_folder  # noqa: E402
 
 PACKAGES = ["anndata", "numpy", "pandas", "pyarrow", "scipy", "spatialdata", "spatialdata-io", "zarr"]
@@ -81,7 +82,8 @@ class Unrecognised(Exception):
 
 def recognise(path: Path, molecule_columns: str | None = None) -> str:
     """`h5ad`, `table` (AnnData Zarr), `xenium`, `merscope`, `visium`,
-    `merfish_run` (the baseline shape), `merfish_fields` (a run saved field by field, or a
+    `merfish_run` (the baseline shape), `merfish_final` (a decoder's final spots, field by
+    field and group: raw_merfish_final), `merfish_fields` (a run saved field by field, or a
     folder inside one), `transcripts` or `folder`."""
     if path.is_file():
         kind = prepare_folder.kind_of(path, molecule_columns)
@@ -99,6 +101,11 @@ def recognise(path: Path, molecule_columns: str | None = None) -> str:
         return "xenium"
     if (path / "cell_by_gene.csv").exists() and (path / "cell_metadata.csv").exists():
         return "merscope"
+    import raw_merfish_final
+
+    if raw_merfish_final.looks_like(path):
+        # before the baseline: a folder of a decoder's final spots may be named final_spots too
+        return "merfish_final"
     if (path / "final_spots").is_dir():
         # before the folder of parts: a run folder often holds .h5ad files too
         import raw_merfish
@@ -218,8 +225,8 @@ def store_stats(store: Path) -> dict:
             frame = root["points"][name]["0"]["feature_major"]
             feature = points_zarr._col(frame, attrs["spatialdata_attrs"]["feature_key"])
             stats["molecule_genes"] = max(stats["molecule_genes"], int(feature["enum_values"].shape[0]))
-            if not stats["cells"]:
-                stats["dims"] = len(attrs.get("axes") or ["x", "y"])
+            # 3-D when the cells or the molecules are (--keep-z: 3-D molecules over flat cells)
+            stats["dims"] = max(stats["dims"], len(attrs.get("axes") or ["x", "y"]))
     if "images" in root:
         stats["images"] = sorted(root["images"])
     return stats
@@ -265,7 +272,7 @@ def prepare(
             log(f"error: MapMyCells: {why}")
             return 2
     notes: dict = {}      # what a run left for later (MapMyCells that failed at the end): in the record
-    if out.exists() and any(p.name != MANAGED for p in out.iterdir()) and not (resume and kind in ("merfish_run", "merfish_fields")):
+    if out.exists() and any(not meyes_common.not_dataset(p.name) for p in out.iterdir()) and not (resume and kind in RAW_KINDS):
         if not resume:
             log(f"error: {out} is not empty; give a new folder")
             return 2
@@ -283,6 +290,11 @@ def prepare(
     log(f"{source.name}: {kind} → {out}/{name}.zarr")
 
     label_csv = [Path(c).resolve() for c in ([labels] if isinstance(labels, (str, Path)) else labels or [])]
+    # "auto": a raw run works its workers out again at each stage (meyes_common.idle_workers);
+    # everything else once, here
+    asked_workers = workers
+    if kind not in RAW_KINDS:
+        workers = meyes_common.resolve_workers(workers)
     try:
         if kind == "xenium":
             import prepare_xenium
@@ -310,18 +322,26 @@ def prepare(
 
             report = prepare_merfish_run.prepare_merfish_run(
                 source, out, name=name, sets=sets, labels_from=labels_from, keep_z=keep_z,
-                workers=workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
+                workers=asked_workers, cluster=cluster, label_csv=label_csv, resume=resume, images=images,
                 mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
-                notes=notes, log=log,
+                notes=notes, image_roots=run_locations(source, source, (fields or {}).get("also"), log) if images else None,
+                log=log,
             )
             conversion = {"layout": "baseline", "run": str(source),
                           "sets": [str(x) for x in sets] if sets else [x.id for x in raw_merfish.detect(source).sets],
                           "mosaics": mosaics, "labels_from": str(labels_from) if labels_from else None}
         elif kind == "merfish_fields":
             report, conversion = prepare_fields(
-                source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=workers,
+                source, root, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
                 cluster=cluster, label_csv=label_csv, resume=resume, images=images, min_molecules=min_molecules,
                 mapmycells=mapmycells, species=species, notes=notes, log=log)
+            if report is None:
+                return 3
+        elif kind == "merfish_final":
+            report, conversion = prepare_final(
+                source, out, name=name, sets=sets, fields=fields or {}, keep_z=keep_z, workers=asked_workers,
+                cluster=cluster, label_csv=label_csv, resume=resume, min_molecules=min_molecules,
+                mapmycells=mapmycells, species=species, images=images, mosaics=mosaics, notes=notes, log=log)
             if report is None:
                 return 3
         elif kind == "transcripts":
@@ -334,7 +354,7 @@ def prepare(
         else:
             # A table or a folder of parts, staged in OUT and prepared there
             parts = [source] if kind in ("h5ad", "table") else [
-                p for p in sorted(source.iterdir()) if not p.name.startswith(".")
+                p for p in sorted(source.iterdir()) if not meyes_common.not_dataset(p.name)
             ]
             for part in parts:
                 stage(part, out)
@@ -373,7 +393,7 @@ def prepare(
         import raw_merfish_fields
 
         raw_merfish_fields.record_conversion(store, {
-            **conversion, "min_molecules": min_molecules, "cluster": cluster,
+            **conversion, "min_molecules": min_molecules, "cluster": cluster, "keep_z": keep_z,
             "mapmycells": {"reference": str(mapmycells), "species": species} if mapmycells else None,
             **({"not_done": notes} if notes else {}),
             "pipeline": pipeline_version(), "converted_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
@@ -390,13 +410,94 @@ def prepare(
     return 4 if report.failed else 0
 
 
-MANAGED = ".merfisheyes"     # inside an output folder: what the extension keeps (work, job) — not the dataset
+MANAGED = ".merfisheyes"     # inside an output folder: the job and the store while it is written (the extension) — not the dataset
+
+
+def work_folder(fields: dict, out: Path, name: str) -> Path:
+    """A raw run's work folder: `fields["work"]` ({name} → the store's name), else OUT/NAME.work —
+    beside the store, in sight, so the person sees what it is and can delete it when done."""
+    asked = fields.get("work")
+    return Path(str(asked).replace("{name}", name) if asked else out / f"{name}{meyes_common.WORK_SUFFIX}").expanduser().resolve()
+
+
+RAW_KINDS = ("merfish_run", "merfish_fields", "merfish_final")   # converted through a work folder; resumable
+
+
+def run_locations(root: Path, own: Path, also, log) -> list[Path] | None:
+    """Where a run's mosaics are looked for: `own` (the folder the converter reads), then the
+    run's other locations (raw_merfish.locations: the same folder on the shares beside `root`,
+    and `also`). None when it has no other: `own` alone, as before."""
+    import raw_merfish
+
+    silent: list[str] = []
+    where = raw_merfish.locations(root, also or (), silent=silent)[1:]
+    if silent:
+        log(f"{len(silent)} share(s) beside {Path(root).parent} did not answer: {', '.join(silent[:6])}")
+    if not where:
+        return None
+    log(f"the run's other locations, searched for mosaics too: {', '.join(map(str, where))}")
+    return [Path(own), *where]
+
+
+def prepare_final(source: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool, workers,
+                  cluster: bool, label_csv, resume: bool, min_molecules: int, mapmycells, species: str,
+                  log, images: bool = True, mosaics: list[str] | None = None, notes: dict | None = None):
+    """A decoder's final spots (raw_merfish_final): one version of them chosen (`fields["final_spots"]`,
+    else the only one), its baseline shape built in a work folder (OUT/NAME.work unless
+    `fields["work"]` says; kept, so converting again reuses the sets built), then converted like
+    any run: the cells' outlines from the run's segmentation, and its mosaics (`mosaics` by name;
+    None: all) looked for in every location of the run (rm.locations: the same folder on the
+    shares beside it, and `fields["also"]`) and placed under the cells.
+    Returns (report, conversion), or (None, None) when a question is unanswered."""
+    import prepare_merfish_run
+    import raw_merfish_final as rmf
+
+    try:
+        folder, _found, ask = rmf.pick(source, fields.get("final_spots"))
+    except rmf.NotFinal as e:
+        log(f"error: {e}")
+        return None, None
+    if ask:
+        log(f"error: unanswered: {ask}")
+        return None, None
+    work = work_folder(fields, out, name)
+    log(f"{folder}: the final spots → the baseline shape in {work}")
+    try:
+        built = rmf.build(folder, work, sets=sets, workers=meyes_common.resolve_workers(workers),
+                          strict=bool(fields.get("strict")), cut=fields.get("score"), log=log)
+    except rmf.NotFinal as e:
+        log(f"error: {e}")
+        return None, None
+    chosen = [s for s in built["sets"] if not sets or s in [str(int(x)) for x in sets]]
+    if not chosen:
+        log(f"error: no set could be built: {'; '.join(built['left_out'].values())}")
+        return None, None
+    for k, why in built["left_out"].items():
+        log(f"left out: set {k} — {why}")
+    extra = work / rmf.EXTRA_CSV
+    # the cells' outlines: the run's own segmentation, the one the molecules were counted in (read only)
+    masks = rmf.cell_masks(folder, work, chosen, log, fields.get("masks")) if fields.get("masks") != "none" else {}
+    # its mosaics: in the run's folder (the version's parent when the version was pointed at) and
+    # its other locations — never in the work folder
+    top = folder.parent if Path(source).resolve() == folder else Path(source).resolve()
+    where = [top, *(run_locations(top, top, fields.get("also"), log) or [])[1:]] if images else None
+    report = prepare_merfish_run.prepare_merfish_run(
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster,
+        label_csv=[extra, *(label_csv or [])] if extra.exists() else label_csv, resume=resume, outlines=bool(masks),
+        images=images, mosaics=mosaics, min_molecules=min_molecules, mapmycells=mapmycells, species=species,
+        run_folder=source, scratch=work, notes=notes, cell_masks=masks or None, image_roots=where, log=log)
+    return report, {"layout": "final_spots", "run": str(source), "final_spots": str(folder),
+                    "sets": chosen, "score": fields.get("score"), "left_out": built["left_out"], "work": str(work),
+                    "masks": sorted({(json.loads((work / "final_report.json").read_text())["sets"][k].get("masks") or {}).get("kind")
+                                     for k in chosen} - {None}) or "none",
+                    "images": (mosaics or "all") if images else "none",
+                    "locations": [str(p) for p in where] if where else [str(source)]}
 
 
 def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fields: dict, keep_z: bool,
                    workers: int, cluster: bool, label_csv, resume: bool, images: bool, min_molecules: int,
                    mapmycells, species: str, log, notes: dict | None = None):
-    """A run saved field by field: its baseline shape built in a work folder (OUT/.merfisheyes/work
+    """A run saved field by field: its baseline shape built in a work folder (OUT/NAME.work
     unless `fields["work"]` says; kept, so a later conversion with more sets builds only those),
     then converted like any run. Never stops to ask once started: a field that cannot be read is
     skipped and a set that cannot be placed is left out (`fields["strict"]`: stop instead); the
@@ -406,7 +507,7 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     import prepare_merfish_run
     import raw_merfish_fields as rf
 
-    work = Path(fields.get("work") or out / MANAGED / "work").expanduser().resolve()
+    work = work_folder(fields, out, name)
     run = rf.detect_cached(root, work, fields.get("library"), fields.get("decoded") or None, fields.get("masks"),
                            None if Path(source).resolve() == root else Path(source), log=log)
     ids = [s.id for s in run.sets]
@@ -426,7 +527,8 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     colours = fields.get("images", [-1]) if images else None
     log(f"{root.name}: sets {', '.join(chosen)} → the baseline shape in {work}")
     try:
-        built = rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=workers, colours=colours or None,
+        built = rf.build(run, work, sets=chosen, cut=float(fields["score"]), workers=meyes_common.resolve_workers(workers),
+                         colours=colours or None,
                          strict=bool(fields.get("strict")), log=log)
     except (rf.LeftOut, rf.NotFields) as e:      # strict: the first problem stops it, said as an error
         log(f"error: {e} (strict: stopped here; the sets built before it are kept in {work})")
@@ -451,12 +553,13 @@ def prepare_fields(source: Path, root: Path, out: Path, *, name: str, sets, fiel
     if left_out:
         log(f"the store holds sets {', '.join(chosen)}; sets {', '.join(left_out)} were left out. Converting into"
             " the same output again, with the same answers, tries only those (the rest are reused) and writes the store again")
-    # the build takes up to 16 workers (raw_merfish_fields.MAX_WORKERS); writing the store holds
+    # the build takes up to 16 workers (meyes_common.MAX_WORKERS); writing the store holds
     # one set's molecules per worker (a few GB each), so it keeps to 8 — the memory measured
     report = prepare_merfish_run.prepare_merfish_run(
-        work, out, name=name, sets=chosen, keep_z=keep_z, workers=min(workers, 8), cluster=cluster, label_csv=label_csv,
+        work, out, name=name, sets=chosen, keep_z=keep_z, workers=workers, cap=8, cluster=cluster, label_csv=label_csv,
         resume=resume, images=bool(colours), min_molecules=min_molecules, mapmycells=mapmycells, species=species,
-        run_folder=root, scratch=work, notes=notes, log=log)
+        run_folder=root, scratch=work, notes=notes, log=log,
+        image_roots=run_locations(root, work, fields.get("also"), log) if colours else None)
     analysis = Path(rf.walk_cached(root, work, fields.get("library"))["analysis"])
 
     def rel(p):
@@ -504,7 +607,8 @@ def main(argv=None) -> int:
                     help="per-cell labels to add to the table (a MapMyCells CSV, an artifact mask); "
                          "repeat for several, merged in the order given")
     ap.add_argument("--molecule-columns", help="a molecule table's columns as GENE,X,Y[,Z] when they are not recognised, or gene=G,x=X,y=Y[,z=Z][,cell=C] to also split assigned and unassigned molecules by C")
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=meyes_common.workers_arg, default="auto",
+                    help="a number, or auto (default): half the idle cores, 4–16, worked out at each stage")
     ap.add_argument("--sets", help="a raw MERFISH run: only these sets, e.g. 1,2,9")
     ap.add_argument("--mosaics", help="a raw MERFISH run: only these folders of mosaics (e.g. H0_final,Cre_mk)")
     ap.add_argument("--min-molecules", type=int, default=0,
@@ -514,15 +618,22 @@ def main(argv=None) -> int:
                     help="a raw MERFISH run: an .h5ad of the same run whose labels and embeddings join by cell name")
     ap.add_argument("--species", default="mouse", help="with --mapmycells: the reference's species (mouse, human)")
     ap.add_argument("--score", type=float,
-                    help="a run saved field by field: keep the decoder's candidates with scoreA ≥ this (the check suggests one)")
+                    help="a run saved field by field: keep the decoder's candidates with scoreA ≥ this (the check suggests one);"
+                         " final spots: a stricter cutoff than the decoder's own (default: none)")
     ap.add_argument("--decoded", action="append", default=[],
                     help="a run saved field by field: SET=FOLDER (relative to analysis/) where a set was decoded twice")
-    ap.add_argument("--masks", help="a run saved field by field: the masks folder (relative to analysis/), or none")
+    ap.add_argument("--final-spots", help="a decoder's final spots: which version (a folder's name or path),"
+                    " when the run holds several")
+    ap.add_argument("--also", type=Path, action="append", default=[],
+                    help="a raw MERFISH run spread over several folders: another of its folders (repeat); the same"
+                         " folder on the shares beside INPUT's is found without it")
+    ap.add_argument("--masks", help="a raw run's cell outlines: a field run's masks folder (relative to analysis/), a final-spots"
+                    " run's segmentation by name, or none")
     ap.add_argument("--library", help="a run saved field by field: the library, when it has several")
     ap.add_argument("--raw-images", default="-1",
                     help="a run saved field by field: colours of the raw stacks to image (-1: the last, DAPI; none)")
     ap.add_argument("--work", type=Path,
-                    help="a run saved field by field: where its baseline shape is built and kept (default: OUT/.merfisheyes/work)")
+                    help="a raw run: where its work folder (the run rebuilt per set) is built and kept; {name} is the store's name (default: OUT/{name}.work)")
     ap.add_argument("--strict", action="store_true",
                     help="a run saved field by field: stop at the first field or set that cannot be read or placed"
                          " (by default it is skipped, the rest converted, and the end says what was left out)")
@@ -556,8 +667,8 @@ def main(argv=None) -> int:
         mapmycells=args.mapmycells,
         labels_from=args.labels_from.resolve() if args.labels_from else None,
         species=args.species,
-        fields={"score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
-                "masks": args.masks, "library": args.library, "work": args.work, "strict": args.strict,
+        fields={"final_spots": args.final_spots, "score": args.score, "decoded": dict(d.split("=", 1) for d in args.decoded) or None,
+                "masks": args.masks, "library": args.library, "also": [str(p) for p in args.also], "work": args.work, "strict": args.strict,
                 "images": None if args.raw_images.lower() == "none" else [int(c) for c in args.raw_images.split(",")]},
         resume=args.resume,
     )

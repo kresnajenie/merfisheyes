@@ -107,13 +107,15 @@ def test_outlines_from_the_masks(tmp_path):
     t = table(store)
     attrs = zarr.open_group(store / "tables" / "table", mode="r").attrs
     assert (attrs["region"], attrs["region_key"], attrs["instance_key"]) == ("cell_boundaries", "region", "cell_id")
-    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "shapes.parquet")
+    shapes = gpd.read_parquet(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet")
     assert len(shapes) == truth["cells"] == t.n_obs
     assert set(shapes.index) == set(t.obs["cell_id"])
     import pyarrow.parquet as pq
 
-    meta = pq.ParquetFile(store / "shapes" / "cell_boundaries" / "shapes.parquet").metadata
-    assert b"geo" in meta.metadata and meta.num_row_groups == -(-len(shapes) // 8192)
+    meta = pq.ParquetFile(store / "shapes" / "cell_boundaries" / "spatial" / "shapes.parquet").metadata
+    assert b"geo" in meta.metadata
+    index = zarr.open_group(store / "shapes" / "cell_boundaries", mode="r").attrs["spatial_index"]
+    assert index["version"] == "0.1.0-draft+parquet" and len(index["levels"]) == 1
     # each outline sits on its cell, in the store's (flipped, shifted) frame
     centre = np.array([g.centroid.coords[0] for g in shapes.loc[t.obs_names].geometry])
     assert np.median(np.hypot(*(centre - t.obsm["spatial"]).T)) < 1.0
@@ -316,3 +318,38 @@ def test_cluster_is_not_skipped_for_layout_columns(tmp_path):
     t = table(tmp_path / "out" / "run.zarr")
     assert "leiden" in t.obs
     assert "leiden" in json.loads((tmp_path / "out" / "stats.json").read_text())["de_stats"]
+
+
+def test_workers_half_the_idle_cores_between_4_and_16():
+    """The default on a shared server: half the idle cores, at least 4, at most 16."""
+    import meyes_common as mc
+
+    assert mc.idle_workers(64, 33.8) == 15          # the lab server, 2026-12-10
+    assert mc.idle_workers(64, 0.0) == 16           # idle: no more than 16
+    assert mc.idle_workers(64, 60.0) == 4           # busy: never fewer than 4
+    assert mc.idle_workers(64, 70.0) == 4           # over-loaded too
+    assert mc.idle_workers(2, 0.0) == 2             # a small computer: its cores at most
+    assert mc.resolve_workers(7) == 7 and mc.resolve_workers("3") == 3
+    assert mc.workers_arg("auto") == "auto" and mc.workers_arg("12") == 12
+    with pytest.raises(Exception):
+        mc.workers_arg("0")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in Python is a shebang script")
+def test_mapmycells_works_its_workers_out_again(tmp_path, monkeypatch):
+    """"auto" is worked out when the conversion starts and again before MapMyCells, hours
+    later on a real run (Sam PVT3_7 kept 5 for hours after the server freed up)."""
+    import meyes_common as mc
+
+    make_run(tmp_path / "run", grid=3)
+    seen = tmp_path / "argv.txt"
+    ref, fake = mmc_reference(tmp_path, f"import sys; open({str(seen)!r}, 'w').write(' '.join(sys.argv)); sys.exit(1)")
+    monkeypatch.setenv("MERFISHEYES_MMC_PYTHON", str(fake))
+    answers = iter([5, 13])
+    monkeypatch.setattr(mc, "idle_workers", lambda *a, **k: next(answers))
+    lines = []
+    assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", mapmycells=ref, workers="auto",
+                           log=lines.append) == 0
+    assert any(str(m).startswith("workers: 5") for m in lines)
+    assert any("MapMyCells: 13 workers" in str(m) for m in lines)
+    assert "--n_processors 13" in seen.read_text()

@@ -239,7 +239,6 @@ export function ExploreModal({
             ) : (
               <ExplorePageClient
                 disableUrlSync
-                initialFeatured={data.featured}
                 initialFilters={data.filters}
                 initialItems={data.items}
                 initialTotal={data.total}

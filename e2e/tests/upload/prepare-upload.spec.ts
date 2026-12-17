@@ -339,9 +339,8 @@ test.describe("@upload one store from the server", () => {
 
     await signInDev(page, `e2e-prepare-sm-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /single molecule/i }).first().click();
     await page.getByRole("radio", { name: "Upload & process on server" }).click();
-    await page.locator("#sm-file-input-file").setInputFiles(table);
+    await page.locator("#sc-file-input-h5ad").setInputFiles(table);
     await page.getByLabel("Dataset name").fill(name);
     const initiate = page.waitForRequest("**/api/ingest/initiate");
 
@@ -421,15 +420,9 @@ test.describe("@upload one store from the server", () => {
       tick: RegExp[] = [],
     ): Promise<string> {
       await page.goto("/", { waitUntil: "domcontentloaded" });
-      await page
-        .getByRole("button", {
-          name: card === "cells" ? /single cell/i : /single molecule/i,
-        })
-        .first()
-        .click();
       await page.getByRole("radio", { name: "Upload & process on server" }).click();
       await page
-        .locator(card === "cells" ? "#sc-file-input-folder" : "#sm-file-input-file")
+        .locator(card === "cells" ? "#sc-file-input-folder" : "#sc-file-input-h5ad")
         .setInputFiles(input);
       for (const box of tick) await page.getByRole("checkbox", { name: box }).check();
       await page.getByLabel("Dataset name").fill(name);
@@ -581,12 +574,8 @@ test.describe("@upload molecule columns on the server card", () => {
 
     await signInDev(page, `e2e-columns-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page
-      .getByRole("button", { name: /single molecule/i })
-      .first()
-      .click();
     await page.getByRole("radio", { name: "Upload & process on server" }).click();
-    await page.locator("#sm-file-input-file").setInputFiles(table);
+    await page.locator("#sc-file-input-h5ad").setInputFiles(table);
 
     // The columns come from the file's own header, so the list is never blank
     await expect(page.getByText("Confirm columns")).toBeVisible();

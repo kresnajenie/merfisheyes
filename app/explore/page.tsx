@@ -1,11 +1,13 @@
 import { Suspense } from "react";
 
 import { prisma } from "@/lib/prisma";
-import { CARD_ORDER_BY, CARD_SELECT } from "@/lib/explore/query";
+import { CARD_SELECT, FEATURED_FIRST_ORDER_BY } from "@/lib/explore/query";
 import { catalogListWhere } from "@/lib/explore/visibility";
+import { indexSearchOn } from "@/lib/explore/search";
 import { title } from "@/components/primitives";
 import { ExplorePageClient } from "@/components/explore/explore-page-client";
 import { ExploreBackground } from "@/components/explore/explore-background";
+import { facetLabels } from "@/lib/catalog/vocabulary";
 
 // Revalidate every 60 seconds — cached page served instantly, rebuilt in
 // background. This only works because the page fetches public data only and
@@ -22,48 +24,53 @@ const allBase = catalogListWhere("all", false);
 // only (CARD_SELECT — no genes arrays): this payload is embedded in the
 // cached HTML, so its size directly gates first paint.
 async function loadPublicData() {
-  const [items, total, featured, speciesRaw, tissueRaw, platformRaw] =
-    await Promise.all([
-      prisma.catalogDataset.findMany({
-        where: allBase,
-        select: CARD_SELECT,
-        orderBy: CARD_ORDER_BY,
-        take: 20,
-      }),
-      prisma.catalogDataset.count({ where: allBase }),
-      prisma.catalogDataset.findMany({
-        where: { ...allBase, isFeatured: true },
-        select: CARD_SELECT,
-        orderBy: { sortOrder: "asc" },
-      }),
-      prisma.catalogDataset.findMany({
-        where: { ...allBase, species: { not: null } },
-        select: { species: true },
-        distinct: ["species"],
-        orderBy: { species: "asc" },
-      }),
-      prisma.catalogDataset.findMany({
-        where: { ...allBase, tissue: { not: null } },
-        select: { tissue: true },
-        distinct: ["tissue"],
-        orderBy: { tissue: "asc" },
-      }),
-      prisma.catalogDataset.findMany({
-        where: { ...allBase, platform: { not: null } },
-        select: { platform: true },
-        distinct: ["platform"],
-        orderBy: { platform: "asc" },
-      }),
-    ]);
+  // The first page as the unfiltered "All" view orders it: featured first
+  // (lib/explore/search.ts asks the same for page 2 on)
+  const [items, total, speciesRaw, tissueRaw, platformRaw] = await Promise.all([
+    prisma.catalogDataset.findMany({
+      where: allBase,
+      select: CARD_SELECT,
+      orderBy: FEATURED_FIRST_ORDER_BY,
+      take: 20,
+    }),
+    prisma.catalogDataset.count({ where: allBase }),
+    prisma.catalogDataset.findMany({
+      where: { ...allBase, species: { not: null } },
+      select: { species: true },
+      distinct: ["species"],
+      orderBy: { species: "asc" },
+    }),
+    prisma.catalogDataset.findMany({
+      where: { ...allBase, tissue: { not: null } },
+      select: { tissue: true },
+      distinct: ["tissue"],
+      orderBy: { tissue: "asc" },
+    }),
+    prisma.catalogDataset.findMany({
+      where: { ...allBase, platform: { not: null } },
+      select: { platform: true },
+      distinct: ["platform"],
+      orderBy: { platform: "asc" },
+    }),
+  ]);
 
   return {
     items,
     total,
-    featured,
+    // one label per value (lib/catalog/vocabulary.ts), as catalogFacets
     filters: {
-      species: speciesRaw.map((r) => r.species).filter(Boolean) as string[],
-      tissues: tissueRaw.map((r) => r.tissue).filter(Boolean) as string[],
-      platforms: platformRaw.map((r) => r.platform).filter(Boolean) as string[],
+      species: facetLabels(
+        "species",
+        speciesRaw.map((r) => r.species).filter(Boolean) as string[],
+      ),
+      tissues: facetLabels(
+        "tissue",
+        tissueRaw.map((r) => r.tissue).filter(Boolean) as string[],
+      ),
+      platforms: facetLabels(
+        "platform",
+        platformRaw.map((r) => r.platform).filter(Boolean) as string[],
+      ),
     },
   };
 }
@@ -88,7 +95,6 @@ export default async function ExplorePage() {
   const ssrFailed = data === null;
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
-  const featured = data?.featured ?? [];
   const filters = data?.filters ?? { species: [], tissues: [], platforms: [] };
 
   // Serialize dates for client
@@ -113,7 +119,7 @@ export default async function ExplorePage() {
 
         <Suspense>
           <ExplorePageClient
-            initialFeatured={serialize(featured)}
+            indexOn={indexSearchOn()}
             initialFilters={filters}
             initialItems={serialize(items)}
             initialTotal={total}

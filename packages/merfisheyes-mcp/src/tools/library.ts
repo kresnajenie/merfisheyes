@@ -136,7 +136,7 @@ const hitMd = (h: Hit) =>
           `- ${h.gene_stats
             .map(
               (g) =>
-                `${g.gene}: ${g.fraction_detected === null ? "measured" : `${(g.fraction_detected * 100).toFixed(1)} % of cells`}${g.total_counts !== null ? `, ${n(Math.round(g.total_counts))} counts` : ""}`,
+                `${g.gene}: ${g.fraction_detected === null ? "measured" : `${(g.fraction_detected * 100).toFixed(1)} % of cells`}${g.mean_counts_per_cell !== null ? `, ${g.mean_counts_per_cell < 0.1 ? g.mean_counts_per_cell.toFixed(3) : g.mean_counts_per_cell.toFixed(2)} counts per cell` : g.total_counts !== null ? `, ${n(Math.round(g.total_counts))} counts` : ""}`,
             )
             .join(" · ")}`,
         ]
@@ -228,9 +228,9 @@ export function registerLibraryTools(server: McpServer) {
       inputSchema: z.strictObject({
         ...filterShape,
         sort: z
-          .enum(["newest", "cells", "title"])
+          .enum(["newest", "cells", "title", "detected", "level"])
           .default("newest")
-          .describe("Order of the rows"),
+          .describe("Order of the rows; with genes: detected = share of cells detecting the first gene, level = its mean counts per cell (highest first)"),
         limit: z.number().int().min(1).max(50).default(10),
         offset: z.number().int().min(0).default(0),
         response_format: responseFormat,

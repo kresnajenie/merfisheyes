@@ -162,8 +162,9 @@ export function LoadFromS3Modal({
                   Auto-detection enabled
                 </p>
                 <p className="mt-1">
-                  Dataset type (Single Cell vs Single Molecule) will be
-                  automatically detected from the manifest file.
+                  Cells, molecules, a SpatialData store or an image: what the
+                  URL holds is worked out from its files, and it opens in the
+                  matching viewer.
                 </p>
               </div>
             )}

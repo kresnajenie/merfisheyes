@@ -63,11 +63,10 @@ test.describe("@upload a big raw file in parallel parts", () => {
 
     await signInDev(page, `e2e-multipart-${Date.now()}@example.com`);
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /single molecule/i }).first().click();
     await page.getByRole("radio", { name: "Upload & process on server" }).click();
     const initiated = page.waitForResponse("**/api/ingest/initiate");
 
-    await page.locator("#sm-file-input-file").setInputFiles(file);
+    await page.locator("#sc-file-input-h5ad").setInputFiles(file);
     await page.getByLabel("Dataset name").fill(name);
     await page.getByRole("button", { name: "Start upload" }).click();
 

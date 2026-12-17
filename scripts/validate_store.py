@@ -257,7 +257,9 @@ def check_shapes(store, name: str, r: Report):
     if not attrs.get("coordinateTransformations"):
         r.fail(where, "no coordinateTransformations")
     try:
-        kind, meta = parquet_meta(store, where, "shapes.parquet")
+        # With a tile index (SpatialData RFC 4), the file is beside the index
+        tiled = "spatial_index" in attrs
+        kind, meta = parquet_meta(store, where, "spatial/shapes.parquet" if tiled else "shapes.parquet")
     except Exception as e:  # noqa: BLE001
         r.fail(where, f"unreadable: {e}")
         return

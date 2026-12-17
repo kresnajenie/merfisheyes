@@ -164,8 +164,19 @@ def derived(m: dict, rollup: dict) -> dict:
     }
 
 
+def explore_technology(platform) -> str | None:
+    """A technology id from Explore's platform text: the pipeline's table, then the words
+    Explore's own rows use that the pipeline does not trust in a depositor's catalog entry
+    ("MERFISH": which instrument? — on Explore it means MERFISH; technologyFrom.explorePlatform)."""
+    p = str(platform or "").strip().lower()
+    return META["technologyFrom"]["platform"].get(p) or META["technologyFrom"]["explorePlatform"].get(p)
+
+
 def our_rows(explore_by_code: dict, rollup: dict) -> tuple[list[dict], list[dict]]:
     import lamindb as ln
+
+    sys.path.insert(0, str(HERE))
+    import build_metadata as bm
 
     ln.connect(INSTANCE)
     ln.settings.verbosity = "error"
@@ -183,6 +194,13 @@ def our_rows(explore_by_code: dict, rollup: dict) -> tuple[list[dict], list[dict
         if why:
             left_out.append({"store": a.key, "why": why})
             continue
+        if not m.get("technology"):
+            # The store does not say (its catalog entry had BIL's "other", its input was a folder
+            # of parts — the marmoset atlas, 2026-12-15): Explore's platform, as the site shows it.
+            # Only the platform table here: a store's MERFISH stays unresolved.
+            tech = META["technologyFrom"]["platform"].get(str(explore.get("platform") or "").strip().lower())
+            if tech:
+                m = bm.complete({**m, "technology": tech})
         row = {
             **{k: v for k, v in m.items() if k != "version"},
             **derived(m, rollup),
@@ -230,6 +248,8 @@ def explore_only_rows(rows: list[dict], cache: Path, rollup: dict) -> list[dict]
         d = explore_detail(r["id"], cache) if r.get("source") != "sddb" else r
         # "source" there is the Explore category, not catalog.json's field → origin map
         cols, _ = bm.from_catalog({**d, "metadata": d.get("metadata") or {}, "source": {}})
+        if not cols.get("technology") and explore_technology(d.get("platform")):
+            cols["technology"] = explore_technology(d.get("platform"))
         if d.get("disease"):
             cols["disease"] = d["disease"]
         cols = bm.complete(cols)
@@ -263,6 +283,30 @@ def explore_only_rows(rows: list[dict], cache: Path, rollup: dict) -> list[dict]
         })
         out[-1].update(derived(out[-1], rollup))
     return out
+
+
+# One spelling per value (docs/specs/conventions.json catalog.vocabulary): free-text columns take
+# the facet's label, ontology names keep their most frequent spelling. Identifiers (donor_id, doi)
+# and SpatialData-DB's controlled columns (organism, tissue, technology) are left as written.
+ONE_SPELLING_FREE = ("genotype", "condition", "treatment", "timepoint")
+ONE_SPELLING_ONTOLOGY = ("disease",)
+
+
+def one_spelling(df: pd.DataFrame) -> dict:
+    """Rewrite each value of the columns above to its one spelling; return what changed per column."""
+    sys.path.insert(0, str(HERE))
+    import vocabulary as vocab
+
+    changed = {}
+    for c in ONE_SPELLING_FREE + ONE_SPELLING_ONTOLOGY:
+        if c not in df.columns:
+            continue
+        to = vocab.one_spelling(c, df[c].dropna().tolist(), ontology=c in ONE_SPELLING_ONTOLOGY)
+        if to:
+            hit = df[c].isin(list(to))
+            changed[c] = {f"{a} → {b}": int((df[c] == a).sum()) for a, b in sorted(to.items())}
+            df.loc[hit, c] = df.loc[hit, c].map(to)
+    return changed
 
 
 def group_rereleases(df: pd.DataFrame) -> int:
@@ -342,6 +386,9 @@ def main() -> int:
     ours_df = pd.DataFrame(ours + rest)
     df = pd.concat([theirs, ours_df], ignore_index=True, sort=False)
     groups = group_rereleases(df)
+    spellings = one_spelling(df)
+    print(f"  one spelling per value: {sum(sum(v.values()) for v in spellings.values())} cells in "
+          f"{', '.join(spellings) or 'no columns'}")
     extra = [c for c in df.columns if c not in cols]
     df = df.reindex(columns=cols + extra)
     for c, p in SCHEMA["$defs"]["indexRow"]["properties"].items():
@@ -398,6 +445,7 @@ def main() -> int:
         "rows_from_explore_only": [{"id": r["meyes_id"], "source": r["meyes_source"], "title": r["title"],
                                     "format": r["meyes_format"]} for r in rest],
         "rerelease_groups": groups,
+        "one_spelling": spellings,
         "every_live_row_indexed": len(explore) == int(df["meyes_id"].notna().sum()),
         "left_out_stores": left_out,
         "checks": problems or "pass",

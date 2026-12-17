@@ -15,7 +15,7 @@ The MERFISHEYES extension for Claude Desktop has everything inside it: the
 tools, the viewer and the conversion pipeline. You don't need Node.js, a
 terminal or a config file.
 
-1. **Get the extension file**, `merfisheyes-0.4.0.mcpb` (about 8 MB). It is
+1. **Get the extension file**, `merfisheyes-0.5.5.mcpb` (about 9 MB). It is
    not published for download yet; ask the MERFISHEYES team for it.
 2. **Install it:** double-click the file and Claude Desktop shows an install
    dialog. Or, in Claude Desktop, open **Settings → Extensions** and drag the
@@ -24,9 +24,19 @@ terminal or a config file.
    - "How many mouse brain datasets measure Gad1 and Slc17a7?"
    - "Show me `~/Downloads/my_sample.zarr` in MERFISHEYES."
    - "Colour it by cell type and hide the cluster called Low quality, then take a snapshot."
+   - "Check the raw MERFISH run in `/data/runs/my_run` and tell me what to decide before converting it."
 
 The viewer opens in your browser, served from your own computer. Your data is
 never uploaded.
+
+**Everything runs on the computer Claude Desktop runs on**: the conversion,
+the analysis and the viewer. The data has to be on that computer (or a disk
+it mounts), with the disk and memory a conversion needs. For a large raw run
+on a lab server, run Claude Desktop (or Claude Code) on that server, for
+example in a remote desktop session, not on a laptop that reaches the files
+over the network. Conversions and analyses run as jobs: closing the chat or
+the app does not stop them (a restart of the computer does; asking again
+resumes), and in a new chat "list my jobs" shows where they are.
 
 **The first time you open raw data,** such as an `.h5ad`, a Xenium export or
 a MERSCOPE region, Claude asks before setting up the converter. The setup
@@ -38,6 +48,26 @@ store opens without it.
   and Linux. Converting raw data is not supported on Windows on ARM.
 - **Updating:** the extension does not update itself. To update, install the
   newer file the same way.
+
+## Without installing: the site's connector
+
+The MERFISHEYES site is an MCP server too, at `https://www.merfisheyes.com/mcp`.
+Add it as a custom connector in claude.ai or Claude Desktop (Settings →
+Connectors), or in Claude Code:
+
+```bash
+claude mcp add --transport http merfisheyes https://www.merfisheyes.com/mcp
+```
+
+then sign in when asked (type `/mcp` in Claude Code). It answers library
+questions, reads your datasets and projects, and gives viewer links: twelve
+of the tools below (`meyes_find_datasets`, `meyes_index_values`,
+`meyes_search_datasets`, `meyes_list_facets`, `meyes_get_dataset`,
+`meyes_list_genes`, `meyes_open_view`, `meyes_whoami`,
+`meyes_list_my_datasets`, `meyes_get_processing_status`,
+`meyes_list_projects`, `meyes_get_project`).
+It runs on the site, so it cannot see files on your computer: opening,
+converting and analysing your own data need the extension or the package.
 
 ## Use it
 
@@ -58,6 +88,11 @@ claude mcp add --scope user merfisheyes -- npx -y @merfisheyes/mcp@latest
 only in the folder you ran it from; `@latest` picks up new versions when
 they are published. Start a new Claude Code session and type `/mcp`:
 `merfisheyes` is listed with its tools.
+
+**Install it once.** Claude Desktop's Code tab loads both the Desktop
+extension and the servers added with `claude mcp add`. With both, every
+tool is listed twice and the agent may call the older copy: keep one
+(`claude mcp remove --scope user merfisheyes` removes this one).
 
 Cursor and other clients (or Claude Desktop without the extension): add this to the client's MCP settings:
 
@@ -104,12 +139,20 @@ address is never sent to the site.
 
 It opens a SpatialData store (`.zarr`) or a folder holding one, a folder
 MERFISHEYES processed (`manifest.json`), or an OME-Zarr image as they are.
-An `.h5ad` (with `obsm["spatial"]`), a Xenium export, a MERSCOPE region,
-a Visium output or a molecule table (`.parquet` / `.csv` with gene, x, y)
-is first converted once by MERFISHEYES's own pipeline into a SpatialData
-store in a cache folder (`~/.cache/merfisheyes/converted`, or
-`MERFISHEYES_CACHE`), and reused until the input changes; the input is
-never changed. Converting runs MERFISHEYES's own Python pipeline, which
+An `.h5ad` (with `obsm["spatial"]`), a Xenium export, a MERSCOPE region or
+a molecule table (`.parquet` / `.csv` with gene, x, y) is previewed as it
+is: the browser reads it the way a file dropped on the site is read, and
+only the files that preview needs are served (never an export's
+transcripts or images). Nothing is converted, and nothing needs installing.
+
+Converting into a SpatialData store happens only when asked (`--convert`,
+or `convert=true` from an agent). It gives molecules streamed by view,
+images, cell outlines, the analysis tools and a dataset ready to save, and a
+Visium output or a raw MERFISH run needs it to be shown at all. The store
+goes in a cache folder (`~/.cache/merfisheyes/converted`, or
+`MERFISHEYES_CACHE`) and is reused until the input changes, and opening the
+same input later shows that store; the input is never changed. Converting
+runs MERFISHEYES's own Python pipeline, which
 needs a one-time setup: Python 3.12 and the pipeline's pinned packages
 (about 1.3 GB), downloaded into MERFISHEYES's own folder, plus
 [uv](https://docs.astral.sh/uv/) (about 15 MB, from its official release,
@@ -142,15 +185,18 @@ Tokens are kept in `~/.config/merfisheyes-mcp/credentials.json`
 
 | Tool | Needs sign-in | Does |
 |---|---|---|
-| `meyes_find_datasets` | no | Search every public dataset (~12,700, MERFISHEYES's and SpatialData-DB's) by organism, tissue or disease with everything below it, technology, age, sex, genotype, genes measured or expressed — answered as a count, a breakdown and the first rows |
+| `meyes_find_datasets` | no | Search every public dataset (~12,700, MERFISHEYES's and SpatialData-DB's) by organism, tissue or disease with everything below it, technology, age, sex, genotype, an H&E or immunofluorescence image, hosted by the Brain Image Library, genes measured or expressed — answered as a count, a breakdown and the first rows |
 | `meyes_index_values` | no | The values a field takes (tissues, technologies, diseases…), with counts, optionally among filtered datasets |
 | `meyes_search_datasets` | no | Search the catalog: text, species, tissue, platform, genes measured |
 | `meyes_list_facets` | no | The species, tissue and platform spellings filters use |
 | `meyes_get_dataset` | no¹ | One dataset: viewer links, cells, genes, molecules, sections, cell-type levels, DE columns, QC |
 | `meyes_list_genes` | no¹ | A dataset's genes, filtered by a name fragment |
 | `meyes_open_view` | no¹ | A link to a dataset in the viewer already showing what you asked: genes coloured, a cell-type column, 2D or 3D, dot size, opacity, or two datasets side by side in split screen. Opens a tab only when you ask |
-| `meyes_open_local` | no | A folder on your computer in the viewer, served from your machine (never uploaded) |
+| `meyes_open_local` | no | A file or folder on your computer in the viewer, served from your machine (never uploaded). Stores open as they are; an .h5ad, Xenium, MERSCOPE or molecule table is previewed as it is. Converting into a store (convert=true) only when asked; Visium and raw MERFISH runs need it |
+| `meyes_raw_check` | no | Check a raw MERFISH run before converting it, reading only: a summary, plots, flags, the questions to ask, and the time, disk and memory converting needs |
+| `meyes_set_metadata` | no | Read or record what you know about a store made on your computer (title, organism, tissue, age, sex, …); writes only its metadata |
 | `meyes_setup_converter` | no | The one-time converter setup, only after you agree |
+| `meyes_get_reference` | no | Download the Allen Institute's MapMyCells reference (mouse 1.4 GB, human 8.7 GB), only when you have none and agree |
 | `meyes_guide` | no | How to work with MERFISHEYES: the order of the tools, what to ask before acting, known traps. Agents read it first |
 | `meyes_view_state` | no | What the open local view shows: colouring, what is drawn, embeddings, columns; any column's values with cell counts, searchable |
 | `meyes_view_set` | no | Change the open local view: colour by a gene or column, show only / hide values (a bad FOV), dot size, 2D/3D, show an embedding (UMAP) |
@@ -160,8 +206,9 @@ Tokens are kept in `~/.config/merfisheyes-mcp/credentials.json`
 | `meyes_niche` | no | The cells within a radius of chosen cell types (a niche), per section, as a new label |
 | `meyes_recluster` | no | Re-cluster a subset with its own UMAP and Leiden labels; each cluster's top genes and main existing labels |
 | `meyes_markers` | no | Top genes per label (stored DE stats or computed), and a heatmap of chosen genes |
+| `meyes_mapmycells` | no | Cell types with MapMyCells, against a reference folder on your computer |
 | `meyes_save_analysis` | no | Write the new labels and UMAPs into a copy of your data, as .zarr (best for MERFISHEYES) or .h5ad. Your original is never changed |
-| `meyes_job` | no | Wait for an analysis step that runs longer than one tool call |
+| `meyes_job` | no | Follow, list or stop long jobs (conversions, checks, analysis), including ones from earlier sessions; removes a finished conversion's work files only when you agree |
 | `meyes_sign_in` / `meyes_sign_out` | — | Connect or disconnect your account |
 | `meyes_whoami` | — | Who is signed in, and what the agent may do |
 | `meyes_list_my_datasets` | yes | Your datasets and their processing status |

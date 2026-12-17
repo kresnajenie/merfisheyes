@@ -6,6 +6,7 @@
 import type { CatalogRow } from "./catalog-schema";
 
 import { CONVENTIONS } from "@/lib/spatialdata/conventions";
+import { canonical, isUnrecorded } from "@/lib/catalog/vocabulary";
 
 /**
  * Where each public bucket lives (`s3://` URLs carry no region), and the
@@ -114,12 +115,21 @@ export function mapCatalogRow(
   if (!zarrUrl) throw new Error(`catalog row ${uid} without zarr_url`);
 
   const technology = str(row.technology) ?? "unknown";
-  const platform = PLATFORM[technology] ?? technology;
+  // the catalog's one name for each (lib/catalog/vocabulary.ts): a release
+  // that spells a technology by id ("10x_xenium") lands as "Xenium"
+  const platform =
+    canonical("platform", technology)?.label ??
+    PLATFORM[technology] ??
+    technology;
   const organism = str(row.organism);
   const species = organism
-    ? (SPECIES[organism.toLowerCase()] ?? capitalize(organism))
+    ? (canonical("species", organism)?.label ??
+      SPECIES[organism.toLowerCase()] ??
+      capitalize(organism))
     : null;
-  const tissue = str(row.tissue);
+  const recordedTissue = str(row.tissue);
+  const tissue =
+    recordedTissue && !isUnrecorded(recordedTissue) ? recordedTissue : null;
   const disease = str(row.disease);
   const assay = str(row.assay) ?? platform;
   const nObs = num(row.n_obs);
@@ -181,7 +191,9 @@ export function mapCatalogRow(
       description,
       species: species ? cap(species, 200) : null,
       disease: disease ? cap(capitalize(disease), 200) : null,
-      tissue: tissue ? cap(capitalize(tissue), 200) : null,
+      tissue: tissue
+        ? cap(canonical("tissue", tissue)?.label ?? capitalize(tissue), 200)
+        : null,
       platform: cap(platform, 200),
       tags: [
         "spatialdata-db",
