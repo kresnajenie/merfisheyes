@@ -1056,8 +1056,11 @@ def main(argv=None) -> int:
 
         converted = rf.read_conversion(Path(a.run))
         final = converted[1] if converted and converted[1].get("layout") == "final_spots" else None
-        if final or (not (Path(a.run) / SPOTS_DIR).is_dir() and not converted and rmf.looks_like(Path(a.run))):
-            # a decoder's final spots, field by field (one version of them chosen), or a store converted from them
+        if final or (not converted and rmf.looks_like(Path(a.run))):
+            # a decoder's final spots, field by field (one version of them chosen), or a store converted
+            # from them — checked before the baseline, as prepare.recognise does: a version may be named
+            # final_spots/ itself (Sonia's HttHuman_Snonia__09_07_2023), and the baseline's spot files
+            # never look like final spots
             if final:
                 say(f"{converted[0].name} was converted from {final['final_spots']} (sets {', '.join(final['sets'])})")
                 a.run = final["run"]

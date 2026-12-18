@@ -274,6 +274,16 @@ def test_the_check_reads_final_spots(tmp_path):
     assert "final_spots" not in {x["key"] for x in r["questions"]} and [p["set"] for p in r["per_set"]] == ["1"]
 
 
+def test_the_check_reads_a_version_named_final_spots(tmp_path):
+    # Sonia's HttHuman_Snonia__09_07_2023 holds final_spots/ beside final_spots2–4: a version of
+    # final spots, not the baseline's folder of placed spots — the run is checked as final spots
+    make_final(tmp_path / "run", version="final_spots", sets=("1",))
+    make_final(tmp_path / "run", version="final_spots4", sets=("1",), seed=9)
+    r = check(tmp_path / "run")
+    assert r["layout"] == "final_spots"
+    assert {v["version"] for v in r["versions"]} == {"final_spots", "final_spots4"}
+
+
 def test_the_check_of_a_store_converted_from_final_spots(tmp_path):
     make_final(tmp_path / "run", sets=("1", "2"))
     assert prepare.prepare(tmp_path / "run", tmp_path / "out", name="run", sets=["1"], log=quiet) == 0
