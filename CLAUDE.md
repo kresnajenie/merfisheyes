@@ -276,8 +276,9 @@ needed.
   `<region>_for_vitessce` sibling first — matched by instance id
   (`lib/spatialdata/centroids.ts`, `wkb.ts`).
 - **The image layer is shared by all three viewers** and takes any channel
-  count; the shader has `MAX_VISIBLE_CHANNELS` (8) slots, so an 84-channel
-  CODEX image compiles and shows 8 at once.
+  count; the shader has `MAX_VISIBLE_CHANNELS` (16) slots, so an 84-channel
+  CODEX image compiles and shows 16 at once (one more turned on turns off the
+  one turned on longest ago).
 - **Two zarrita versions are installed**: `zarrita` 0.5.1 (the h5ad-zarr cell
   path only) and `zarrita-v3` (alias for 0.7.5, everything SpatialData). Zarr v3
   string arrays need 0.7.

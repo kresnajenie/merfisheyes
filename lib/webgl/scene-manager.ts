@@ -47,6 +47,25 @@ export interface SceneOptions {
   idleFps?: number;
 }
 
+/** The near plane as a share of the camera's distance to what it looks at. */
+export const NEAR_PER_DISTANCE = 0.001;
+
+/**
+ * The near plane to draw with. A scene sets its near plane once, from the
+ * dataset's size (`nominal`: 0.1 % of the opening distance), but zooming
+ * brings the camera closer than that to the data: a 21 mm store's near plane
+ * is 32 µm, so once the view was ~50 µm tall (a 5 µm scale bar) the camera
+ * stood inside it and everything was clipped — a black screen. The plane
+ * follows the camera in, never further out than the scene set it.
+ */
+export function nearPlane(nominal: number, distance: number): number {
+  const follow = distance * NEAR_PER_DISTANCE;
+
+  return Number.isFinite(follow) && follow > 0
+    ? Math.min(nominal, follow)
+    : nominal;
+}
+
 /**
  * Initializes the Three.js scene, camera, renderer, and controls
  */
@@ -210,7 +229,26 @@ export function initializeScene(
     markFrame(lastTickAt ? now - lastTickAt : 0, drew ? renderMs : null);
     lastTickAt = now;
   };
+  // The near plane the scene set (at start, or later — a fit to the data
+  // sets its own) and the one last drawn with, to tell the two apart
+  let nominalNear = camera.near;
+  let appliedNear = camera.near;
+
+  const fitNear = () => {
+    if (camera.near !== appliedNear) nominalNear = camera.near;
+    const near = nearPlane(
+      nominalNear,
+      camera.position.distanceTo(controls.target),
+    );
+
+    if (near !== camera.near) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+    appliedNear = camera.near;
+  };
   const draw = () => {
+    fitNear();
     if (!instrumented) {
       renderer.render(scene, camera);
 

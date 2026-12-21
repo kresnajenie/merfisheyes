@@ -10,6 +10,7 @@ import { glassButton, glassPanel } from "@/components/primitives";
 import { useClickOutside } from "@/lib/hooks/useClickOutside";
 import { usePanelId, usePanelLayersApi } from "@/lib/hooks/usePanelStores";
 import { useLayerStatus } from "@/lib/scene/useLayerStatus";
+import { MAX_VISIBLE_CHANNELS } from "@/lib/spatialdata/ImageLayer";
 import {
   applyImageState,
   encodeImageChoice,
@@ -158,7 +159,13 @@ function ImageSettings({
               checked={channel.visible}
               type="checkbox"
               onChange={(e) => {
-                layer.setChannel(i, { visible: e.target.checked });
+                const off = layer.setChannel(i, { visible: e.target.checked });
+
+                if (off !== null) {
+                  toast.info(
+                    `At most ${MAX_VISIBLE_CHANNELS} channels show at once: ${layer.channels[off].label} was turned off`,
+                  );
+                }
                 changed();
               }}
             />

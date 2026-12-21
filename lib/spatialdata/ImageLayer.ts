@@ -79,12 +79,15 @@ const CACHE_BYTES = 512 * 1024 * 1024;
 
 /**
  * Channels drawn at once. A fragment shader samples one texture per channel
- * it blends, and WebGL guarantees only 16 texture units, so a 54- or
+ * it blends, and WebGL 2 guarantees 16 texture units to a fragment shader —
+ * all of them this shader's, which samples nothing else. So a 54- or
  * 84-channel CODEX image cannot have a sampler per channel: the visible
- * channels take one of these slots each, and turning a ninth on turns the
- * first off.
+ * channels take one of these slots each, and turning one more on turns off
+ * the channel turned on longest ago (`setChannel` says which). It was 8,
+ * which left a 17-channel merged MERFISH image (two runs, 8 + 9 rounds)
+ * unable to show even one run's rounds with the other's.
  */
-export const MAX_VISIBLE_CHANNELS = 8;
+export const MAX_VISIBLE_CHANNELS = 16;
 
 interface Tile {
   level: number;
@@ -148,6 +151,9 @@ export class ImageLayer extends BaseLayer {
   /** The channel each shader slot shows (−1: free), and each channel's slot. */
   private slots: number[] = [];
   private slotOf: number[];
+  /** When each channel was last turned on (a counter; 0: never), oldest first to give way. */
+  private shownAt: number[];
+  private clock = 0;
   private sharedUniforms: {
     uColor: { value: THREE.Color[] };
     uWindow: { value: THREE.Vector2[] };
@@ -192,6 +198,7 @@ export class ImageLayer extends BaseLayer {
     // A photograph keeps its full range; fluorescence is windowed by the data
     this.windowed = this.channels.map((_, i) => rgb && i < 3);
     this.slotOf = this.channels.map(() => -1);
+    this.shownAt = this.channels.map((c) => (c.visible ? ++this.clock : 0));
 
     const perSlot = <T>(make: () => T) =>
       Array.from({ length: MAX_VISIBLE_CHANNELS }, make);
@@ -403,19 +410,35 @@ export class ImageLayer extends BaseLayer {
     return this.windowed[index];
   }
 
-  setChannel(index: number, patch: Partial<ImageChannel>) {
+  /**
+   * Change a channel. Returns the channel turned off to make room when this
+   * one was turned on with every slot taken (the one turned on longest ago),
+   * or null.
+   */
+  setChannel(index: number, patch: Partial<ImageChannel>): number | null {
     const wasVisible = this.channels[index].visible;
     const channel = Object.assign(this.channels[index], patch);
+    let off: number | null = null;
 
     if (patch.min !== undefined || patch.max !== undefined) {
       this.windowed[index] = true;
     }
     if (channel.visible && !wasVisible) {
-      // A slot for it: the earliest visible channel gives way when all are taken
+      this.shownAt[index] = ++this.clock;
+      // A slot for it: the channel turned on longest ago gives way when all are taken
       const on = this.channels.filter((c) => c.visible);
 
       if (on.length > MAX_VISIBLE_CHANNELS) {
-        this.channels.find((c) => c.visible && c !== channel)!.visible = false;
+        for (let i = 0; i < this.channels.length; i++) {
+          if (
+            i !== index &&
+            this.channels[i].visible &&
+            (off === null || this.shownAt[i] < this.shownAt[off])
+          ) {
+            off = i;
+          }
+        }
+        if (off !== null) this.channels[off].visible = false;
       }
     }
     if (channel.visible !== wasVisible) {
@@ -429,6 +452,8 @@ export class ImageLayer extends BaseLayer {
       }
     }
     this.changed();
+
+    return off;
   }
 
   dispose() {
