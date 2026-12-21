@@ -192,6 +192,41 @@ def test_a_folder_without_cells_in_it_is_placed_as_one_with(tmp_path):
     assert np.array_equal(borrowed["block"], placed["block"])
 
 
+def test_a_borrowed_round_offset_as_a_whole_is_measured_and_corrected(tmp_path):
+    """Sonia's 08_03 polyA: on the same canvas as LamA/B but 10–17 px off as a whole, in every
+    set. A round that borrows another's mapping has its own offset to that round's mosaic
+    measured at every field and folded in, so it lands where the donor does."""
+    import tifffile
+
+    s, xy, owner, offsets, tiff = synthetic_set(tmp_path)
+    ext = (s.pos_px.max(0) + s.fov_size[1:]) * s.xy_um
+    step = round(s.xy_um * rmi.RESC_GUESS, 4)
+    task = {"set": s, "folder": "H0_final", "first": 0, "files": {"col0": tiff}, "all_channels": ["col0"],
+            "xy": xy, "w": np.ones(len(xy)), "field": owner, "shift": {"dx": 0.0, "dy": float(ext[1])},
+            "grid": {"x0": 0.0, "y0": 0.0, "step": step, "nx": int(ext[0] / step) + 1, "ny": int(ext[1] / step) + 1}}
+    placed = rmi.place_set(task)
+    m = tifffile.imread(tiff)
+    dr, dc = 9, -12                       # the other round sits 9 rows down, 12 columns left
+    moved = np.zeros_like(m)
+    moved[dr:, :dc] = m[:-dr, -dc:]
+    other = tmp_path / "polyA_set1_frameall_col0.tiff"
+    tifffile.imwrite(other, moved)
+    plain = {**placed["mapping"], "files": {}}   # borrowed as before: no correction
+    uncorrected = rmi.place_set({**task, "folder": "polyA", "files": {"col0": other}, "mapping": plain})
+    borrowed = rmi.place_set({**task, "folder": "polyA", "files": {"col0": other}, "mapping": placed["mapping"]})
+    rep = borrowed["report"]
+    assert rep["placed_as"] == "H0_final" and "warning" not in rep
+    assert abs(np.hypot(*rep["round_offset_um"]) - np.hypot(dr, dc) * UM_PER_PX) < 0.3
+    assert "shift_after_um" not in rep    # a borrowed round is checked against its donor, not cells
+
+    def match(b):   # how alike two blocks are, where both have signal
+        x, y = b.astype(float).ravel(), placed["block"][0].astype(float).ravel()
+        keep = (x > 0) & (y > 0)
+        return np.corrcoef(x[keep], y[keep])[0, 1]
+
+    assert match(borrowed["block"][0]) > 0.95 > match(uncorrected["block"][0]) + 0.1
+
+
 def test_a_folder_that_matches_no_cells_waits_for_another_on_its_canvas(tmp_path):
     """A round whose mosaic did not match the cells at all is placed as another round on the same
     canvas, like one that matched but measured no fields; left out only when nothing can lend."""

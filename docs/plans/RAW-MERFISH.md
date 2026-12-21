@@ -864,6 +864,25 @@ no cells never reached the borrowing step; only one that matched but
 measured no fields did. Now both borrow the placement of the round on the
 same canvas that measured the most fields (`borrows()`).
 
+**A borrowed round's own offset (2026-12-20).** Borrowing assumed two rounds
+on one canvas line up pixel for pixel. On Sonia's 08_03 run they do not:
+polyA sits 10–17 px (3–5 µm per axis, 6–7 µm in all) off LamA/B and Nup98 in
+all five sets, the same at every field of a set (±1–2 px), different from
+set to set (set 1: −10, +16 px; sets 3–5: −15/−16, +15/+16). The check after
+placing measured a borrowed round against cells — noise for a stain that
+shows none (the "7–19 µm" in that log). Now `place_set` measures a borrowed
+round against its donor's mosaic (`round_offset`): phase correlation of
+contrast-stretched 1024 px crops at every field's centre (raw intensities
+or 512 px crops: 1–20 of 60 crops agree on polyA set 1, these: 44), for
+every channel pair, the pair whose crops agree
+most (within `ROUND_AGREE` 3 px of the median) wins; the median is added to
+the borrowed mapping's translation before sampling, so the round is read
+once, already in place. Fewer than `ROUND_MIN` (5) or a quarter of the
+measured fields agreeing: placed uncorrected, with a warning. The report
+carries `round_offset_um`, `round_offset_spread_um`, `round_offset_fields`
+and `round_offset_against` in place of `shift_after_um`. Test:
+`test_a_borrowed_round_offset_as_a_whole_is_measured_and_corrected`.
+
 **5g (questions only the person can answer, 2026-12-13).** The open
 questions about Sonia's run become questions the agent asks of any run,
 and only when they matter:

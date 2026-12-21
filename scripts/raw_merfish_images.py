@@ -59,6 +59,10 @@ MIN_RELIABLE = 4      # fewer: the set is placed by the global fit alone
 PASSES = 4            # measuring passes, at most
 CANVAS_PX = 2         # canvases this close were composed from the same field positions
 MATCH = 0.15          # a global peak below this: the mosaic is not this set's
+ROUND_CROP = 1024     # px of mosaic around a field's centre, to measure a borrowed round against its donor
+                      # (512: 20/60 crops agree on Sonia's polyA set 1; 1024: 44/60)
+ROUND_AGREE = 3.0     # px: crops this close to the median offset agree (the rest: failed correlations)
+ROUND_MIN = 5         # fields that must agree, and at least a quarter of those measured; fewer: no correction
 ROWS = 512            # grid rows sampled at a time
 PLACEMENT_KEY = "merfisheyes_placement"  # the image element's attribute: how each set was placed
 
@@ -282,6 +286,69 @@ def _sampler(mc, a):
     return f
 
 
+def _phase_shift(ref: np.ndarray, mov: np.ndarray) -> tuple[float, float]:
+    """The sub-pixel shift s at which `ref(x) ≈ mov(x - s)` (phase correlation of two crops,
+    contrast-stretched and high-passed; the peak refined by a parabola per axis). No taper
+    window: on Sonia's mosaics it lost a third of the crops that agree."""
+    from numpy.fft import irfft2, rfft2
+
+    f = rfft2(_norm(ref, 8)) * np.conj(rfft2(_norm(mov, 8)))
+    c = irfft2(f / (np.abs(f) + 1e-9), ref.shape)
+    i, j = np.unravel_index(np.argmax(c), c.shape)
+
+    def sub(a, k):
+        n = len(a)
+        lo, mid, hi = a[(k - 1) % n], a[k], a[(k + 1) % n]
+        d = lo - 2 * mid + hi
+        k = k + (0.5 * (lo - hi) / d if d else 0.0)
+        return k - n if k > n / 2 else k
+
+    return sub(c[:, j], i), sub(c[i, :], j)
+
+
+def round_offset(ims: dict, donor: dict, at: np.ndarray) -> dict | None:
+    """A borrowed round's offset to the round it borrows from, in mosaic px. Both mosaics are on
+    the same canvas, but a round can sit a few µm off as a whole (Sonia's 08_03 polyA: 10–17 px,
+    5–7 µm, against LamA/B and Nup98 in all five sets) — the field mapping it borrows does not
+    know. Measured at each field (`at`: its centre on the oriented canvas, px) for every pair of
+    channels; the pair whose crops agree the most wins. Returns the median offset of the crops
+    that agree (`px`, to add to where the round is sampled; None when too few agree), or None
+    when no crop could be measured."""
+    hi = np.minimum(next(iter(ims.values())).shape, next(iter(donor.values())).shape)
+    h = min(ROUND_CROP, int(hi.min())) // 2
+    best = None
+    # stretched as the placement's own fits see a mosaic (raw intensities: 1/60 crops agree, not 20)
+    ims = {c: (m, _contrast(m)) for c, m in ims.items()}
+    donor = {c: (m, _contrast(m)) for c, m in donor.items()}
+    for bc, (bm, bs) in ims.items():
+        for dc, (dm, ds) in donor.items():
+            found = []
+            for r, c in np.rint(at).astype(int):
+                if not (0 <= r < hi[0] and 0 <= c < hi[1]):
+                    continue
+                r, c = min(max(r, h), hi[0] - h), min(max(c, h), hi[1] - h)   # an edge field's crop slides inside
+                p, q = bm[r - h:r + h, c - h:c + h], dm[r - h:r + h, c - h:c + h]
+                if (p > 0).mean() < 0.9 or (q > 0).mean() < 0.9:
+                    continue
+                found.append(_phase_shift(ds[r - h:r + h, c - h:c + h], bs[r - h:r + h, c - h:c + h]))
+            if not found:
+                continue
+            v = np.array(found)
+            med = np.median(v, 0)
+            ok = np.hypot(*(v - med).T) <= ROUND_AGREE
+            if ok.any():
+                med = np.median(v[ok], 0)
+                ok = np.hypot(*(v - med).T) <= ROUND_AGREE
+            cand = {"channel": bc, "against": dc, "agree": int(ok.sum()), "measured": len(v),
+                    "px": (-med).tolist() if ok.any() else None,
+                    "spread_px": float(np.median(np.hypot(*(v[ok] - med).T))) if ok.any() else None}
+            if best is None or cand["agree"] > best["agree"]:
+                best = cand
+    if best is None or best["agree"] < max(ROUND_MIN, best["measured"] / 4):
+        return best and {**best, "px": None}
+    return best
+
+
 def _median_abs(rows):
     a = np.array([(dx, dy) for _, dx, dy, pk in rows if pk >= RELIABLE])
     return (round(float(np.median(np.hypot(*a.T))), 2), round(float(np.hypot(*a.T).max()), 2)) if len(a) else (None, None)
@@ -363,10 +430,30 @@ def place_set(task: dict) -> dict:
     ims = {c: np.ascontiguousarray(orient(m, g)) for c, m in ims.items()}
     if given:
         a, corr = np.array(given["a"]), np.array(given["corr"])
+        if given.get("files"):   # the donor's mosaics: measure this round's own offset to them
+            donor = {c: np.ascontiguousarray(orient(np.nan_to_num(tifffile.imread(p).astype(np.float32), nan=0.0,
+                                                                  posinf=0.0, neginf=0.0), g))
+                     for c, p in given["files"].items()}
+            at = centres @ a[:, :2].T + a[:, 2] + corr
+            off = round_offset(ims, donor, at)
+            del donor
+            um = 1 / np.hypot(*a[0, :2]), 1 / np.hypot(*a[1, :2])   # µm per mosaic px, per axis
+            if off and off["px"] is not None:
+                a[:, 2] += off["px"]   # the round's whole offset, folded into where it is sampled
+                report["round_offset_um"] = [round(off["px"][0] * um[0], 2), round(off["px"][1] * um[1], 2)]
+                report["round_offset_spread_um"] = round(off["spread_px"] * min(um), 2)
+            else:
+                report["warning"] = ("its offset to the round it borrows could not be measured"
+                                     + (f" ({off['agree']}/{off['measured']} fields agree)" if off else "")
+                                     + ": placed as that round, uncorrected")
+            if off:
+                report["round_offset_fields"] = f"{off['agree']}/{off['measured']}"
+                report["round_offset_against"] = f"{off['channel']} ~ {given['folder']} {off['against']}"
     else:
         a, corr = _fit_fields(_contrast(ims[best]), g, centres, cells, report)
     mapping = {"folder": task["folder"], "flip": g["flip"], "transpose": g.get("transpose", 0), "a": a.tolist(), "corr": corr.tolist(),
-               "own": not given and "warning" not in report}
+               "own": not given and "warning" not in report,
+               "files": {c: str(p) for c, p in task["files"].items()}}
 
     # sample onto the store's grid: x = x_set + dx, y = dy - y_set
     grid, sh = task["grid"], task["shift"]
@@ -406,7 +493,10 @@ def place_set(task: dict) -> dict:
             return None
         return ndimage.map_coordinates(res, [r_, c_], order=1)
 
-    report["shift_after_um"] = _median_abs(field_shifts(on_block, cells))
+    if not given:
+        # a borrowed round shows no cells to measure by (why it borrowed): its check is its
+        # offset to the donor, above, not this
+        report["shift_after_um"] = _median_abs(field_shifts(on_block, cells))
     report["seconds"] = round(time.time() - t0, 1)
     return {"report": report, "rows": [rows.start, rows.stop], "cols": [cols.start, cols.stop], "block": block,
             "canvas": canvas, "mapping": mapping,
@@ -508,14 +598,19 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
         (r0, r1), (c0, c1) = out["rows"], out["cols"]
         for k, ch in zip(out["channels"], out["block"]):
             level0[k, r0:r1, c0:c1] = ch
-        how = (f"placed as {rep['placed_as']} (the same canvas: the same field positions)" if "placed_as" in rep
-               else f"{rep['reliable']}/{rep['fields']} fields placed by their cells")
-        log(f"  {where}: {how}; shift {rep.get('shift_before_um', ['-'])[0]} → {rep['shift_after_um'][0]} µm"
-            f" (median), {rep['seconds']:.0f} s" + (f" — {rep['warning']}" if "warning" in rep else ""))
+        if "placed_as" in rep:
+            how = f"placed as {rep['placed_as']} (the same canvas: the same field positions)"
+            if "round_offset_um" in rep:
+                how += (f"; its own offset to it, {rep['round_offset_um'][0]}, {rep['round_offset_um'][1]} µm"
+                        f" (±{rep['round_offset_spread_um']}, {rep['round_offset_fields']} fields agree), corrected")
+        else:
+            how = (f"{rep['reliable']}/{rep['fields']} fields placed by their cells; shift"
+                   f" {rep['shift_before_um'][0]} → {rep['shift_after_um'][0]} µm (median)")
+        log(f"  {where}: {how}, {rep['seconds']:.0f} s" + (f" — {rep['warning']}" if "warning" in rep else ""))
 
     # A set its own folder could not measure is placed as a folder that could, on the same
-    # canvas (± CANVAS_PX: composed from the same field positions; only the tissue's drift
-    # between rounds is left, well under the coarse fit's ±10 µm). Only those wait for the
+    # canvas (± CANVAS_PX: composed from the same field positions), its own offset to that
+    # folder's mosaic measured and corrected (`round_offset`). Only those wait for the
     # end; every other set is written as it comes, so memory stays one block per worker.
     donors, waiting, n = {}, [], 0
     with ProcessPoolExecutor(max(1, min(workers, len(tasks), 4))) as pool:
