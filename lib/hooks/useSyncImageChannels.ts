@@ -91,7 +91,15 @@ export function useSyncImageChannels(
       if (!changes.length) return;
       applying = true;
       try {
-        for (const { index, patch } of changes) {
+        // Channels turned off first: one turned on with every slot taken
+        // would otherwise push out a channel of `to`'s own choosing
+        const offFirst = [...changes].sort(
+          (a, b) =>
+            Number(a.patch.visible !== false) -
+            Number(b.patch.visible !== false),
+        );
+
+        for (const { index, patch } of offFirst) {
           to.setChannel(index, patch);
         }
       } finally {

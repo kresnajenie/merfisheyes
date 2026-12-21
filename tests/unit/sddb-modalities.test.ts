@@ -218,13 +218,39 @@ describe("ImageLayer with many channels", () => {
     expect(shader.match(/usampler2D uTex\d+;/g)).toHaveLength(MAX_VISIBLE_CHANNELS);
     expect(layer.channels.filter((c) => c.visible).map((c) => c.label)).toEqual(["marker0"]);
 
-    // Turn nine on: the first gives way, eight stay
-    for (let i = 1; i <= MAX_VISIBLE_CHANNELS; i++) layer.setChannel(i, { visible: true });
-    const on = layer.channels.map((c, i) => (c.visible ? i : -1)).filter((i) => i >= 0);
+    // Turn one too many on: the first gives way, the cap stays
+    const offs = [];
 
-    expect(on).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect((layer as any).slots).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    for (let i = 1; i <= MAX_VISIBLE_CHANNELS; i++) offs.push(layer.setChannel(i, { visible: true }));
+    const on = layer.channels.map((c, i) => (c.visible ? i : -1)).filter((i) => i >= 0);
+    const expected = Array.from({ length: MAX_VISIBLE_CHANNELS }, (_, i) => i + 1);
+
+    expect(MAX_VISIBLE_CHANNELS).toBe(16);   // WebGL 2's guaranteed texture units
+    expect(on).toEqual(expected);
+    expect((layer as any).slots).toEqual(expected);
     expect((layer as any).sharedUniforms.uOn.value.every(Boolean)).toBe(true);
+    // Only the last turn-on had to make room, and it says which channel went
+    expect(offs).toEqual([...Array(MAX_VISIBLE_CHANNELS - 1).fill(null), 0]);
+  });
+
+  it("turns off the channel turned on longest ago, not the first in the list", () => {
+    const layer = new ImageLayer(fakeImage(20, { scale: [1, 1], offset: [0, 0] }));
+
+    layer.setChannel(0, { visible: false });
+    // On from the end of the list backwards: 19 is the oldest, 4 the newest
+    for (let i = 19; i >= 4; i--) layer.setChannel(i, { visible: true });
+    expect(layer.channels.filter((c) => c.visible)).toHaveLength(MAX_VISIBLE_CHANNELS);
+
+    expect(layer.setChannel(2, { visible: true })).toBe(19);
+    expect(layer.channels[19].visible).toBe(false);
+    // Turned off and on again, a channel is new again
+    layer.setChannel(18, { visible: false });
+    layer.setChannel(18, { visible: true });
+    expect(layer.setChannel(3, { visible: true })).toBe(17);
+    // Nothing gives way while there is room, and a colour change is no turn-on
+    layer.setChannel(4, { visible: false });
+    expect(layer.setChannel(1, { visible: true })).toBeNull();
+    expect(layer.setChannel(1, { color: "#ff0000" })).toBeNull();
   });
 
   it("draws a tile once its shown channels have arrived, through their slots", async () => {

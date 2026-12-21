@@ -8,6 +8,17 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Zooming in far no longer turns the view black.** The camera's near plane
+  was set once from the dataset's size, so on a large store (a 21 mm merged
+  MERFISH run: 32 µm) zooming to a ~5 µm scale bar put the data inside it and
+  clipped everything. The near plane now follows the camera in
+  (`nearPlane`, `lib/webgl/scene-manager.ts`), in every viewer.
+- **Up to 16 image channels show at once, not 8**, and turning one more on
+  turns off the channel turned on longest ago, with a message naming it — not
+  silently the first in the list.
+
 ## [0.20.1] - 2026-12-17
 
 ### Changed
