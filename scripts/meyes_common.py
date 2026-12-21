@@ -19,11 +19,13 @@ import re
 # is written — and macOS droppings), __MACOSX, and a raw run's work folder, <name>.work. The viewer,
 # an upload and a dropped folder skip them; lib/utils/not-dataset.ts says the same.
 WORK_SUFFIX = ".work"
+REPORT_SUFFIX = ".report"  # a raw run's conversion report, <name>.report/ beside the store (raw_merfish_report)
 
 
 def not_dataset(name: str) -> bool:
     """True for a file or folder name that is never part of a dataset."""
-    return name.startswith(".") or name == "__MACOSX" or name.endswith(WORK_SUFFIX)
+    return (name.startswith(".") or name == "__MACOSX" or name.endswith(WORK_SUFFIX)
+            or name.endswith(REPORT_SUFFIX))
 
 
 MIN_WORKERS = 4

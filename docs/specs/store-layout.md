@@ -27,7 +27,7 @@ checks all of this is `scripts/validate_store.py`.
 
 ### Beside the store
 
-A folder MERFISHEYES converted may hold two more things. Neither is part of
+A folder MERFISHEYES converted may hold three more things. None is part of
 the dataset. A dropped folder, an upload and the server's classifier skip
 them, and so does `prepare.py` reading an output folder. The rule is one
 function, `lib/utils/not-dataset.ts` ≡ `meyes_common.not_dataset`.
@@ -35,6 +35,7 @@ function, `lib/utils/not-dataset.ts` ≡ `meyes_common.not_dataset`.
 | Name | What | Why there |
 |---|---|---|
 | `<name>.work/` | A raw run's work folder: the run rebuilt per set, every molecule (blanks too) with its score, uncompressed for reading in place. It is often larger than the store (Sonia's run: 92 GB beside a 37 GB store). | It is in sight so the person sees it and can delete it once done reprocessing. Converting again (more sets, other answers, images afterwards) reads it instead of the run. |
+| `<name>.report/` | A raw run's conversion report (`scripts/raw_merfish_report.py`): `report.html` to read, `report.json` with every number, `image_fields.json` with every field's image placement. Its summary is also in the store (`meyes_report`) and in `stats.json` (`report`). | Beside the store so the person finds it; outside it so the viewer never downloads it with the store's metadata. It outlives the work folder. |
 | `.merfisheyes/` | Bookkeeping: `partial/` (the store while it is written), `job/` (status, log), `source.json` (what it was converted from), `analysis/`. | It is hidden because no one opens it, and because a half-written store must never look finished. |
 
 Any other dot-folder, and `__MACOSX`, is skipped too. A file's own name is

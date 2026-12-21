@@ -628,6 +628,40 @@ export interface Converted {
   flagged?: Record<string, string>;
   /** Steps the run went on without, to do later (e.g. mapmycells → why it failed). */
   notDone?: Record<string, string>;
+  /** A raw run's conversion report (scripts/raw_merfish_report.py): its page and what it flagged. */
+  report?: ConversionReport | null;
+}
+
+export interface ConversionReport {
+  /** "ok", or "check" when a warning was raised. */
+  verdict: string;
+  warnings: string[];
+  /** The report page, report.html in <name>.report/ beside the store. */
+  page: string;
+}
+
+/** A raw run's conversion report, from the store's `meyes_report` attribute. */
+export function readReport(folder: string): ConversionReport | null {
+  try {
+    const stores = folder.endsWith(".zarr")
+      ? [folder]
+      : readdirSync(folder).filter((n) => n.endsWith(".zarr")).map((n) => join(folder, n));
+
+    for (const s of stores) {
+      const r = JSON.parse(readFileSync(join(s, "zarr.json"), "utf8")).attributes?.meyes_report;
+
+      if (r && typeof r === "object" && typeof r.file === "string")
+        return {
+          verdict: String(r.verdict ?? "ok"),
+          warnings: Array.isArray(r.warnings) ? r.warnings.map(String) : [],
+          page: join(dirname(s), r.file),
+        };
+    }
+  } catch {
+    /* no store, or not readable */
+  }
+
+  return null;
 }
 
 /** Inside an output folder: what MERFISHEYES keeps for it out of sight (the
@@ -1034,6 +1068,7 @@ async function convertInto(
     ...(Object.keys(fieldsSkipped).length ? { fieldsSkipped } : {}),
     ...(Object.keys(flagged).length ? { flagged } : {}),
     ...(Object.keys(notDone).length ? { notDone } : {}),
+    report: readReport(folder),
   };
 }
 

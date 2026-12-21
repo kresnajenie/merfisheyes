@@ -36,6 +36,16 @@
       "uniqueItems": true,
       "description": "obs columns whose DE stats the table carries (uns/merfisheyes_de; varm/de_mean__<col>, varm/de_pct__<col>). Absent when the store has no table."
     },
+    "report": {
+      "type": "object",
+      "required": ["verdict", "warnings", "file"],
+      "properties": {
+        "verdict": { "enum": ["ok", "check"] },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "file": { "type": "string", "minLength": 1 }
+      },
+      "description": "A raw MERFISH run's conversion report (scripts/raw_merfish_report.py): its verdict, how many warnings it raised, and its page, relative to the output folder (<name>.report/report.html)."
+    },
     "pipeline": { "type": "string", "description": "Git short sha of the code that wrote the store." },
     "packages": {
       "type": "object",

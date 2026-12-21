@@ -65,6 +65,7 @@ ROUND_AGREE = 3.0     # px: crops this close to the median offset agree (the res
 ROUND_MIN = 5         # fields that must agree, and at least a quarter of those measured; fewer: no correction
 ROWS = 512            # grid rows sampled at a time
 PLACEMENT_KEY = "merfisheyes_placement"  # the image element's attribute: how each set was placed
+IMAGE_FIELDS = "image_fields.json"        # in <store>.report/: every field's placement measures
 
 
 @dataclass
@@ -354,7 +355,7 @@ def _median_abs(rows):
     return (round(float(np.median(np.hypot(*a.T))), 2), round(float(np.hypot(*a.T).max()), 2)) if len(a) else (None, None)
 
 
-def _fit_fields(mc, g, centres, cells, report):
+def _fit_fields(mc, g, centres, cells, report, detail: dict | None = None):
     """From the global fit `g`: passes of per-field shifts and an affine (set µm → mosaic px)
     through the trusted fields, until they stop changing (a scale off by a few % smears a
     field's cells and weakens its peak; the better the affine, the more fields are measured
@@ -384,6 +385,9 @@ def _fit_fields(mc, g, centres, cells, report):
         rows = field_shifts(_sampler(mc, a), cells)
     if len(good) < MIN_RELIABLE:
         report["warning"] = f"{len(good)} field(s) could be measured: placed by the global fit alone (±10 µm)"
+    if detail is not None:   # each field's first measure and whether it was moved by it (the report's maps)
+        detail["before"] = {int(f): (float(dx), float(dy), float(pk)) for f, dx, dy, pk in first}
+        detail["corrected"] = sorted(int(r[0]) for r in good) if len(good) >= MIN_RELIABLE else []
     report.update(fields=len(centres), measured=len(first), reliable=len(good),
                   shift_before_um=_median_abs(first),
                   # the placement's own scale (µm per mosaic pixel) and rotation (degrees)
@@ -410,6 +414,7 @@ def place_set(task: dict) -> dict:
     centres = (s.pos_px + s.fov_size[1:3] / 2) * s.xy_um
     cells = [(f, xy[fid == f]) for f in np.unique(fid)]
     given = task.get("mapping")   # another folder's, on the same canvas: the same field positions
+    detail: dict = {}             # per field, for the conversion report (raw_merfish_report)
     if given:
         g, best = {"flip": given["flip"], "transpose": given.get("transpose", 0)}, next(iter(ims))
         report = {"folder": task["folder"], "set": s.id, "placed_as": given["folder"], "flip": g["flip"],
@@ -450,7 +455,7 @@ def place_set(task: dict) -> dict:
                 report["round_offset_fields"] = f"{off['agree']}/{off['measured']}"
                 report["round_offset_against"] = f"{off['channel']} ~ {given['folder']} {off['against']}"
     else:
-        a, corr = _fit_fields(_contrast(ims[best]), g, centres, cells, report)
+        a, corr = _fit_fields(_contrast(ims[best]), g, centres, cells, report, detail)
     mapping = {"folder": task["folder"], "flip": g["flip"], "transpose": g.get("transpose", 0), "a": a.tolist(), "corr": corr.tolist(),
                "own": not given and "warning" not in report,
                "files": {c: str(p) for c, p in task["files"].items()}}
@@ -496,11 +501,25 @@ def place_set(task: dict) -> dict:
     if not given:
         # a borrowed round shows no cells to measure by (why it borrowed): its check is its
         # offset to the donor, above, not this
-        report["shift_after_um"] = _median_abs(field_shifts(on_block, cells))
+        after = field_shifts(on_block, cells)
+        report["shift_after_um"] = _median_abs(after)
+        detail["after"] = {int(f): (float(dx), float(dy), float(pk)) for f, dx, dy, pk in after}
     report["seconds"] = round(time.time() - t0, 1)
     return {"report": report, "rows": [rows.start, rows.stop], "cols": [cols.start, cols.stop], "block": block,
-            "canvas": canvas, "mapping": mapping,
+            "canvas": canvas, "mapping": mapping, "fields": field_rows(s, detail, best),
             "channels": [task["first"] + task["all_channels"].index(c) for c in order]}
+
+
+def field_rows(s: rm.SpotSet, detail: dict, channel: str) -> dict:
+    """One set's per-field placement measures, for the conversion report: each field's shift
+    (µm) and peak before its own correction and on the written image, and whether it was moved
+    by its own measure (else: the affine alone). Compact lists, one entry a field."""
+    def col(key):
+        d = detail.get(key) or {}
+        return [[round(v[0], 2), round(v[1], 2), round(v[2], 3)] if (v := d.get(i)) else None for i in range(len(s.fovs))]
+    corrected = set(detail.get("corrected") or [])
+    return {"channel": channel, "fields": list(s.fovs), "before": col("before"), "after": col("after"),
+            "corrected": [i in corrected for i in range(len(s.fovs))]}
 
 
 def borrows(placed: dict, others: bool) -> bool:
@@ -586,11 +605,13 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
                               "files": {c: m.files[s.id][c] for c in m.channels if c in m.files[s.id]},
                               "all_channels": m.channels, **cells[s.id], "grid": grid, "shift": shifts[s.id]})
         first += len(m.channels)
-    reports = []
+    reports, per_field = [], []
 
     def write(out, n, total):
         rep = out["report"]
         reports.append({"folder": rep.pop("folder"), **rep})
+        if "fields" in out:
+            per_field.append({"folder": reports[-1]["folder"], "set": rep["set"], **out["fields"]})
         where = f"{reports[-1]['folder']} set {rep['set']} ({n}/{total})"
         if "block" not in out:
             log(f"WARN  {where}: {rep['skipped']}; left out")
@@ -659,6 +680,13 @@ def write_images(run: rm.Run, sets: list[rm.SpotSet], shifts: dict, store: Path,
     shutil.rmtree(work, ignore_errors=True)
     # how each set was placed, beside the image (an element's own attributes)
     zarr.open_group(store / "images" / name, mode="r+").attrs[PLACEMENT_KEY] = json.dumps(reports)
+    # every field's measures, for the conversion report (too many for the element's attributes,
+    # which the viewer reads with the store's metadata)
+    import meyes_common
+
+    rep_dir = store.parent / f"{store.stem}{meyes_common.REPORT_SUFFIX}"
+    rep_dir.mkdir(exist_ok=True)
+    (rep_dir / IMAGE_FIELDS).write_text(json.dumps({"element": name, "sets": per_field}) + "\n")
     return reports
 
 

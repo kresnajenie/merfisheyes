@@ -532,6 +532,7 @@ function openedText(
     fieldsSkipped?: Record<string, string[]>;
     flagged?: Record<string, string>;
     notDone?: Record<string, string>;
+    report?: { verdict: string; warnings: string[]; page: string } | null;
   } | null,
   open: boolean,
 ): string {
@@ -565,6 +566,13 @@ function openedText(
                 `Fields skipped, their decoded files cannot be read (holes one field wide; tell the person): ${Object.entries(converted.fieldsSkipped)
                   .map(([k, f]) => `set ${k}: ${f.join(", ")}`)
                   .join("; ")}. Once they are decoded again, the same call rebuilds only those sets.`,
+              ]
+            : []),
+          ...(converted.report && !converted.reused
+            ? [
+                converted.report.verdict === "ok"
+                  ? `Its conversion report, ${converted.report.page}, raised no warning: cells, outlines, molecules, fields and images line up within its limits. Tell the person, and that the page holds every number (per set, per image round, the thresholds used).`
+                  : `Its conversion report, ${converted.report.page}, raised ${converted.report.warnings.length} warning(s) — tell the person each, in plain words, and point them to the page (every number per set and per image round, and the thresholds used): ${converted.report.warnings.join("; ")}.`,
               ]
             : []),
           ...(converted.kept && !converted.reused

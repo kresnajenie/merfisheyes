@@ -177,3 +177,24 @@ the baseline above (RAW-MERFISH step 4f):
   validated. Final spots need the conversion's work folder (where each cell
   is); a run saved field by field takes its images from the raw stacks while
   it is built, so is converted again instead.
+
+## The conversion report
+
+Every raw conversion ends with a report (`scripts/raw_merfish_report.py`, RAW-MERFISH step 5h):
+what was converted, with which answers and thresholds, and how well its parts line up. It is
+written to `<name>.report/` beside the store (`report.html`, `report.json`, `image_fields.json`),
+summarised in the store's root attribute `meyes_report` (`version`, `verdict` ok | check,
+`warnings`, a few numbers a set and a round, `file`) and in `stats.json` (`report`). It is reported,
+never corrected: nothing is moved by it. A failed report is logged and does not fail the conversion.
+`python scripts/raw_merfish_report.py OUT` writes it again for an output converted before.
+
+| Part | Measured from | Over |
+|---|---|---|
+| Cells to their outlines: offset, share inside, a whole field shifted | the store (cells, outlines) | every cell |
+| The build's own record: stage fit (fields), pixel fit, segmentation match, fields short or skipped (final spots) | the work folder's `fields_report.json` / `final_report.json` | every set |
+| Molecules against their field's mask: inside (3-D, 2-D), in or within 2.5 µm of a cell, depth to their cell's mask | the baseline spot files and masks | 8 tissue-rich fields a set, ≤ 1 M molecules each |
+| Seams: the same whole cell in two neighbouring fields' masks | the masks | each sampled field and its right and lower neighbours |
+| Images, per round and set: placed own / borrowed / left out, fields moved by their own measure, every field's distance to its cells on the written image | the image's `merfisheyes_placement` and `image_fields.json` | every field |
+
+The work folder's parts are left out, and said so, once it has been deleted. The thresholds a set
+is flagged at are `WARN` in the script and in the report's own table.

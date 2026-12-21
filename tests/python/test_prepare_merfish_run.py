@@ -221,7 +221,8 @@ def test_mapmycells_failing_at_the_end_keeps_the_store(tmp_path, monkeypatch):
     assert any("cell types not mapped" in str(m) for m in lines)
     conv = rmf.read_conversion(tmp_path / "out")[1]
     assert "out of memory" in conv["not_done"]["mapmycells"]
-    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["mapping.json", "run.zarr", "stats.json"]
+    # beside the store: its sidecars and its conversion report, nothing of MapMyCells
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["mapping.json", "run.report", "run.zarr", "stats.json"]
 
 
 def test_a_resumed_run_keeps_finished_molecules(tmp_path, monkeypatch):

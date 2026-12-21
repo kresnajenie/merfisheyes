@@ -14,10 +14,13 @@ export const PREVIEW_LIST = ".merfisheyes-preview.json";
 
 export type PreviewKind = "h5ad" | "xenium" | "merscope" | "molecules";
 
-/** Names never part of a dataset: dot names, `__MACOSX`, `<name>.work`
- * (lib/utils/not-dataset.ts ≡ meyes_common.not_dataset). */
+/** Names never part of a dataset: dot names, `__MACOSX`, `<name>.work`,
+ * `<name>.report` (lib/utils/not-dataset.ts ≡ meyes_common.not_dataset). */
 const notDataset = (name: string) =>
-  name.startsWith(".") || name === "__MACOSX" || name.endsWith(".work");
+  name.startsWith(".") ||
+  name === "__MACOSX" ||
+  name.endsWith(".work") ||
+  name.endsWith(".report");
 
 /** At most this many files are listed for a folder's preview. */
 const MAX_FILES = 20_000;

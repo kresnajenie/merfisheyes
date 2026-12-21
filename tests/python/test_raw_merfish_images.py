@@ -81,6 +81,14 @@ def test_a_mosaic_is_placed_field_by_field(tmp_path):
     assert rep["reliable"] >= 7
     assert rep["shift_before_um"][0] > 3        # one transform would leave each field this far off
     assert rep["shift_after_um"][0] < 0.6 and rep["shift_after_um"][1] < 1.5
+    # every field's measures, for the conversion report: the ones moved by their own measure are
+    # the reliable ones, and each measured field has its shift before and after
+    f = out["fields"]
+    assert f["fields"] == s.fovs and f["channel"] == "col0"
+    assert sum(f["corrected"]) == rep["reliable"]
+    assert sum(v is not None for v in f["before"]) == rep["measured"]
+    after = [np.hypot(v[0], v[1]) for v in f["after"] if v is not None and v[2] >= rmi.RELIABLE]
+    assert after and np.median(after) < 0.6
     # the image is bright where the cells are, in the store's frame
     block = out["block"][0].astype(float)
     col = xy[:, 0] / step - 0.5 - out["cols"][0]

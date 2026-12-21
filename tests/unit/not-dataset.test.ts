@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  REPORT_SUFFIX,
   WORK_SUFFIX,
   inNotDatasetFolder,
   isNotDatasetName,
@@ -11,7 +12,13 @@ import {
 
 describe("what is never part of a dataset", () => {
   it("is a dot-folder, __MACOSX or a raw run's work folder", () => {
-    for (const n of [".merfisheyes", ".DS_Store", "__MACOSX", "run.work"])
+    for (const n of [
+      ".merfisheyes",
+      ".DS_Store",
+      "__MACOSX",
+      "run.work",
+      "run.report",
+    ])
       expect(isNotDatasetName(n)).toBe(true);
     for (const n of ["run.zarr", "mapping.json", "stats.json", "workspace"])
       expect(isNotDatasetName(n)).toBe(false);
@@ -29,5 +36,6 @@ describe("what is never part of a dataset", () => {
     const py = readFileSync("scripts/meyes_common.py", "utf8");
 
     expect(py).toContain(`WORK_SUFFIX = "${WORK_SUFFIX}"`);
+    expect(py).toContain(`REPORT_SUFFIX = "${REPORT_SUFFIX}"`);
   });
 });

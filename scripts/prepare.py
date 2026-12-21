@@ -407,7 +407,20 @@ def prepare(
     (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
     log(f"stats.json: {json.dumps({k: v for k, v in stats.items() if k != 'packages'})}")
     write_metadata(out, metadata, log)
+    if kind in RAW_KINDS:
+        write_report(out, log)
     return 4 if report.failed else 0
+
+
+def write_report(out: Path, log) -> None:
+    """A raw run's conversion report (raw_merfish_report): how it went and how well its parts
+    line up, beside the store. A failure is logged and does not change the exit code."""
+    try:
+        import raw_merfish_report
+
+        raw_merfish_report.write(out, log=log)
+    except Exception as e:  # noqa: BLE001
+        log(f"warning: conversion report not written: {type(e).__name__}: {e}")
 
 
 MANAGED = ".merfisheyes"     # inside an output folder: the job and the store while it is written (the extension) — not the dataset

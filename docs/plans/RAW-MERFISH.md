@@ -53,6 +53,11 @@ in the same commit.
 > taken when it leads clearly. The work folder is `<output>/<name>.work`, in
 > sight (since 0.5.10). The rest of what the conversion keeps is in
 > `<output>/.merfisheyes/`. MapMyCells drops its query copies.
+>
+> **2026-12-21:** step 5h built — the conversion report: every raw conversion
+> writes `<name>.report/` (report.html, report.json) beside the store, with what
+> was converted, the thresholds used and how well molecules, outlines, fields
+> and every image round line up; summarised in the store (`meyes_report`).
 
 ## 1. Facts
 
@@ -904,6 +909,74 @@ the `FineSegmCorrect` her traffic tables pair with) and whether a split
 cell counted in one field is deliberate. Her table's labels (Leiden, CAG
 level, HTT number) join when its names (`Conv_zscan__000_<cell_id>`) are
 mapped to ours (`set1--<cell_id>`) — not built.
+
+**5h. The conversion report (built 2026-12-21; planned 2026-12-16 as a drift
+report).** The user widened it: after every conversion, everything a person needs
+to verify how it went — what was converted with which answers and thresholds, and
+how well molecules, outlines, fields and every image round line up. Their
+decisions: JSON plus a readable HTML page beside the store; alignment measured
+on sampled fields (images: every field, already measured during placement).
+
+`scripts/raw_merfish_report.py`, run by `prepare.py` at the end of every raw
+conversion (`merfish_run`, `merfish_fields`, `merfish_final`) and on demand
+(`python scripts/raw_merfish_report.py OUT`). It writes `<name>.report/`
+beside the store — a new name skipped like the work folder
+(`meyes_common.REPORT_SUFFIX` ≡ `lib/utils/not-dataset.ts`) — holding
+`report.html`, `report.json` and `image_fields.json`; the store's root
+attribute `meyes_report` (verdict, warnings, a few numbers a set and a round)
+and `stats.json` `report`. Reported, never corrected. A failed report is
+logged, not a failed conversion. The extension's answer gives the verdict, each
+warning and the page (`readReport`, `openedText`).
+
+| Part | From | Over |
+|---|---|---|
+| What was converted: layout, input, sets, left out, score cutoff, cell cutoff, masks, images, 3-D, Leiden, MapMyCells, not done, totals | the conversion record, `stats.json` | the run |
+| Thresholds used, with what each decides | the modules' constants | the run |
+| Cells to outlines (`offset_um`, `inside_outline`, per-field shift) | the store | every cell |
+| The build's own record: stage error, orientation, pairs lined up (fields); pixel scale, segmentation match `near`, fields short, files unread (final spots) | the work folder's reports | every set |
+| Molecules against masks (`inside_3d`, `inside_2d`, `near_cells`, `z_offset_um`) | the baseline spot files + masks | 8 tissue-rich fields a set |
+| Seams: the same cell in two neighbouring fields' masks | the masks | the sampled fields' right and lower neighbours |
+| Images per round × set: own / borrowed / left out; fields moved by their own measure vs kept the mosaic's; every field's distance to its cells on the written image (> 2, > 5 µm); a borrowed round's offset to its donor | `merfisheyes_placement` + `image_fields.json` (new: `place_set` keeps each field's measure before and after) | every field |
+
+Warnings (`WARN`, to be settled on real runs before they are fixed): outline
+offset median > 2 µm; < 90 % of cells inside their outline; field shift p90 >
+2 µm; < 50 % of sampled molecules near a cell; |depth| > 1 µm; seam median >
+2 µm; stage error median > 1 µm; blanks > 10 %; a set left out, fields
+skipped or short; an image round left out, borrowed without its offset
+measured or with it uncertain (± > 2 µm), moving < 50 % of its fields by their
+own measure, or with > 10 % of its measurable fields > 2 µm off.
+
+Tests: `tests/python/test_raw_merfish_report.py` — a conversion writes the
+report, the attribute and `stats.json`; cells moved 5 µm off their outlines are
+warned; molecules in their cell read inside and at its depth, 2 planes deeper
+read +1 µm; a field placed 2 µm wrong shows 2 µm at its seam. And
+`test_a_mosaic_is_placed_field_by_field` checks the per-field rows.
+
+First real run (2026-12-21, on the user's request): the merged
+HttHuman_Sonia_AGG_CAG store (9 sections, 185,721 cells, 7.46 B molecules; no
+conversion record, work folders gone), 25–31 s. It found the report could not
+read a merged store's placement record (`{"merge": [sections], "from":
+{source: [rows]}}`, written by the merge scripts): now each round is named by
+the section its set became and a set not merged is dropped
+(`test_a_merged_stores_placement_names_rounds_by_section`); a store with no
+conversion record says so instead of showing empty answers. Numbers: cells sit
+0.57–0.70 µm (median) from their outlines' centres, 100 % inside, field shift
+p90 0.16–0.21 µm in every section; 14 warnings, all "borrowed round, its own
+offset not measured" — true of the record, though Aug's polyA was corrected by
+hand on 12-20 (`fix_polyA.py`, ≤ 0.6 µm after), which only the merge folder
+records, not the store.
+
+Open:
+- **Real runs.** The first converted real test is the next sample the
+  conversion-runs session converts (the user's choice); then Sonia's 08_03 numbers by hand (12-16:
+  molecules 0.17 µm from their masks, depth ~1.2 µm, seams 1.2 µm median, image
+  rounds as in that day's notes) are the check, and the thresholds are settled.
+- Not measured yet: the decoder's own round-to-round drift (Sonia's
+  `drift_all/`, per field and round), per gene group alignment (final spots'
+  groups), a channel against the other channel of the same round, and
+  `meyes_raw_check` on a converted store repeating the warnings.
+- Image rounds placed before this (stores converted before 2026-12-21) have no
+  `image_fields.json`: their report gives the placement record only, and says so.
 
 **5. Later.** §1b layouts turned into the baseline by an adapter; the same
 `prepare_merfish_run.py` in the server worker

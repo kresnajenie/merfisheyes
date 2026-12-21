@@ -280,7 +280,7 @@ def test_a_folder_inside_the_run_converts_the_run_and_the_store_remembers(tmp_pa
     assert conv["masks"] == "preprocessing/SegmentationCellpose4" and conv["layout"] == "fields"
     assert Path(conv["work"]) == (tmp_path / "out" / "run.work").resolve()   # beside the store, named for it
     # the output holds the dataset and, in sight, its work folder; reading it, that folder is skipped
-    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["mapping.json", "run.work", "run.zarr", "stats.json"]
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["mapping.json", "run.report", "run.work", "run.zarr", "stats.json"]
     assert json.loads((tmp_path / "out" / "stats.json").read_text())["input"] == "merfish_fields"
     # the run as the person knows it, not the work folder its baseline shape was built in
     meta = json.loads((store / "zarr.json").read_text())["attributes"]["meyes_metadata"]
