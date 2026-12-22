@@ -8,9 +8,13 @@ and the person's own projects are both in reach, and the agent may do
 anything the person could do on the site, within computational reason.
 
 This file is the brief for every session working on it: the facts, the
-decisions taken, the steps with their gates. **Status (2026-12-14):
-- The package is at 0.5.11 and the viewer at 0.3.1; npm has 0.5.9 and 0.3.0
-  (published by the user). 0.5.11 (0.5.10 was an earlier
+decisions taken, the steps with their gates. **Status (2026-12-21):
+- The package is at 0.5.12 and the viewer at 0.3.1; npm has 0.5.9 and 0.3.0
+  (published by the user). 0.5.12 (extension published 2026-12-21): the
+  conversion report after every raw MERFISH conversion (RAW-MERFISH 5h; the
+  answer gives its verdict, each warning and the page), a borrowed image
+  round's own offset corrected, a run whose spots folder is `final_spots/`.
+  0.5.11 (0.5.10 was an earlier
   build, 12-12, kept in the lab folder): view first — an .h5ad, Xenium export,
   MERSCOPE region or molecule table is shown as it is, converted only when
   asked (the viewer's 0.3.1 adds the two `from-local` pages a preview opens
