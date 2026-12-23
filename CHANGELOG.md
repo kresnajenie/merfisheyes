@@ -18,6 +18,11 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how a release is cut.
 - **Up to 16 image channels show at once, not 8**, and turning one more on
   turns off the channel turned on longest ago, with a message naming it — not
   silently the first in the list.
+- **A Visium output converts with its full-resolution image again.**
+  `scripts/prepare_visium.py --fullres` stopped with "got multiple values for
+  keyword argument 'scale_factors'": spatialdata-io's Visium reader sets the
+  full image's pyramid itself, so the scale factors now go only to the
+  Visium HD reader, which takes them as an override.
 
 ## [0.20.1] - 2026-12-17
 
