@@ -109,6 +109,29 @@ def test_a_visium_output_becomes_a_store_with_spots_and_images(tmp_path):
     assert set(sdata.tables["table"].obs["spot_id"]) == set(spots.index)
 
 
+def test_a_full_resolution_image_goes_in_with_its_pyramid(tmp_path):
+    """--fullres: the microscope image beside the two PNGs, 1024² chunks and a pyramid. It
+    failed with "got multiple values for keyword argument 'scale_factors'" while our image
+    kwargs carried scale_factors: spatialdata-io's visium() passes its own for that image."""
+    tifffile = pytest.importorskip("tifffile")
+    outs = make_spaceranger(tmp_path / "sample_outs")
+    full = tmp_path / "full_image.tif"
+    rng = np.random.default_rng(6)
+    tifffile.imwrite(full, rng.integers(0, 255, size=(1600, 2000, 3), dtype=np.uint8), photometric="rgb")
+    folder = tmp_path / "sample"
+    r = prepare_visium.prepare_visium(outs, folder, fullres=full, log=lambda *_: None)
+    assert not r.failed, fails(r)
+
+    nodes = json.loads((folder / "sample.zarr" / "zarr.json").read_text())["consolidated_metadata"]["metadata"]
+    images = sorted(k for k in nodes if k.startswith("images/") and k.count("/") == 1)
+    assert images == ["images/sample_full_image", "images/sample_hires_image", "images/sample_lowres_image"]
+    levels = nodes["images/sample_full_image"]["attributes"]["ome"]["multiscales"][0]["datasets"]
+    assert [d["path"] for d in levels] == ["s0", "s1", "s2", "s3", "s4"]
+    s0 = nodes["images/sample_full_image/s0"]
+    assert s0["shape"] == [3, 1600, 2000]
+    assert s0["chunk_grid"]["configuration"]["chunk_shape"] == [1, 1024, 1024]
+
+
 @pytest.mark.skipif(not os.environ.get("MERFISHEYES_VISIUM_HD"), reason="MERFISHEYES_VISIUM_HD not set")
 def test_a_visium_hd_output(tmp_path):
     folder = tmp_path / "hd"

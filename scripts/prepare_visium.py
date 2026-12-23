@@ -38,7 +38,12 @@ sys.path.insert(0, str(HERE))
 import prepare_folder  # noqa: E402
 
 CHUNK = 1024
-IMAGE_KWARGS = {"chunks": (1, CHUNK, CHUNK), "scale_factors": [2, 2, 2, 2]}
+IMAGE_KWARGS = {"chunks": (1, CHUNK, CHUNK)}
+# visium_hd() takes scale_factors from image_models_kwargs as an override for the full image;
+# visium() passes its own [2, 2, 2, 2] for the full image and spreads image_models_kwargs over it,
+# so a scale_factors here fails there ("got multiple values for keyword argument 'scale_factors'",
+# spatialdata-io 0.7.1) — it goes to the HD reader only
+PYRAMID = [2, 2, 2, 2]
 
 
 def read_visium(path: Path, name: str, *, fullres: Path | None, bins: list[int], log=print):
@@ -56,7 +61,7 @@ def read_visium(path: Path, name: str, *, fullres: Path | None, bins: list[int],
             bin_size=bins,
             bins_as_squares=True,
             fullres_image_file=fullres,
-            image_models_kwargs=IMAGE_KWARGS,
+            image_models_kwargs={**IMAGE_KWARGS, "scale_factors": PYRAMID},
         )
     else:
         sdata = spatialdata_io.visium(
